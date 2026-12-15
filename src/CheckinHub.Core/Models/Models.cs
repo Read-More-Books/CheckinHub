@@ -1,0 +1,191 @@
+namespace CheckinHub.Core.Models;
+
+public enum Community
+{
+    MiHoYo = 0,
+    Kuro = 1,
+    Skland = 2,
+}
+
+public static class CommunityMeta
+{
+    public static string DisplayName(this Community community) => community switch
+    {
+        Community.MiHoYo => "米游社",
+        Community.Kuro => "库街区",
+        Community.Skland => "森空岛",
+        _ => community.ToString(),
+    };
+
+    public static string Subtitle(this Community community) => community switch
+    {
+        Community.MiHoYo => "原神 · 星穹铁道 · 绝区零 等",
+        Community.Kuro => "战双帕弥什 · 鸣潮",
+        Community.Skland => "明日方舟 · 终末地",
+        _ => string.Empty,
+    };
+
+    public static string AccentHex(this Community community) => community switch
+    {
+        Community.MiHoYo => "#0AA8FF",
+        Community.Kuro => "#6C5CE7",
+        Community.Skland => "#D89B1F",
+        _ => "#6B7280",
+    };
+}
+
+/// <summary>账号下的游戏角色。</summary>
+public sealed class RoleInfo
+{
+    public string Game { get; set; } = string.Empty;
+
+    /// <summary>游戏内部标识（米游社 game_biz / 库街区 gameId / 森空岛 appCode）。</summary>
+    public string GameKey { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Uid { get; set; } = string.Empty;
+
+    public string Server { get; set; } = string.Empty;
+
+    /// <summary>区服标识（米游社 region / 库街区 serverId / 森空岛 gameId）。</summary>
+    public string Region { get; set; } = string.Empty;
+
+    /// <summary>是否参与签到。用户可在「选择游戏」中勾选。</summary>
+    public bool Selected { get; set; } = true;
+}
+
+/// <summary>一个已保存的社区账号。Secrets 只以 DPAPI 加密形式落盘。</summary>
+public sealed class AccountRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    public Community Community { get; set; }
+
+    /// <summary>展示名（昵称）。</summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>身份标识（UID / 用户 ID）。</summary>
+    public string Identity { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
+
+    public DateTimeOffset? LastCheckinAt { get; set; }
+
+    public string LastCheckinSummary { get; set; } = string.Empty;
+
+    /// <summary>该账号绑定的游戏角色。</summary>
+    public List<RoleInfo> Roles { get; set; } = new();
+
+    /// <summary>敏感字段（cookie / token 等），不直接序列化。</summary>
+    public Dictionary<string, string> Secrets { get; set; } = new();
+
+    /// <summary>非敏感元数据（设备 ID 等）。</summary>
+    public Dictionary<string, string> Meta { get; set; } = new();
+
+    public string Secret(string key) => Secrets.TryGetValue(key, out var value) ? value : string.Empty;
+
+    public string MetaValue(string key) => Meta.TryGetValue(key, out var value) ? value : string.Empty;
+
+    public string RoleSummary => Roles.Count == 0
+        ? string.Empty
+        : string.Join("、", Roles.Select(r => $"{r.Game}·{r.Name}"));
+}
+
+public sealed class AppSettings
+{
+    public bool AutoCheckinOnStartup { get; set; }
+
+    public string DeviceId { get; set; } = string.Empty;
+}
+
+public sealed class AppProfile
+{
+    public List<AccountRecord> Accounts { get; set; } = new();
+
+    public AppSettings Settings { get; set; } = new();
+}
+
+/// <summary>扫码登录会话。</summary>
+public sealed class QrLoginSession
+{
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>需要编码进二维码的内容。</summary>
+    public string QrContent { get; init; } = string.Empty;
+
+    public string Hint { get; init; } = string.Empty;
+
+    public object? State { get; init; }
+}
+
+public enum QrPollState
+{
+    Pending,
+    Scanned,
+    Confirmed,
+    Expired,
+    Cancelled,
+    Failed,
+}
+
+public sealed class QrPollResult
+{
+    public QrPollState State { get; init; }
+
+    public string Message { get; init; } = string.Empty;
+
+    public object? Payload { get; init; }
+
+    public static QrPollResult Of(QrPollState state, string message = "", object? payload = null)
+        => new() { State = state, Message = message, Payload = payload };
+}
+
+public sealed class SessionCheck
+{
+    public bool Valid { get; init; }
+
+    public string Message { get; init; } = string.Empty;
+
+    public string DisplayName { get; init; } = string.Empty;
+
+    public string Identity { get; init; } = string.Empty;
+
+    public IReadOnlyList<RoleInfo> Roles { get; init; } = Array.Empty<RoleInfo>();
+
+    public static SessionCheck Ok(string displayName = "", string identity = "", IReadOnlyList<RoleInfo>? roles = null)
+        => new()
+        {
+            Valid = true,
+            DisplayName = displayName,
+            Identity = identity,
+            Roles = roles ?? Array.Empty<RoleInfo>(),
+        };
+
+    public static SessionCheck Fail(string message) => new() { Valid = false, Message = message };
+}
+
+/// <summary>单条签到结果。</summary>
+public sealed class CheckinOutcome
+{
+    public string AccountId { get; init; } = string.Empty;
+
+    public Community Community { get; init; }
+
+    public string AccountName { get; init; } = string.Empty;
+
+    /// <summary>签到步骤：社区打卡 / 检票 / 游戏签到。</summary>
+    public string Step { get; init; } = string.Empty;
+
+    public string Game { get; init; } = string.Empty;
+
+    public string Role { get; init; } = string.Empty;
+
+    public bool Success { get; init; }
+
+    public bool AlreadySigned { get; init; }
+
+    public string Message { get; init; } = string.Empty;
+
+    public DateTimeOffset Time { get; init; } = DateTimeOffset.Now;
+}

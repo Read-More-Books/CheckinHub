@@ -1,0 +1,30 @@
+# Build outputs
+bin/
+obj/
+dist/
+publish/
+*.log
+
+# Local test / probe artifacts
+build/probe/
+build/test_fd/
+build/test_sc/
+build/publish-out/
+
+# Local account data (contains encrypted credentials) and logs
+data/
+**/data/
+startup.log
+error.log
+
+# IDE / user-specific files
+.vs/
+.idea/
+*.user
+*.suo
+.trae/
+.refs/
+
+# OS files
+Thumbs.db
+.DS_Store
