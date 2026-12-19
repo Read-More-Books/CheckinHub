@@ -5,6 +5,7 @@ public enum Community
     MiHoYo = 0,
     Kuro = 1,
     Skland = 2,
+    Netease = 3,
 }
 
 public static class CommunityMeta
@@ -14,6 +15,7 @@ public static class CommunityMeta
         Community.MiHoYo => "米游社",
         Community.Kuro => "库街区",
         Community.Skland => "森空岛",
+        Community.Netease => "网易大神",
         _ => community.ToString(),
     };
 
@@ -22,6 +24,7 @@ public static class CommunityMeta
         Community.MiHoYo => "原神 · 星穹铁道 · 绝区零 等",
         Community.Kuro => "战双帕弥什 · 鸣潮",
         Community.Skland => "明日方舟 · 终末地",
+        Community.Netease => "永劫无间 · 逆水寒 · 燕云十六声 等",
         _ => string.Empty,
     };
 
@@ -30,6 +33,7 @@ public static class CommunityMeta
         Community.MiHoYo => "#0AA8FF",
         Community.Kuro => "#6C5CE7",
         Community.Skland => "#D89B1F",
+        Community.Netease => "#D33A2C",
         _ => "#6B7280",
     };
 }
@@ -113,6 +117,9 @@ public sealed class QrLoginSession
 
     /// <summary>需要编码进二维码的内容。</summary>
     public string QrContent { get; init; } = string.Empty;
+
+    /// <summary>官方接口直接返回的二维码图片（PNG/JPEG）。为空时由界面用 QrContent 本地生成。</summary>
+    public byte[]? ImageBytes { get; init; }
 
     public string Hint { get; init; } = string.Empty;
 

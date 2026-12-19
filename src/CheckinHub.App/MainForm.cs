@@ -11,13 +11,14 @@ internal sealed class MainForm : Form
 {
     private static readonly Community[] Communities =
     {
-        Community.MiHoYo, Community.Kuro, Community.Skland,
+        Community.MiHoYo, Community.Kuro, Community.Skland, Community.Netease,
     };
 
     private readonly ProfileStore _store;
     private readonly AppProfile _profile;
     private readonly AdapterRegistry _registry;
     private readonly CheckinService _checkinService;
+    private readonly SklandDeviceIdProvider _deviceIds;
     private readonly Dictionary<Community, CommunityCard> _cards = new();
     private readonly Dictionary<string, SessionState> _sessionState = new();
 
@@ -47,11 +48,16 @@ internal sealed class MainForm : Form
     {
         _store = new ProfileStore();
         _profile = _store.Load();
+        // 提前创建窗口句柄：森空岛设备指纹需要在 UI 线程上用 WebView2 获取
+        _ = Handle;
+        _deviceIds = new SklandDeviceIdProvider(this, _store.DataDirectory);
+        NeteaseSignedExchange.Install(this, _store.DataDirectory);
         _registry = new AdapterRegistry(new ICommunityAdapter[]
         {
             new MiHoYoAdapter(() => _profile.Settings.DeviceId),
             new KuroAdapter(),
-            new SklandAdapter(),
+            new SklandAdapter(_deviceIds),
+            new NeteaseAdapter(),
         });
         _checkinService = new CheckinService(_registry);
 
@@ -106,7 +112,7 @@ internal sealed class MainForm : Form
 
         var subtitle = new Label
         {
-            Text = "米游社 · 库街区 · 森空岛　一键登录与签到",
+            Text = "米游社 · 库街区 · 森空岛 · 网易大神　一键登录与签到",
             Font = Theme.SmallFont,
             ForeColor = Theme.TextSecondary,
             AutoSize = true,
@@ -152,7 +158,7 @@ internal sealed class MainForm : Form
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Location = new Point(12, 46),
-            Size = new Size(224, 260),
+            Size = new Size(224, 312),
             BackColor = Theme.Surface,
         };
 
@@ -735,30 +741,55 @@ internal sealed class MainForm : Form
         var adapter = _registry.Get(_selected);
         var menu = new ContextMenuStrip { Font = Theme.BaseFont };
 
-        if (adapter.Community == Community.Kuro)
+        if (adapter is NeteaseAdapter netease)
         {
-            var webItem = new ToolStripMenuItem("网页登录（手机号 + 短信）");
-            webItem.Click += async (_, _) => await AddByWebLoginAsync(adapter);
+            var webItem = new ToolStripMenuItem("手机号登录（官方登录组件）");
+            webItem.Click += async (_, _) => await AddByNeteaseWebAsync(netease);
             menu.Items.Add(webItem);
-        }
 
-        if (adapter.SupportsQrLogin)
-        {
-            var qrItem = new ToolStripMenuItem("扫码登录");
+            var qrItem = new ToolStripMenuItem("扫码登录（网易大神 App 扫一扫）");
             qrItem.Click += async (_, _) => await AddByQrAsync(adapter);
             menu.Items.Add(qrItem);
         }
+        else
+        {
+            if (adapter is IPhoneLoginAdapter)
+            {
+                var phoneItem = new ToolStripMenuItem("手机号登录（短信验证码）");
+                phoneItem.Click += async (_, _) => await AddByPhoneAsync(adapter);
+                menu.Items.Add(phoneItem);
+            }
 
-        var importItem = new ToolStripMenuItem(adapter.SupportsQrLogin ? "手动导入凭据" : "导入 token");
+            if (adapter.SupportsQrLogin)
+            {
+                var qrItem = new ToolStripMenuItem("扫码登录");
+                qrItem.Click += async (_, _) => await AddByQrAsync(adapter);
+                menu.Items.Add(qrItem);
+            }
+        }
+
+        var importItem = new ToolStripMenuItem(adapter is IPhoneLoginAdapter or NeteaseAdapter ? "手动导入凭据" : "导入 token");
         importItem.Click += async (_, _) => await AddByManualAsync(adapter);
         menu.Items.Add(importItem);
 
         menu.Show(_addButton, new Point(0, _addButton.Height + 2));
     }
 
-    private async Task AddByWebLoginAsync(ICommunityAdapter adapter)
+    private async Task AddByNeteaseWebAsync(NeteaseAdapter adapter)
     {
-        using var form = new KuroWebLoginForm(adapter, _store.DataDirectory);
+        using var form = new NeteaseWebLoginForm(adapter, _store.DataDirectory);
+        if (form.ShowDialog(this) != DialogResult.OK || form.Account == null)
+            return;
+
+        await SaveNewAccountAsync(form.Account);
+    }
+
+    private async Task AddByPhoneAsync(ICommunityAdapter adapter)
+    {
+        if (adapter is not IPhoneLoginAdapter phoneAdapter)
+            return;
+
+        using var form = new PhoneLoginForm(adapter, phoneAdapter, _store.DataDirectory);
         if (form.ShowDialog(this) != DialogResult.OK || form.Account == null)
             return;
 

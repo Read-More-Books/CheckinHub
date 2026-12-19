@@ -18,6 +18,9 @@ public sealed class ApiResponse
 
     public Dictionary<string, string> Cookies { get; init; } = new();
 
+    /// <summary>响应头 Date（部分接口用它校准本地时钟，例如森空岛签名）。</summary>
+    public DateTimeOffset? ServerDate { get; init; }
+
     public bool HttpOk => StatusCode is >= 200 and < 300;
 
     public JsonNode? Json
@@ -125,6 +128,7 @@ public static class HttpUtil
             StatusCode = (int)response.StatusCode,
             Body = text,
             Cookies = cookies,
+            ServerDate = response.Headers.Date,
         };
     }
 

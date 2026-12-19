@@ -19,6 +19,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- 未安装 .NET 8 桌面运行时的机器可自动前滚到已安装的更高主版本运行时 -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>

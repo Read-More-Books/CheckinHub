@@ -137,7 +137,35 @@ internal sealed class QrLoginForm : Form
             return;
 
         _qrBox.Image?.Dispose();
-        _qrBox.Image = RenderQr(session.QrContent);
+        if (session.ImageBytes is { Length: > 0 } imageBytes)
+        {
+            // 网易大神等平台的二维码由官方接口直接下发图片，直接显示原图，不再二次编码。
+            try
+            {
+                _qrBox.Image = Image.FromStream(new MemoryStream(imageBytes));
+            }
+            catch (Exception ex)
+            {
+                _statusLabel.ForeColor = Theme.Danger;
+                _statusLabel.Text = "二维码图片无法显示";
+                _hintLabel.Text = ex.Message;
+                _refreshButton.Enabled = true;
+                return;
+            }
+        }
+        else if (session.QrContent.Length > 0)
+        {
+            _qrBox.Image = RenderQr(session.QrContent);
+        }
+        else
+        {
+            _statusLabel.ForeColor = Theme.Danger;
+            _statusLabel.Text = "二维码创建失败";
+            _hintLabel.Text = "接口没有返回二维码内容，请刷新重试";
+            _refreshButton.Enabled = true;
+            return;
+        }
+
         _hintLabel.Text = session.Hint;
         _statusLabel.Text = "等待扫码…";
         _refreshButton.Enabled = true;

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
 
@@ -7,33 +8,54 @@ namespace CheckinHub.Core.Adapters;
 
 /// <summary>
 /// 森空岛（明日方舟 / 明日方舟：终末地）。
-/// 登录：hypergryph 扫码（gen_scan/login → scan_status → token_by_scan_code → oauth2/grant → generate_cred_by_code）。
-/// 签到分两步：
-///   1) 检票：POST /api/v1/score/checkin（body {"gameId": 板块 id}，明日方舟=1、终末地=3）
-///   2) 游戏签到：明日方舟 POST /api/v1/game/attendance（gameId=区服/渠道 id，uid=角色 uid）；
-///      终末地 POST /web/v1/game/endfield/attendance（空 body，header sk-game-role: 3_{roleId}_{serverId}）
-/// 所有请求需 HMAC-SHA256 + MD5 签名：md5(hmac_sha256(token, pathAndQuery + body + timestamp + headerJson))。
+/// 登录：
+///   · 扫码：hypergryph 扫码（gen_scan/login → scan_status → token_by_scan_code → oauth2/grant → generate_cred_by_code）
+///   · 手机号：send_phone_code → token_by_phone_code → oauth2/grant → generate_cred_by_code
+///   所有登录方式最后都落到同一套鹰角 login token + 森空岛 cred；cred/token 过期时用保存的鹰角 token 自动重新换取。
+/// 签到：
+///   · 明日方舟：POST /api/v1/game/attendance  body {"uid":角色uid,"gameId":区服/渠道id}
+///   · 终末地：POST /web/v1/game/endfield/attendance（空 JSON，header sk-game-role: 3_{roleId}_{serverId}）；
+///     已签到时用 GET 同地址 ?gameId=3&roleId=..&serverId=.. 读当日奖励。
+///   · 登岛检票（账号级、每个版面每天一次，与是否绑定角色无关）：
+///     GET /api/v1/score/ischeckin?gameIds=1&gameIds=3... 查各版面 checked；
+///     未检票的版面 POST /api/v1/score/checkin body {"gameId":"<版面id>"}。
+///     版面：1 明日方舟、2 来自星尘、3 明日方舟：终末地、4 泡姆泡姆、100 纳斯特港、101 开拓芯。
+/// 签名：md5(hmac_sha256(token, path + query + body + timestamp + headerJson))，timestamp 用服务器 Date 头校准。
 /// </summary>
-public sealed class SklandAdapter : ICommunityAdapter
+public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
 {
     private const string AsBase = "https://as.hypergryph.com";
     private const string ZonaiBase = "https://zonai.skland.com";
     private const string AppCode = "4ca99fa6b56cc2ba";
 
-    private const string SignVersion = "1.21.0";
+    private const string SignVersion = "1.0.0";
 
     private const string UserAgent =
-        "Skland/1.21.0 (com.hypergryph.skland; build:102100065; Android 34; ) Okhttp/4.11.0";
+        "Skland/1.32.1 (com.hypergryph.skland; build:103201004; Android 33; ) Okhttp/4.11.0";
 
-    private const string GrantUserAgent =
-        "Skland/1.5.1 (com.hypergryph.skland; build:100501001; Android 34; ) Okhttp/4.11.0";
+    private static readonly Regex AuthExpiredPattern = new(
+        "用户未登录|登录(状态)?(已)?失效|token.*(无效|过期)|凭证.*(无效|过期)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private readonly IDeviceIdSource? _deviceIds;
+
+    private long _clockOffsetMs;
+
+    public SklandAdapter(IDeviceIdSource? deviceIds = null)
+    {
+        _deviceIds = deviceIds;
+    }
 
     public Community Community => Community.Skland;
 
     public bool SupportsQrLogin => true;
 
+    public bool RequiresCaptcha => false;
+
     public string ImportHint =>
-        "森空岛可通过扫码登录。若需手动导入，请粘贴 JSON：{\"cred\":\"...\",\"token\":\"...\"}。";
+        "森空岛推荐直接「扫码登录」或「手机号登录」。\n" +
+        "如需手动导入：粘贴森空岛登录返回的 JSON {\"cred\":\"...\",\"token\":\"...\"}（可选 did），\n" +
+        "或只粘贴鹰角登录 token（32 位 hex / JWT），会自动换取森空岛凭据并补齐设备信息。";
 
     public bool IsGameSupported(string gameKey, string gameName)
     {
@@ -41,6 +63,63 @@ public sealed class SklandAdapter : ICommunityAdapter
             return true;
         return gameName.Contains("终末地", StringComparison.Ordinal)
                || gameName.Contains("明日方舟", StringComparison.Ordinal);
+    }
+
+    // ---------------- 手机号登录 ----------------
+
+    public async Task<PhoneLoginSession> SendPhoneCodeAsync(string phone, string? captchaJson, CancellationToken cancellationToken)
+    {
+        var mobile = (phone ?? string.Empty).Trim();
+        if (!Regex.IsMatch(mobile, @"^1\d{10}$"))
+            throw new InvalidOperationException("请输入正确的 11 位手机号");
+
+        var dId = await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false);
+        var body = JsonSerializer.Serialize(new { phone = mobile, type = 2 });
+        var response = await PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        if (IsInvalidDevice(response))
+        {
+            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
+            response = await PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (ReadInt(response.Json?["status"]) != 0)
+            throw new InvalidOperationException($"短信发送失败：{Describe(response)}");
+
+        return new PhoneLoginSession
+        {
+            Phone = mobile,
+            DeviceCode = dId,
+            ExpiresAt = DateTimeOffset.Now.AddMinutes(10),
+        };
+    }
+
+    public async Task<AccountRecord> LoginByPhoneAsync(PhoneLoginSession session, string code, CancellationToken cancellationToken)
+    {
+        var mobile = (session.Phone ?? string.Empty).Trim();
+        var smsCode = (code ?? string.Empty).Trim();
+        if (!Regex.IsMatch(mobile, @"^1\d{10}$"))
+            throw new InvalidOperationException("手机号格式错误，请重新获取验证码");
+        if (!Regex.IsMatch(smsCode, @"^\d{4,8}$"))
+            throw new InvalidOperationException("验证码格式错误，请输入短信中的数字验证码");
+        if (session.ExpiresAt <= DateTimeOffset.Now)
+            throw new InvalidOperationException("本次验证码已超时，请重新获取");
+
+        var dId = string.IsNullOrEmpty(session.DeviceCode)
+            ? await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false)
+            : session.DeviceCode;
+        var body = JsonSerializer.Serialize(new { phone = mobile, code = smsCode });
+        var response = await PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        if (IsInvalidDevice(response))
+        {
+            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
+            response = await PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        }
+
+        var token = Str(response.Json?["data"]?["token"]);
+        if (ReadInt(response.Json?["status"]) != 0 || token.Length == 0)
+            throw new InvalidOperationException($"验证码登录失败：{Describe(response)}");
+
+        return await ExchangeTokenAsync(token, dId, cancellationToken).ConfigureAwait(false);
     }
 
     // ---------------- 扫码登录 ----------------
@@ -124,48 +203,73 @@ public sealed class SklandAdapter : ICommunityAdapter
         if (string.IsNullOrEmpty(token))
             throw new InvalidOperationException($"扫码授权失败：{Describe(tokenResponse)}");
 
-        return await ExchangeTokenAsync(token, cancellationToken);
+        return await ExchangeTokenAsync(token, null, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<AccountRecord> ExchangeTokenAsync(string token, CancellationToken cancellationToken)
+    // ---------------- 鹰角 token → 森空岛 cred ----------------
+
+    private async Task<bool> TryRefreshCredAsync(AccountRecord account, CancellationToken cancellationToken)
     {
-        var grantResponse = await HttpUtil.PostJsonAsync(
-            $"{AsBase}/user/oauth2/v2/grant",
-            JsonSerializer.Serialize(new { appCode = AppCode, type = 0, token }),
-            new Dictionary<string, string>
-            {
-                ["User-Agent"] = GrantUserAgent,
-                ["Connection"] = "close",
-            },
-            cancellationToken);
-
-        var grantCode = Str(grantResponse.Json?["data"]?["code"]);
-        if (string.IsNullOrEmpty(grantCode))
-            throw new InvalidOperationException($"授权码换取失败：{Describe(grantResponse)}");
-
-        var did = NewDeviceId();
-        var credHeaders = new Dictionary<string, string>
+        try
         {
-            ["referer"] = "https://www.skland.com/",
-            ["origin"] = "https://www.skland.com",
-            ["dId"] = did,
-            ["platform"] = "3",
-            ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
-            ["vName"] = "1.0.0",
-        };
+            var headers = DeviceHeaders(account.Secret("did"));
+            headers["cred"] = account.Secret("cred");
+            var response = await HttpUtil.GetAsync($"{ZonaiBase}/web/v1/auth/refresh", headers, cancellationToken).ConfigureAwait(false);
+            var code = ReadInt(response.Json?["code"]);
+            var cred = Str(response.Json?["data"]?["cred"]);
+            var token = Str(response.Json?["data"]?["token"]);
+            if (code == 0 && token.Length > 0)
+            {
+                account.Secrets["token"] = token;
+                if (cred.Length > 0)
+                    account.Secrets["cred"] = cred;
+                return true;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 刷新失败时由上层用鹰角 token 重新换取
+        }
 
-        var credResponse = await HttpUtil.PostJsonAsync(
-            $"{ZonaiBase}/web/v1/user/auth/generate_cred_by_code",
-            JsonSerializer.Serialize(new { code = grantCode, kind = 1 }),
-            credHeaders,
-            cancellationToken);
+        return false;
+    }
+
+    private async Task<AccountRecord> ExchangeTokenAsync(string hgToken, string? deviceId, CancellationToken cancellationToken)
+    {
+        var dId = string.IsNullOrEmpty(deviceId)
+            ? await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false)
+            : deviceId!;
+
+        var grantBody = JsonSerializer.Serialize(new { appCode = AppCode, token = hgToken, type = 0 });
+        var grant = await PostAsAsync($"{AsBase}/user/oauth2/v2/grant", grantBody, dId, cancellationToken).ConfigureAwait(false);
+        if (IsInvalidDevice(grant))
+        {
+            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
+            grant = await PostAsAsync($"{AsBase}/user/oauth2/v2/grant", grantBody, dId, cancellationToken).ConfigureAwait(false);
+        }
+
+        var grantCode = Str(grant.Json?["data"]?["code"]);
+        if (ReadInt(grant.Json?["status"]) != 0 || string.IsNullOrEmpty(grantCode))
+            throw new InvalidOperationException($"授权码换取失败：{Describe(grant)}");
+
+        var credBody = JsonSerializer.Serialize(new { code = grantCode, kind = 1 });
+        var credResponse = await PostAsAsync($"{ZonaiBase}/web/v1/user/auth/generate_cred_by_code", credBody, dId, cancellationToken).ConfigureAwait(false);
+        if (IsInvalidDevice(credResponse))
+        {
+            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
+            credResponse = await PostAsAsync($"{ZonaiBase}/web/v1/user/auth/generate_cred_by_code", credBody, dId, cancellationToken).ConfigureAwait(false);
+        }
 
         var code = ReadInt(credResponse.Json?["code"]);
         var cred = Str(credResponse.Json?["data"]?["cred"]);
         var credToken = Str(credResponse.Json?["data"]?["token"]);
         var userId = Str(credResponse.Json?["data"]?["userId"]);
 
-        if (code != 0 || string.IsNullOrEmpty(cred) || string.IsNullOrEmpty(credToken))
+        if (code != 0 || string.IsNullOrEmpty(cred))
             throw new InvalidOperationException($"凭据获取失败：{Describe(credResponse)}");
 
         var account = new AccountRecord
@@ -173,10 +277,16 @@ public sealed class SklandAdapter : ICommunityAdapter
             Community = Community.Skland,
             DisplayName = "森空岛账号",
             Identity = userId,
-            Secrets = { ["cred"] = cred, ["token"] = credToken, ["did"] = did },
+            Secrets = { ["cred"] = cred, ["token"] = credToken, ["did"] = dId, ["hgToken"] = hgToken },
         };
 
-        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken);
+        if (credToken.Length == 0 || credToken == "invalid")
+        {
+            if (!await TryRefreshCredAsync(account, cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("森空岛未返回登录凭证（token），请重试");
+        }
+
+        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken, allowReauth: false).ConfigureAwait(false);
         if (!ok)
         {
             account.Meta["roleError"] = message;
@@ -193,6 +303,39 @@ public sealed class SklandAdapter : ICommunityAdapter
         return account;
     }
 
+    /// <summary>森空岛 cred 过期时，用登录时保存的鹰角 token 重新换取并写回账号；成功返回 true。</summary>
+    private async Task<bool> TryReauthenticateAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var hgToken = account.Secret("hgToken");
+        if (hgToken.Length == 0)
+            return false;
+
+        try
+        {
+            var fresh = await ExchangeTokenAsync(hgToken, account.Secret("did"), cancellationToken).ConfigureAwait(false);
+            var cred = fresh.Secret("cred");
+            var token = fresh.Secret("token");
+            if (cred.Length == 0 || token.Length == 0 || token == "invalid")
+                return false;
+
+            account.Secrets["cred"] = cred;
+            account.Secrets["token"] = token;
+            if (fresh.Secret("did").Length > 0)
+                account.Secrets["did"] = fresh.Secret("did");
+            if (account.Identity.Length == 0)
+                account.Identity = fresh.Identity;
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ---------------- 手动导入 ----------------
 
     public async Task<AccountRecord?> ImportAsync(string rawText, CancellationToken cancellationToken)
@@ -201,7 +344,7 @@ public sealed class SklandAdapter : ICommunityAdapter
         if (text.Length == 0)
             return null;
 
-        string? cred = null, token = null;
+        string? cred = null, token = null, did = null;
         try
         {
             var node = JsonNode.Parse(text);
@@ -211,6 +354,9 @@ public sealed class SklandAdapter : ICommunityAdapter
             token = Str(node?["token"]);
             if (token.Length == 0)
                 token = Str(node?["data"]?["token"]);
+            did = Str(node?["did"]);
+            if (did.Length == 0)
+                did = Str(node?["data"]?["did"]);
         }
         catch
         {
@@ -230,20 +376,36 @@ public sealed class SklandAdapter : ICommunityAdapter
                     cred = value;
                 else if (key is "token")
                     token = value;
+                else if (key is "did")
+                    did = value;
             }
         }
 
-        if (string.IsNullOrEmpty(cred) || string.IsNullOrEmpty(token))
-            throw new InvalidOperationException("未能解析出 cred / token，请检查粘贴内容");
+        if (string.IsNullOrEmpty(token))
+            throw new InvalidOperationException("未能解析出 token，请检查粘贴内容（JSON 需要 cred 与 token）");
+
+        if (string.IsNullOrEmpty(cred))
+        {
+            // 只给了鹰角登录 token：走一遍换取流程（同时会校验 token 是否有效）
+            return await ExchangeTokenAsync(token, string.IsNullOrEmpty(did) ? null : did, cancellationToken).ConfigureAwait(false);
+        }
 
         var account = new AccountRecord
         {
             Community = Community.Skland,
             DisplayName = "森空岛账号",
-            Secrets = { ["cred"] = cred, ["token"] = token, ["did"] = NewDeviceId() },
+            Secrets =
+            {
+                ["cred"] = cred,
+                ["token"] = token,
+                ["did"] = string.IsNullOrEmpty(did) ? await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false) : did!,
+            },
         };
 
-        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken);
+        if (token == "invalid")
+            await TryRefreshCredAsync(account, cancellationToken).ConfigureAwait(false);
+
+        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken).ConfigureAwait(false);
         if (!ok)
             throw new InvalidOperationException($"cred 校验失败：{message}");
 
@@ -261,7 +423,7 @@ public sealed class SklandAdapter : ICommunityAdapter
 
     public async Task<SessionCheck> ValidateAsync(AccountRecord account, CancellationToken cancellationToken)
     {
-        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken);
+        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken).ConfigureAwait(false);
         if (!ok)
             return SessionCheck.Fail(message);
         return bindings.Count > 0
@@ -287,155 +449,328 @@ public sealed class SklandAdapter : ICommunityAdapter
     public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(AccountRecord account, CancellationToken cancellationToken)
     {
         var outcomes = new List<CheckinOutcome>();
-        var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken);
-        if (!ok)
+        try
         {
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, message));
-            return outcomes;
+            var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken).ConfigureAwait(false);
+            if (!ok)
+            {
+                outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, message));
+                account.LastCheckinSummary = message;
+                return outcomes;
+            }
+
+            if (bindings.Count == 0)
+            {
+                outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, "该账号未绑定森空岛游戏角色"));
+                account.LastCheckinSummary = Summarize(outcomes);
+                return outcomes;
+            }
+
+            var outcomesBeforeSelect = outcomes.Count;
+            var selected = await SelectBindingsAsync(account, bindings, outcomes, cancellationToken).ConfigureAwait(false);
+            if (selected.Count == 0 && outcomes.Count == outcomesBeforeSelect)
+            {
+                const string none = "未选择要签到的游戏（请右键账号或点击「选择游戏」勾选）";
+                outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, none));
+                account.LastCheckinSummary = Summarize(outcomes);
+                return outcomes;
+            }
+
+            // 登岛检票只针对本次勾选且支持的游戏版面执行；未勾选的游戏不查询、不检票。
+            var boards = selected
+                .Where(b => IsGameSupported(b.AppCode, b.AppName))
+                .Select(TicketBoardFor)
+                .Where(b => b != null)
+                .Select(b => b!.Value)
+                .Distinct()
+                .ToList();
+            if (boards.Count > 0)
+            {
+                try
+                {
+                    await CheckinTicketBoardsAsync(account, boards, outcomes, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    outcomes.Add(Outcome(account, "登岛检票", string.Join("、", boards.Select(b => b.Name)), string.Empty, false, false, "检票失败：" + ex.Message));
+                }
+            }
+
+            foreach (var binding in selected)
+            {
+                if (!IsGameSupported(binding.AppCode, binding.AppName))
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
+                        $"暂不支持「{binding.AppName}」自动签到，请在「选择游戏」中取消勾选"));
+                    continue;
+                }
+
+                try
+                {
+                    outcomes.Add(binding.IsEndfield
+                        ? await CheckinEndfieldAsync(account, binding, cancellationToken).ConfigureAwait(false)
+                        : await CheckinArknightsAsync(account, binding, cancellationToken).ConfigureAwait(false));
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "签到失败：" + ex.Message));
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, "签到失败：" + ex.Message));
         }
 
-        if (bindings.Count == 0)
+        account.LastCheckinSummary = Summarize(outcomes);
+        return outcomes;
+    }
+
+    private async Task<List<Binding>> SelectBindingsAsync(
+        AccountRecord account, List<Binding> bindings, List<CheckinOutcome> outcomes, CancellationToken cancellationToken)
+    {
+        // 兼容旧版本账号：用刚拉到的角色刷新保存的勾选状态（按 GameKey/Uid/Region 对齐，保留 Selected）
+        if (account.Roles.Count > 0 && bindings.Count > 0)
         {
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, "该账号未绑定森空岛游戏角色"));
-            return outcomes;
+            var fresh = ToRoles(bindings);
+            var merged = new List<RoleInfo>();
+            foreach (var role in fresh)
+            {
+                var previous = account.Roles.FirstOrDefault(r =>
+                    (r.Uid == role.Uid || (string.IsNullOrEmpty(r.Uid) && r.Name == role.Name))
+                    && (string.IsNullOrEmpty(r.GameKey) || r.GameKey == role.GameKey)
+                    && (string.IsNullOrEmpty(r.Region) || r.Region == role.Region));
+                merged.Add(previous == null ? role : new RoleInfo
+                {
+                    Game = role.Game,
+                    GameKey = role.GameKey,
+                    Name = role.Name,
+                    Uid = role.Uid,
+                    Server = role.Server,
+                    Region = role.Region,
+                    Selected = previous.Selected,
+                });
+            }
+
+            account.Roles = merged;
         }
 
-        // 按账号里勾选的角色筛选
         var selected = new List<Binding>();
         if (account.Roles.Count == 0)
         {
             selected.AddRange(bindings.Where(b => IsGameSupported(b.AppCode, b.AppName)));
+            return selected;
         }
-        else
+
+        foreach (var stored in account.Roles.Where(r => r.Selected))
         {
-            foreach (var stored in account.Roles.Where(r => r.Selected))
+            var fresh = bindings.FirstOrDefault(b =>
+                            b.Uid == stored.Uid &&
+                            (string.IsNullOrEmpty(stored.GameKey) || stored.GameKey == b.AppCode) &&
+                            (string.IsNullOrEmpty(stored.Region) || stored.Region == b.ServerId))
+                        ?? bindings.FirstOrDefault(b =>
+                            string.IsNullOrEmpty(stored.Uid) &&
+                            (stored.GameKey == b.AppCode || stored.Game == b.AppName));
+            if (fresh == null)
             {
-                var fresh = bindings.FirstOrDefault(b =>
-                                b.Uid == stored.Uid &&
-                                (string.IsNullOrEmpty(stored.GameKey) || stored.GameKey == b.AppCode))
-                            ?? bindings.FirstOrDefault(b =>
-                                string.IsNullOrEmpty(stored.Uid) &&
-                                (stored.GameKey == b.AppCode || stored.Game == b.AppName));
-                if (fresh == null)
-                {
-                    outcomes.Add(Outcome(account, "游戏签到", stored.Game, stored.Name, false, false,
-                        "账号下未找到该角色（可能已换绑），请重新校验登录态"));
-                    continue;
-                }
-
-                if (!selected.Any(x => x.AppCode == fresh.AppCode && x.Uid == fresh.Uid && x.ServerId == fresh.ServerId))
-                    selected.Add(fresh);
-            }
-        }
-
-        if (selected.Count == 0 && outcomes.Count == 0)
-        {
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false,
-                "未选择要签到的游戏（请右键账号或点击「选择游戏」勾选）"));
-            return outcomes;
-        }
-
-        foreach (var binding in selected)
-        {
-            if (!IsGameSupported(binding.AppCode, binding.AppName))
-            {
-                outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
-                    $"暂不支持「{binding.AppName}」自动签到，请在「选择游戏」中取消勾选"));
+                outcomes.Add(Outcome(account, "游戏签到", stored.Game, stored.Name, false, false,
+                    "账号下未找到该角色（可能已换绑），请重新校验登录态"));
                 continue;
             }
 
-            // 第一步：检票（社区/游戏内签到）
-            var boardId = binding.IsEndfield ? "3" : "1";
-            var boardBody = HttpUtil.CompactJson(new { gameId = boardId });
-            var board = await SendSignedAsync(
-                account, HttpMethod.Post, "/api/v1/score/checkin", boardBody, null, cancellationToken);
-            var boardCode = ReadInt(board.Json?["code"]);
-            var boardMsg = Str(board.Json?["message"]);
-            var boardAlready = LooksAlreadySigned(boardMsg) || boardCode == 10001;
-
-            if (boardCode == 0)
-            {
-                var boardReward = ReadReward(board.Json?["data"]);
-                outcomes.Add(Outcome(account, "检票", binding.AppName, binding.Nickname, true, false,
-                    string.IsNullOrEmpty(boardReward) ? "检票成功" : $"检票成功，获得 {boardReward}"));
-            }
-            else if (boardAlready)
-            {
-                outcomes.Add(Outcome(account, "检票", binding.AppName, binding.Nickname, true, true, "今日已检票"));
-            }
-            else if (boardCode is 10000 or 10002)
-            {
-                outcomes.Add(Outcome(account, "检票", binding.AppName, binding.Nickname, false, false,
-                    "登录状态已过期，需要重新登录"));
-            }
-            else
-            {
-                outcomes.Add(Outcome(account, "检票", binding.AppName, binding.Nickname, false, false,
-                    $"检票失败：{Describe(board)}"));
-            }
-
-            // 第二步：游戏签到奖励
-            string attendancePath;
-            string attendanceBody;
-            Dictionary<string, string>? extraHeaders = null;
-            if (binding.IsEndfield)
-            {
-                if (string.IsNullOrEmpty(binding.RoleId) || string.IsNullOrEmpty(binding.ServerId))
-                {
-                    outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
-                        "终末地角色信息不完整（缺少 roleId/serverId），请先校验登录态刷新角色"));
-                    continue;
-                }
-
-                attendancePath = "/web/v1/game/endfield/attendance";
-                attendanceBody = "{}";
-                extraHeaders = new Dictionary<string, string>
-                {
-                    ["sk-game-role"] = $"3_{binding.RoleId}_{binding.ServerId}",
-                };
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(binding.ServerId) || string.IsNullOrEmpty(binding.Uid))
-                {
-                    outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
-                        "角色信息不完整（缺少区服/uid），请先校验登录态刷新角色"));
-                    continue;
-                }
-
-                attendancePath = "/api/v1/game/attendance";
-                attendanceBody = HttpUtil.CompactJson(new { gameId = binding.ServerId, uid = binding.Uid });
-            }
-
-            var attendance = await SendSignedAsync(
-                account, HttpMethod.Post, attendancePath, attendanceBody, extraHeaders, cancellationToken);
-            var code = ReadInt(attendance.Json?["code"]);
-            var msg = Str(attendance.Json?["message"]);
-            var already = code == 10001 || LooksAlreadySigned(msg);
-
-            if (code == 0)
-            {
-                var reward = ReadReward(attendance.Json?["data"]);
-                outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, false,
-                    string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}"));
-            }
-            else if (already)
-            {
-                outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, true, "今日已签到"));
-            }
-            else if (code is 10000 or 10002)
-            {
-                outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
-                    "登录状态已过期，需要重新登录"));
-            }
-            else
-            {
-                outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
-                    $"签到失败：{Describe(attendance)}"));
-            }
+            if (!selected.Any(x => x.AppCode == fresh.AppCode && x.Uid == fresh.Uid && x.ServerId == fresh.ServerId))
+                selected.Add(fresh);
         }
 
-        return outcomes;
+        return selected;
+    }
+
+    /// <summary>把勾选的游戏绑定映射到对应的森空岛检票版面：明日方舟 → 1，明日方舟：终末地 → 3。</summary>
+    private static (string Id, string Name)? TicketBoardFor(Binding binding)
+    {
+        var code = binding.AppCode.ToLowerInvariant();
+        if (binding.IsEndfield || code.Contains("endfield", StringComparison.Ordinal)
+            || binding.AppName.Contains("终末地", StringComparison.Ordinal))
+            return ("3", "明日方舟：终末地");
+        if (code == "arknights" || binding.AppName.Contains("明日方舟", StringComparison.Ordinal))
+            return ("1", "明日方舟");
+        return null;
+    }
+
+    private async Task<CheckinOutcome> CheckinArknightsAsync(AccountRecord account, Binding binding, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(binding.ServerId) || string.IsNullOrEmpty(binding.Uid))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
+                "角色信息不完整（缺少区服/uid），请先校验登录态刷新角色");
+
+        var body = HttpUtil.CompactJson(new { uid = binding.Uid, gameId = binding.ServerId });
+        var response = await SendSignedWithRetryAsync(account, HttpMethod.Post, "/api/v1/game/attendance", body, null, cancellationToken).ConfigureAwait(false);
+        var code = ReadInt(response.Json?["code"]);
+        var msg = Str(response.Json?["message"]);
+
+        if (code == 0)
+        {
+            var reward = ReadRewards(response.Json?["data"]);
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, false,
+                string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}");
+        }
+
+        if (code == 10001 || LooksAlreadySigned(msg))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, true, "今日已签到");
+
+        if (IsAuthExpired(response))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "登录状态已过期，需要重新登录");
+
+        return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, $"签到失败：{Describe(response)}");
+    }
+
+    private async Task<CheckinOutcome> CheckinEndfieldAsync(AccountRecord account, Binding binding, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(binding.RoleId) || string.IsNullOrEmpty(binding.ServerId))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
+                "终末地角色信息不完整（缺少 roleId/serverId），请先校验登录态刷新角色");
+
+        var extraHeaders = new Dictionary<string, string>
+        {
+            ["sk-game-role"] = $"3_{binding.RoleId}_{binding.ServerId}",
+        };
+
+        var response = await SendSignedWithRetryAsync(
+            account, HttpMethod.Post, "/web/v1/game/endfield/attendance", "{}", extraHeaders, cancellationToken).ConfigureAwait(false);
+        var code = ReadInt(response.Json?["code"]);
+        var msg = Str(response.Json?["message"]);
+
+        if (code == 0)
+        {
+            var reward = EndfieldRewards(response.Json?["data"]?["awardIds"], response.Json?["data"]?["resourceInfoMap"]);
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, false,
+                string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}");
+        }
+
+        if (code == 10001 || LooksAlreadySigned(msg))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, true,
+                await TodayEndfieldRewardsAsync(account, binding, cancellationToken).ConfigureAwait(false));
+
+        if (IsAuthExpired(response))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "登录状态已过期，需要重新登录");
+
+        return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, $"签到失败：{Describe(response)}");
+    }
+
+    /// <summary>登岛检票：只对本次勾选游戏对应的版面做每日检票（明日方舟 → 1，终末地 → 3）。</summary>
+    private async Task CheckinTicketBoardsAsync(
+        AccountRecord account,
+        IReadOnlyList<(string Id, string Name)> boards,
+        List<CheckinOutcome> outcomes,
+        CancellationToken cancellationToken)
+    {
+        const string step = "登岛检票";
+        var checkedBoards = new Dictionary<string, bool>();
+        var query = string.Join("&", boards.Select(b => "gameIds=" + b.Id));
+        var status = await SendSignedWithRetryAsync(account, HttpMethod.Get, "/api/v1/score/ischeckin?" + query, null, null, cancellationToken).ConfigureAwait(false);
+        if (ReadInt(status.Json?["code"]) == 0 && status.Json?["data"]?["list"] is JsonArray list)
+        {
+            foreach (var item in list)
+            {
+                if (item == null)
+                    continue;
+                var id = Str(item["gameId"]);
+                if (id.Length > 0)
+                    checkedBoards[id] = ReadInt(item["checked"]) == 1 || IsTrue(item["checked"]);
+            }
+        }
+        else if (IsAuthExpired(status))
+        {
+            outcomes.Add(Outcome(account, step, "森空岛各版面", string.Empty, false, false, "登录状态已过期，需要重新登录"));
+            return;
+        }
+        // 状态查询失败时不做过滤，逐个 POST 让服务器判定（已检票的版面会返回对应提示）。
+
+        for (var i = 0; i < boards.Count; i++)
+        {
+            var (id, name) = boards[i];
+            if (checkedBoards.TryGetValue(id, out var done) && done)
+            {
+                outcomes.Add(Outcome(account, step, name, string.Empty, true, true, "今日已检票"));
+                continue;
+            }
+
+            if (i > 0)
+                await Task.Delay(2500, cancellationToken).ConfigureAwait(false);
+            var body = HttpUtil.CompactJson(new { gameId = id });
+            var response = await SendSignedWithRetryAsync(account, HttpMethod.Post, "/api/v1/score/checkin", body, null, cancellationToken).ConfigureAwait(false);
+            var code = ReadInt(response.Json?["code"]);
+            var msg = Str(response.Json?["message"]);
+            if (code == 0)
+                outcomes.Add(Outcome(account, step, name, string.Empty, true, false,
+                    msg.Length == 0 || msg == "OK" ? "检票成功" : $"检票成功（{msg}）"));
+            else if (LooksAlreadySigned(msg))
+                outcomes.Add(Outcome(account, step, name, string.Empty, true, true, "今日已检票"));
+            else if (IsAuthExpired(response))
+            {
+                outcomes.Add(Outcome(account, step, name, string.Empty, false, false, "登录状态已过期，需要重新登录"));
+                break;
+            }
+            else
+                outcomes.Add(Outcome(account, step, name, string.Empty, false, false, "检票失败：" + Describe(response)));
+        }
+    }
+
+    private async Task<string> TodayEndfieldRewardsAsync(AccountRecord account, Binding binding, CancellationToken cancellationToken)
+    {
+        const string already = "今日已签到";
+        try
+        {
+            var path = "/web/v1/game/endfield/attendance?gameId=3"
+                       + $"&roleId={Uri.EscapeDataString(binding.RoleId)}&serverId={Uri.EscapeDataString(binding.ServerId)}";
+            var headers = BuildSignedHeaders(account, HttpMethod.Get, path, null, new Dictionary<string, string>
+            {
+                ["sk-game-role"] = $"3_{binding.RoleId}_{binding.ServerId}",
+            });
+            var response = await HttpUtil.GetAsync(ZonaiBase + path, headers, cancellationToken).ConfigureAwait(false);
+            if (ReadInt(response.Json?["code"]) != 0 || !IsTrue(response.Json?["data"]?["hasToday"]))
+                return already;
+            var calendar = response.Json?["data"]?["calendar"] as JsonArray;
+            JsonNode? latest = null;
+            if (calendar != null)
+            {
+                for (var i = calendar.Count - 1; i >= 0; i--)
+                {
+                    var item = calendar[i] as JsonObject;
+                    if (item != null && IsTrue(item["done"]) && Str(item["awardId"]).Length > 0)
+                    {
+                        latest = item;
+                        break;
+                    }
+                }
+            }
+
+            var entries = new JsonArray();
+            if (latest != null)
+                entries.Add(latest.DeepClone());
+            var reward = EndfieldRewards(entries, response.Json?["data"]?["resourceInfoMap"]);
+            return string.IsNullOrEmpty(reward) ? already : $"{already}，今日奖励：{reward}";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return already;
+        }
     }
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
@@ -452,15 +787,32 @@ public sealed class SklandAdapter : ICommunityAdapter
         Message = message,
     };
 
-    private static string ReadReward(JsonNode? data)
+    private static string Summarize(IReadOnlyList<CheckinOutcome> outcomes)
+    {
+        if (outcomes.Count == 0)
+            return string.Empty;
+        var success = outcomes.Count(o => o.Success && !o.AlreadySigned);
+        var already = outcomes.Count(o => o.Success && o.AlreadySigned);
+        var failed = outcomes.Count(o => !o.Success);
+        var parts = new List<string>();
+        if (success > 0)
+            parts.Add($"{success} 个成功");
+        if (already > 0)
+            parts.Add($"{already} 个已签到");
+        if (failed > 0)
+            parts.Add($"{failed} 个失败");
+        return string.Join("，", parts);
+    }
+
+    /// <summary>明日方舟：data.awards [{resource:{name},count}]；终末地：awardIds + resourceInfoMap。</summary>
+    private static string ReadRewards(JsonNode? data)
     {
         if (data == null)
             return string.Empty;
 
-        // 明日方舟：data.awards [{resource:{name}, count}]
-        if (data["awards"] is JsonArray awards && awards.Count > 0)
+        var parts = new List<string>();
+        if (data["awards"] is JsonArray awards)
         {
-            var parts = new List<string>();
             foreach (var item in awards)
             {
                 if (item == null)
@@ -474,61 +826,73 @@ public sealed class SklandAdapter : ICommunityAdapter
                 if (!string.IsNullOrEmpty(name))
                     parts.Add(count > 0 ? $"{name} ×{count}" : name);
             }
-
-            if (parts.Count > 0)
-                return string.Join("、", parts);
         }
 
-        // 终末地：data.awardIds + data.resourceInfoMap {id:{name,count}}
-        if (data["awardIds"] is JsonArray awardIds && data["resourceInfoMap"] is JsonObject map)
+        if (parts.Count == 0 && data["awardIds"] is JsonArray)
+            return EndfieldRewards(data["awardIds"], data["resourceInfoMap"]);
+        return string.Join("、", parts.Distinct());
+    }
+
+    private static string EndfieldRewards(JsonNode? entries, JsonNode? resourceInfoMap)
+    {
+        if (entries is not JsonArray list || resourceInfoMap is not JsonObject map)
+            return string.Empty;
+
+        var parts = new List<string>();
+        foreach (var entry in list)
         {
-            var parts = new List<string>();
-            foreach (var idNode in awardIds)
-            {
-                var id = idNode is JsonObject idObject
-                    ? FirstNonEmpty(idObject, "id", "awardId", "award_id", "itemId", "resourceId")
-                    : Str(idNode);
-                if (string.IsNullOrEmpty(id))
-                    continue;
-                var info = map[id] as JsonObject;
-                if (info == null)
-                {
-                    info = map
-                        .Where(kv => kv.Value is JsonObject value &&
-                                     (Str(value["id"]) == id || Str(value["awardId"]) == id))
-                        .Select(kv => kv.Value as JsonObject)
-                        .FirstOrDefault();
-                }
-                if (info == null)
-                    continue;
-                var name = Str(info["name"]);
-                var count = ReadInt(info["count"]);
-                if (count <= 0)
-                    count = ReadInt(info["cnt"]);
-                if (string.IsNullOrEmpty(name))
-                    name = id;
-                parts.Add(count > 0 ? $"{name} ×{count}" : name);
-            }
-
-            if (parts.Count > 0)
-                return string.Join("、", parts);
+            if (entry == null)
+                continue;
+            var id = entry is JsonObject obj
+                ? FirstNonEmpty(obj, "id", "awardId")
+                : Str(entry);
+            if (id.Length == 0)
+                continue;
+            var info = map[id] as JsonObject
+                       ?? map.Where(kv => kv.Value is JsonObject o && (Str(o["id"]) == id || Str(o["awardId"]) == id))
+                           .Select(kv => kv.Value as JsonObject)
+                           .FirstOrDefault(o => o != null);
+            var name = Str(info?["name"]);
+            if (name.Length == 0)
+                continue;
+            var count = 0;
+            if (entry is JsonObject entryObject)
+                count = ReadInt(entryObject["count"]);
+            if (count <= 0)
+                count = ReadInt(info?["count"]);
+            if (count <= 0)
+                count = ReadInt(info?["cnt"]);
+            parts.Add(count > 0 ? $"{name} ×{count}" : name);
         }
 
-        return string.Empty;
+        return string.Join("、", parts.Distinct());
     }
 
     // ---------------- 内部 ----------------
 
     private async Task<(bool ok, string message, List<Binding> bindings)> QueryBindingsAsync(
-        AccountRecord account, CancellationToken cancellationToken)
+        AccountRecord account, CancellationToken cancellationToken, bool allowReauth = true)
     {
-        var response = await SendSignedAsync(
-            account, HttpMethod.Get, "/api/v1/game/player/binding", null, null, cancellationToken);
+        ApiResponse response;
+        try
+        {
+            response = await SendSignedWithRetryAsync(
+                account, HttpMethod.Get, "/api/v1/game/player/binding", null, null, cancellationToken, allowReauth).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (false, "查询角色失败：" + ex.Message, new List<Binding>());
+        }
+
         var code = ReadInt(response.Json?["code"]);
         if (code != 0)
         {
             var msg = Str(response.Json?["message"]);
-            var hint = code is 10000 or 10002 || msg.Contains("登录", StringComparison.Ordinal)
+            var hint = IsAuthExpired(response)
                 ? "登录状态已过期，需要重新登录"
                 : $"查询角色失败：{msg}（{code}）";
             return (false, hint, new List<Binding>());
@@ -560,8 +924,22 @@ public sealed class SklandAdapter : ICommunityAdapter
 
                 if (bindingList != null && bindingList.Count > 0)
                 {
-                    foreach (var role in bindingList)
-                        AddBinding(appCode, appName, isEndfield, role, bindings);
+                    foreach (var bindingNode in bindingList)
+                    {
+                        if (bindingNode is not JsonObject bindingObject)
+                            continue;
+                        // 终末地：bindingList[].roles[] 才是真正的角色
+                        var nestedRoles = bindingObject["roles"] as JsonArray;
+                        if (nestedRoles is { Count: > 0 })
+                        {
+                            foreach (var role in nestedRoles)
+                                AddBinding(appCode, appName, isEndfield, role, bindings);
+                            continue;
+                        }
+
+                        AddBinding(appCode, appName, isEndfield, bindingObject, bindings);
+                    }
+
                     continue;
                 }
 
@@ -633,6 +1011,23 @@ public sealed class SklandAdapter : ICommunityAdapter
            || message.Contains("已经检票", StringComparison.Ordinal)
            || message.Contains("Please do not sign in again", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsAuthExpired(ApiResponse response)
+    {
+        var code = ReadInt(response.Json?["code"]);
+        var msg = Str(response.Json?["message"]);
+        if (msg.Length == 0)
+            msg = Str(response.Json?["msg"]);
+        return code is 10000 or 10002 || AuthExpiredPattern.IsMatch(msg);
+    }
+
+    private static bool IsInvalidDevice(ApiResponse response)
+    {
+        var msg = Str(response.Json?["message"]);
+        if (msg.Length == 0)
+            msg = Str(response.Json?["msg"]);
+        return msg.Contains("设备信息无效", StringComparison.Ordinal);
+    }
+
     private static string Str(JsonNode? node)
     {
         if (node == null)
@@ -645,6 +1040,29 @@ public sealed class SklandAdapter : ICommunityAdapter
         {
             return node.ToString();
         }
+    }
+
+    private static string Str(JsonNode? node, string key) => node is JsonObject obj ? Str(obj[key]) : string.Empty;
+
+    private static bool IsTrue(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return false;
+        try
+        {
+            if (value.TryGetValue<bool>(out var b))
+                return b;
+            if (value.TryGetValue<int>(out var i))
+                return i != 0;
+            if (value.TryGetValue<string>(out var s))
+                return s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1";
+        }
+        catch
+        {
+            // 忽略无法解析的布尔值
+        }
+
+        return false;
     }
 
     private static string FirstNonEmpty(JsonNode node, params string[] keys)
@@ -669,41 +1087,128 @@ public sealed class SklandAdapter : ICommunityAdapter
         string RoleId,
         bool IsEndfield);
 
-    private async Task<ApiResponse> SendSignedAsync(
+    private Task<ApiResponse> SendSignedWithRetryAsync(
+        AccountRecord account, HttpMethod method, string pathAndQuery, string? jsonBody,
+        Dictionary<string, string>? extraHeaders, CancellationToken cancellationToken, bool allowReauth = true)
+    {
+        return SendSignedCoreAsync(account, method, pathAndQuery, jsonBody, extraHeaders, cancellationToken, allowReauth);
+    }
+
+    private async Task<ApiResponse> SendSignedCoreAsync(
+        AccountRecord account, HttpMethod method, string pathAndQuery, string? jsonBody,
+        Dictionary<string, string>? extraHeaders, CancellationToken cancellationToken, bool allowReauth)
+    {
+        var response = await SendOnceAsync(account, method, pathAndQuery, jsonBody, extraHeaders, cancellationToken).ConfigureAwait(false);
+
+        if (allowReauth && IsAuthExpired(response))
+        {
+            var renewed = await TryReauthenticateAsync(account, cancellationToken).ConfigureAwait(false);
+            if (renewed)
+                response = await SendOnceAsync(account, method, pathAndQuery, jsonBody, extraHeaders, cancellationToken).ConfigureAwait(false);
+        }
+
+        return response;
+    }
+
+    private async Task<ApiResponse> SendOnceAsync(
         AccountRecord account, HttpMethod method, string pathAndQuery, string? jsonBody,
         Dictionary<string, string>? extraHeaders, CancellationToken cancellationToken)
     {
-        var headers = BuildSignedHeaders(account, pathAndQuery, jsonBody, extraHeaders);
-        var url = ZonaiBase + pathAndQuery;
-        return method == HttpMethod.Get
-            ? await HttpUtil.GetAsync(url, headers, cancellationToken)
-            : await HttpUtil.PostJsonAsync(url, jsonBody ?? string.Empty, headers, cancellationToken);
+        ApiResponse? last = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var headers = BuildSignedHeaders(account, method, pathAndQuery, jsonBody, extraHeaders);
+            var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var url = ZonaiBase + pathAndQuery;
+            ApiResponse response;
+            if (method == HttpMethod.Get)
+                response = await HttpUtil.GetAsync(url, headers, cancellationToken).ConfigureAwait(false);
+            else if (jsonBody != null)
+                response = await HttpUtil.PostJsonAsync(url, jsonBody, headers, cancellationToken).ConfigureAwait(false);
+            else
+                response = await HttpUtil.SendAsync(HttpMethod.Post, url, headers, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var finished = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            ObserveServerDate(response, started, finished);
+            last = response;
+
+            // 设备时间偏差过大时签名会被拒绝：第一次失败后用服务器 Date 校准再重试一次
+            if (attempt == 0 && LooksLikeClockError(response))
+                continue;
+            return response;
+        }
+
+        return last!;
     }
 
-    private static Dictionary<string, string> BuildSignedHeaders(
-        AccountRecord account, string pathAndQuery, string? jsonBody, Dictionary<string, string>? extraHeaders)
+    private static bool LooksLikeClockError(ApiResponse response)
+    {
+        if (ReadInt(response.Json?["code"]) == 0)
+            return false;
+        var msg = Str(response.Json?["message"]);
+        return msg.Contains("时间", StringComparison.Ordinal)
+               || msg.Contains("timestamp", StringComparison.OrdinalIgnoreCase)
+               || msg.Contains("签名", StringComparison.Ordinal);
+    }
+
+    private void ObserveServerDate(ApiResponse response, long startedMs, long finishedMs)
+    {
+        if (response.ServerDate is not { } serverDate)
+            return;
+        var estimate = serverDate.ToUniversalTime().ToUnixTimeMilliseconds() + 500;
+        var offset = estimate - finishedMs;
+        var previous = Interlocked.Read(ref _clockOffsetMs);
+        // 初始（已知）或偏差超过 5 秒才更新，避免单次抖动把校准值带偏
+        if (previous == 0 || Math.Abs(offset - previous) > 5000)
+            Interlocked.Exchange(ref _clockOffsetMs, offset);
+    }
+
+    private string ServerNowSeconds()
+    {
+        var offset = Interlocked.Read(ref _clockOffsetMs);
+        // 参考实现：用 (now + offset) 的整秒再减 1 秒
+        var seconds = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + offset) / 1000 - 1;
+        return seconds.ToString();
+    }
+
+    private Dictionary<string, string> BuildSignedHeaders(
+        AccountRecord account, HttpMethod method, string pathAndQuery, string? jsonBody, Dictionary<string, string>? extraHeaders)
     {
         var token = account.Secret("token");
         var did = account.Secret("did");
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
-        var headerJson =
-            $"{{\"platform\":\"1\",\"timestamp\":\"{timestamp}\",\"dId\":\"{did}\",\"vName\":\"{SignVersion}\"}}";
-        var payload = pathAndQuery + (jsonBody ?? string.Empty) + timestamp + headerJson;
+        var timestamp = ServerNowSeconds();
+        const string platform = "3";
+        const string vName = SignVersion;
+        var headerJson = $"{{\"platform\":\"{platform}\",\"timestamp\":\"{timestamp}\",\"dId\":\"{did}\",\"vName\":\"{vName}\"}}";
+
+        string path, query;
+        var q = pathAndQuery.IndexOf('?');
+        if (q >= 0)
+        {
+            path = pathAndQuery[..q];
+            query = pathAndQuery[(q + 1)..];
+        }
+        else
+        {
+            path = pathAndQuery;
+            query = string.Empty;
+        }
+
+        var body = method == HttpMethod.Get ? string.Empty : jsonBody ?? string.Empty;
+        var payload = path + query + body + timestamp + headerJson;
         var hmac = Crypto.HmacSha256Hex(token, payload);
         var sign = Crypto.Md5Hex(hmac);
 
         var headers = new Dictionary<string, string>
         {
-            ["Cred"] = account.Secret("cred"),
-            ["Sign"] = sign,
-            ["Did"] = did,
-            ["Platform"] = "1",
-            ["Timestamp"] = timestamp,
-            ["Vname"] = SignVersion,
+            ["cred"] = account.Secret("cred"),
+            ["sign"] = sign,
+            ["platform"] = platform,
+            ["timestamp"] = timestamp,
+            ["dId"] = did,
+            ["vName"] = vName,
             ["User-Agent"] = UserAgent,
-            ["Origin"] = "https://game.skland.com",
-            ["Referer"] = "https://game.skland.com/",
             ["Accept-Encoding"] = "gzip",
+            ["Connection"] = "close",
         };
 
         if (extraHeaders != null)
@@ -715,6 +1220,16 @@ public sealed class SklandAdapter : ICommunityAdapter
         return headers;
     }
 
+    private Dictionary<string, string> DeviceHeaders(string dId) => new()
+    {
+        ["dId"] = dId,
+        ["X-Requested-With"] = "com.hypergryph.skland",
+        ["User-Agent"] = UserAgent,
+    };
+
+    private Task<ApiResponse> PostAsAsync(string url, string jsonBody, string dId, CancellationToken cancellationToken)
+        => HttpUtil.PostJsonAsync(url, jsonBody, DeviceHeaders(dId), cancellationToken);
+
     private static Dictionary<string, string> JsonHeaders() => new()
     {
         ["Origin"] = "https://user.hypergryph.com",
@@ -722,7 +1237,30 @@ public sealed class SklandAdapter : ICommunityAdapter
         ["User-Agent"] = UserAgent,
     };
 
-    private static string NewDeviceId() => Guid.NewGuid().ToString().ToUpperInvariant();
+    private async Task<string> AcquireDeviceIdAsync(CancellationToken cancellationToken, bool forceRefresh)
+    {
+        if (_deviceIds != null)
+        {
+            if (forceRefresh)
+                _deviceIds.Invalidate();
+            try
+            {
+                var provided = await _deviceIds.GetAsync(cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(provided) && provided!.Trim().Length >= 16)
+                    return provided.Trim();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // 设备指纹获取失败时退回随机 GUID
+            }
+        }
+
+        return Guid.NewGuid().ToString();
+    }
 
     private static string Describe(ApiResponse response)
     {

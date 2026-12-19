@@ -18,6 +18,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
     private const string AppId = "bll8iq97cem8";
     private const string WebSalt = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK";
     private const string PassportSalt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
+    private const string PassportExchangeSalt = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
+    private const string ExchangeAppVersion = "2.117.0";
+    private const string ExchangeSdkVersion = "2.44.0";
     private const string BbsSalt = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v";
     private const string BbsBase = "https://bbs-api.miyoushe.com";
 
@@ -132,7 +135,14 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
             case "Confirmed":
             {
                 var tokens = data?["tokens"] as JsonArray;
-                var stoken = tokens?.FirstOrDefault()?["token"]?.ToString() ?? Str(data?["token"]);
+                var stoken = tokens?
+                    .Where(t => ReadInt(t?["token_type"]) == 1)
+                    .Select(t => Str(t?["token"]))
+                    .FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? string.Empty;
+                if (string.IsNullOrEmpty(stoken))
+                    stoken = tokens?.FirstOrDefault()?["token"]?.ToString() ?? string.Empty;
+                if (string.IsNullOrEmpty(stoken))
+                    stoken = Str(data?["token"]);
                 if (string.IsNullOrEmpty(stoken))
                     return QrPollResult.Of(QrPollState.Failed, "登录确认成功，但未返回会话凭据");
                 var info = data?["user_info"];
@@ -165,7 +175,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
         }
 
         var derived = await DeriveCookieByStokenAsync(
-            payload.DeviceId, payload.DeviceFp, payload.Stoken, candidates, cancellationToken);
+            payload.DeviceId, payload.DeviceFp, payload.Stoken, payload.Mid, candidates, cancellationToken);
         if (!derived.ok)
             throw new InvalidOperationException(derived.error);
 
@@ -246,7 +256,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
                     candidates.Add(value);
             }
 
-            var derived = await DeriveCookieByStokenAsync(deviceId, deviceFp, stoken, candidates, cancellationToken);
+            var derived = await DeriveCookieByStokenAsync(deviceId, deviceFp, stoken, mid, candidates, cancellationToken);
             if (derived.ok)
             {
                 cookieToken = derived.cookieToken;
@@ -595,12 +605,27 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
                 continue;
             }
 
-            var isSign = ReadBool(info.Json?["data"]?["is_sign"]);
-            var total = ReadInt(info.Json?["data"]?["total_sign_day"]);
+            var infoData = info.Json?["data"];
+            var isSign = ReadBool(infoData?["is_sign"]);
+            var total = ReadInt(infoData?["total_sign_day"]);
+            if (!isSign && ReadBool(infoData?["first_bind"]))
+            {
+                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                    "首次绑定该游戏，请先在米游社 App 中手动签到一次后再使用自动签到"));
+                continue;
+            }
+
             if (isSign)
             {
+                // 已签到：awards 下标 = 本月第 N 天 - 1（与 MihoyoBBSTools 的 sign_days - 1 一致）
+                var reward = total > 0
+                    ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
+                    : string.Empty;
+                var signedMessage = total > 0 ? $"游戏签到：今日已签到（本月第 {total} 天）" : "游戏签到：今日已签到";
+                if (reward.Length > 0)
+                    signedMessage += $"，今日奖励：{reward}";
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true,
-                    total > 0 ? $"今日已签到（本月第 {total} 天）" : "今日已签到"));
+                    signedMessage));
                 continue;
             }
 
@@ -610,13 +635,38 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
 
             if (sign.RetCode == 0)
             {
-                var reward = ReadReward(sign.Json?["data"]);
-                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, false,
-                    string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}"));
+                var signData = sign.Json?["data"];
+                // 米游社游戏签到：retcode==0 且 data.success==1 表示触发验证码/风控（未签到成功），
+                // 只有 data.success==0 才是真的签到成功（见 MihoyoBBSTools gamecheckin.py）。
+                if (ReadBool(signData?["success"]))
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                        "游戏签到触发验证码/风控（success=1），今日未完成签到，请到米游社 App 手动签到"));
+                }
+                else
+                {
+                    var reward = ReadReward(signData);
+                    if (reward.Length == 0 && total > 0)
+                    {
+                        // 新签到成功：今天对应的奖励下标 = 签到前的累计天数
+                        reward = await TodayGameRewardAsync(game, total, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    var signResultMessage = total > 0 ? $"游戏签到成功（本月第 {total + 1} 天）" : "游戏签到成功";
+                    if (reward.Length > 0)
+                        signResultMessage += $"，获得 {reward}";
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, false, signResultMessage));
+                }
             }
             else if (sign.RetCode == -5003 || LooksAlreadySigned(sign.Message))
             {
-                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true, "今日已签到"));
+                var reward = total > 0
+                    ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
+                    : string.Empty;
+                var alreadySignedMessage = total > 0 ? $"游戏签到：今日已签到（本月第 {total} 天）" : "游戏签到：今日已签到";
+                if (reward.Length > 0)
+                    alreadySignedMessage += $"，今日奖励：{reward}";
+                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true, alreadySignedMessage));
             }
             else if (IsAuthError(sign.RetCode))
             {
@@ -641,6 +691,37 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
         }
 
         return outcomes;
+    }
+
+    /// <summary>查询当日游戏签到奖励：awards 数组按本月日期排列（下标 = 日期 - 1）。</summary>
+    private async Task<string> TodayGameRewardAsync(
+        GameDef game, int index, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        if (index < 0)
+            return string.Empty;
+        try
+        {
+            var home = await LunaAsync(
+                HttpMethod.Get, game, "home", $"lang=zh-cn&act_id={game.ActId}", null,
+                cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+            if (home.RetCode != 0)
+                return string.Empty;
+            if (home.Json?["data"]?["awards"] is JsonArray awards && index < awards.Count)
+            {
+                var item = awards[index];
+                return FormatReward(Str(item?["name"]), ReadInt(item?["cnt"]));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 奖励明细查询失败不影响签到结果
+        }
+
+        return string.Empty;
     }
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
@@ -817,7 +898,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
             return (true, false, string.IsNullOrEmpty(reward) ? "社区签到成功" : $"社区签到成功，获得 {reward}");
         }
         if (code == 1008 || code == -5003 || LooksAlreadySigned(msg))
-            return (true, true, "今日已签到");
+            return (true, true, "社区签到：今日已打卡");
         if (IsAuthError(code))
             return (false, false, string.IsNullOrEmpty(stoken)
                 ? "社区签到需要 App 登录凭据（stoken）；当前账号只有网页凭据，请在「添加账号」中用「米游社 App 扫码登录」重新登录后再签到（游戏签到不受影响）"
@@ -937,6 +1018,15 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
         return $"{t},{r},{hash}";
     }
 
+    // Passport 的 V2 换票接口用 6 位字母数字随机串作 nonce。
+    private static string PassportExchangeDs(string body)
+    {
+        var t = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var r = RandomString(6);
+        var hash = Crypto.Md5Hex($"salt={PassportExchangeSalt}&t={t}&r={r}&b={body}&q=");
+        return $"{t},{r},{hash}";
+    }
+
     private static string RandomString(int length)
     {
         const string chars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -1003,7 +1093,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
                 candidates.Add(value);
         }
 
-        var derived = await DeriveCookieByStokenAsync(deviceId, deviceFp, stoken, candidates, cancellationToken);
+        var mid = Pick(dict, "mid_v2", "ltmid_v2", "account_mid_v2", "mid");
+        var derived = await DeriveCookieByStokenAsync(deviceId, deviceFp, stoken, mid, candidates, cancellationToken);
         if (!derived.ok)
             return;
 
@@ -1020,40 +1111,107 @@ public sealed class MiHoYoAdapter : ICommunityAdapter
     }
 
     private async Task<(bool ok, string cookieToken, string uid, string error)> DeriveCookieByStokenAsync(
-        string deviceId, string deviceFp, string stoken, IReadOnlyList<string> candidates, CancellationToken cancellationToken)
+        string deviceId, string deviceFp, string stoken, string mid, IReadOnlyList<string> candidates,
+        CancellationToken cancellationToken)
     {
-        if (candidates.Count == 0)
+        if (candidates.Count == 0 && string.IsNullOrEmpty(mid))
             return (false, string.Empty, string.Empty, "无法获取账号 UID，换取 cookie_token 失败");
 
         var lastError = "未知错误";
-        foreach (var candidate in candidates)
+
+        // 新版 App 登录态是 v2_ 开头的 stoken，需走 App 换票接口，并带上 mid。
+        if (!string.IsNullOrEmpty(mid))
         {
-            var query = $"stoken={Uri.EscapeDataString(stoken)}&uid={Uri.EscapeDataString(candidate)}";
+            var body = JsonSerializer.Serialize(new
+            {
+                dst_token_type = 4,
+                src_token = new { token = stoken, token_type = 1 },
+                mid,
+            });
             var headers = new Dictionary<string, string>
             {
-                ["Cookie"] = $"stoken={stoken}; stuid={candidate}",
-                ["User-Agent"] = MobileUserAgent,
-                ["x-rpc-app_version"] = QrVersion,
+                ["Accept"] = "application/json",
+                ["Content-Type"] = "application/json",
+                ["User-Agent"] = "okhttp/4.9.3",
+                ["x-rpc-app_id"] = AppId,
                 ["x-rpc-client_type"] = "2",
+                ["x-rpc-app_version"] = ExchangeAppVersion,
+                ["x-rpc-game_biz"] = "bbs_cn",
+                ["x-rpc-sys_version"] = "12",
+                ["x-rpc-sdk_version"] = ExchangeSdkVersion,
+                ["x-rpc-account_version"] = ExchangeSdkVersion,
+                ["x-rpc-lifecycle_id"] = Guid.NewGuid().ToString("N"),
                 ["x-rpc-device_id"] = deviceId,
+                ["x-rpc-device_name"] = "Xiaomi MI 6",
+                ["x-rpc-device_model"] = "Mi 6",
                 ["x-rpc-device_fp"] = deviceFp,
-                ["DS"] = PassportDs(PassportSalt, query, string.Empty),
+                ["DS"] = PassportExchangeDs(body),
             };
 
-            var response = await WithHostFailoverAsync(PassportHosts, host => HttpUtil.GetAsync(
-                $"{host}/account/auth/api/getCookieAccountInfoBySToken?{query}", headers, cancellationToken));
-
-            if (response.RetCode == 0)
+            try
             {
-                var token = Str(response.Json?["data"]?["cookie_token"]);
-                var uid = Str(response.Json?["data"]?["uid"]);
-                if (string.IsNullOrEmpty(uid))
-                    uid = Str(response.Json?["data"]?["account_id"]);
-                if (!string.IsNullOrEmpty(token))
-                    return (true, token, uid, string.Empty);
-            }
+                var response = await WithHostFailoverAsync(PassportHosts, host => HttpUtil.PostJsonAsync(
+                    $"{host}/account/ma-cn-session/app/exchange", body, headers, cancellationToken));
+                if (response.RetCode == 0)
+                {
+                    var token = Str(response.Json?["data"]?["token"]?["token"]);
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        var exchangeUid = Str(response.Json?["data"]?["user_info"]?["aid"]);
+                        if (string.IsNullOrEmpty(exchangeUid))
+                            exchangeUid = Str(response.Json?["data"]?["user_info"]?["account_id"]);
+                        return (true, token, exchangeUid, string.Empty);
+                    }
 
-            lastError = Describe(response);
+                    lastError = "接口未返回 cookie_token";
+                }
+                else
+                {
+                    lastError = Describe(response);
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                lastError = ex.Message;
+            }
+        }
+
+        // 回退：旧版换票接口（不签名，仅 Cookie 携带 stoken / stuid / mid）。
+        foreach (var candidate in candidates)
+        {
+            var cookieParts = $"stoken={stoken}; stuid={candidate}";
+            if (!string.IsNullOrEmpty(mid))
+                cookieParts += $"; mid={mid}";
+            var headers = new Dictionary<string, string>
+            {
+                ["Cookie"] = cookieParts,
+                ["User-Agent"] = MobileUserAgent,
+                ["x-rpc-app_version"] = BbsVersion,
+                ["x-rpc-client_type"] = "5",
+                ["x-rpc-device_id"] = deviceId,
+                ["x-rpc-device_fp"] = deviceFp,
+            };
+
+            try
+            {
+                var response = await WithHostFailoverAsync(TakumiHosts, host => HttpUtil.GetAsync(
+                    $"{host}/auth/api/getCookieAccountInfoBySToken", headers, cancellationToken));
+                if (response.RetCode == 0)
+                {
+                    var token = Str(response.Json?["data"]?["cookie_token"]);
+                    var uid = Str(response.Json?["data"]?["uid"]);
+                    if (string.IsNullOrEmpty(uid))
+                        uid = Str(response.Json?["data"]?["account_id"]);
+                    if (!string.IsNullOrEmpty(token))
+                        return (true, token, uid, string.Empty);
+                }
+
+                lastError = Describe(response);
+            }
+            catch (HttpRequestException ex)
+            {
+                lastError = ex.Message;
+            }
         }
 
         return (false, string.Empty, string.Empty, $"换取 cookie_token 失败：{lastError}");

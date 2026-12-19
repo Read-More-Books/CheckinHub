@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
 
@@ -6,475 +7,1070 @@ namespace CheckinHub.Core.Adapters;
 
 /// <summary>
 /// 库街区（战双帕弥什 / 鸣潮）。
-/// 登录：官方网页手机号登录（App 层 KuroWebLoginForm）或直接粘贴 token。
-/// 签到分两步：
-///   1) 社区打卡：POST /user/signIn（form gameId，2=战双、3=鸣潮）
-///   2) 游戏签到：POST /encourage/signIn/initSignInV2 查询 isSigIn，
-///      再 POST /encourage/signIn/v2（form gameId/serverId/roleId/userId/reqMonth=MM）
+/// 登录：手机号 + 官方极验 v4 滑块 + 短信验证码（/user/sdkLogin）；
+///       也兼容导入 JSON {"userId","token"}、「用户ID Token」或纯 JWT。
+/// 签到分两步：先做社区签到（POST /user/signIn，表单 gameId，成功返回 gainVoList / continueDays），
+///       再对每个角色 POST /encourage/signIn/initSignInV2 查询 isSigIn，
+///       最后 POST /encourage/signIn/v2（gameId/serverId/roleId/userId/reqMonth=MM），
+///       奖励从 /encourage/signIn/queryRecordV2 当日记录读取。
 /// </summary>
-public sealed class KuroAdapter : ICommunityAdapter
+public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
 {
     private const string Base = "https://api.kurobbs.com";
 
-    private const string UserAgent =
-        "Mozilla/5.0 (Linux; Android 14; 23127PN0CC Build/UKQ1.230804.001; wv) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Version/4.0 Chrome/127.0.6533.15 Mobile Safari/537.36 Kuro/2.2.0 KuroGameBox/2.2.0";
+    private const string AndroidUa = "okhttp/3.11.0";
+
+    private const string BrowserUa =
+        "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 " +
+        "Kuro/2.2.1 KuroGameBox/2.2.1";
+
+    private static readonly (string GameId, string Name)[] Games =
+    {
+        ("2", "战双帕弥什"),
+        ("3", "鸣潮"),
+    };
 
     public Community Community => Community.Kuro;
 
     public bool SupportsQrLogin => false;
 
+    public bool RequiresCaptcha => true;
+
     public string ImportHint =>
-        "库街区请使用「网页登录（手机号 + 短信）」在官方页面内完成登录，验证码会自动保存。\n" +
-        "也可以直接粘贴库街区 App 的 token（JWT，eyJ 开头）。";
+        "推荐直接使用「手机号登录」。如需手动导入，可粘贴库街区登录返回的 JSON：{\"userId\":\"...\",\"token\":\"...\"}，\n" +
+        "或「用户ID Token」两段（空格 / 冒号分隔），或单独粘贴 JWT（eyJ 开头，将自动查询用户 ID）。\n" +
+        "Token 会以 DPAPI 加密形式保存在本机。";
+
+    // ---------------- 能力声明 ----------------
 
     public bool IsGameSupported(string gameKey, string gameName)
-    {
-        if (gameKey is "2" or "3")
-            return true;
-        return gameName.Contains("战双", StringComparison.Ordinal)
-               || gameName.Contains("鸣潮", StringComparison.Ordinal);
-    }
+        => gameKey is "2" or "3"
+           || gameName.Contains("战双", StringComparison.Ordinal)
+           || gameName.Contains("鸣潮", StringComparison.Ordinal)
+           || gameName.Contains("Punishing", StringComparison.OrdinalIgnoreCase)
+           || gameName.Contains("Wuthering", StringComparison.OrdinalIgnoreCase);
 
     public Task<QrLoginSession> BeginQrLoginAsync(CancellationToken cancellationToken)
-        => throw new NotSupportedException("库街区不支持扫码登录");
+        => throw new NotSupportedException("库街区请使用手机号登录");
 
     public Task<QrPollResult> PollQrLoginAsync(QrLoginSession session, CancellationToken cancellationToken)
-        => throw new NotSupportedException("库街区不支持扫码登录");
+        => throw new NotSupportedException("库街区请使用手机号登录");
 
-    public Task<AccountRecord> CompleteQrLoginAsync(
-        QrLoginSession session, QrPollResult result, CancellationToken cancellationToken)
-        => throw new NotSupportedException("库街区不支持扫码登录");
+    public Task<AccountRecord> CompleteQrLoginAsync(QrLoginSession session, QrPollResult result, CancellationToken cancellationToken)
+        => throw new NotSupportedException("库街区请使用手机号登录");
+
+    // ---------------- 手机号登录 ----------------
+
+    public async Task<PhoneLoginSession> SendPhoneCodeAsync(string phone, string? captchaJson, CancellationToken cancellationToken)
+    {
+        var mobile = NormalizePhone(phone);
+        if (!Regex.IsMatch(mobile, @"^1[3-9]\d{9}$"))
+            throw new InvalidOperationException("请输入正确的 11 位手机号");
+
+        var geeTestData = NormalizeCaptcha(captchaJson);
+        var deviceCode = RandomDeviceCode();
+
+        var pairs = new (string, string)[]
+        {
+            ("mobile", mobile),
+            ("geeTestData", geeTestData),
+        };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        var response = await PostAuthAsync("/user/getSmsCode", deviceCode, pairs, cts.Token).ConfigureAwait(false);
+        if (response.Code != 200)
+            throw new InvalidOperationException(Describe(response, "短信发送失败"));
+
+        // 库街区在滑块校验未通过时仍会返回 code=200，只有 data.geeTest=false 才代表短信真正发出。
+        if ((response.Json?["data"]?["geeTest"] as JsonValue)?.TryGetValue<bool>(out var needCaptcha) == true && needCaptcha)
+            throw new InvalidOperationException("滑块验证未通过或已失效，请重新完成滑块验证后再试");
+
+        return new PhoneLoginSession
+        {
+            Phone = mobile,
+            DeviceCode = deviceCode,
+            ExpiresAt = DateTimeOffset.Now.AddMinutes(10),
+        };
+    }
+
+    public async Task<AccountRecord> LoginByPhoneAsync(PhoneLoginSession session, string code, CancellationToken cancellationToken)
+    {
+        var mobile = NormalizePhone(session.Phone);
+        var smsCode = (code ?? string.Empty).Trim();
+        if (!Regex.IsMatch(mobile, @"^1[3-9]\d{9}$"))
+            throw new InvalidOperationException("手机号格式错误，请重新获取验证码");
+        if (!Regex.IsMatch(smsCode, @"^\d{4,8}$"))
+            throw new InvalidOperationException("验证码格式错误，请输入短信中的数字验证码");
+        if (session.ExpiresAt <= DateTimeOffset.Now)
+            throw new InvalidOperationException("本次验证码已超时，请重新获取");
+        if (string.IsNullOrEmpty(session.DeviceCode))
+            throw new InvalidOperationException("登录会话无效，请重新获取验证码");
+
+        var deviceCode = session.DeviceCode;
+        var response = await PostAuthAsync(
+            "/user/sdkLogin",
+            deviceCode,
+            new[]
+            {
+                ("code", smsCode),
+                ("devCode", deviceCode),
+                ("gameList", string.Empty),
+                ("mobile", mobile),
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (response.Code != 200)
+            throw new InvalidOperationException(Describe(response, "验证码登录失败"));
+
+        var data = response.Json?["data"];
+        var token = Str(data, "token");
+        if (token.Length == 0)
+            throw new InvalidOperationException("登录成功，但库街区没有返回 token，请重试");
+
+        var userId = Pick(data, "userId", "user_id", "uid");
+        if (userId.Length == 0)
+            userId = await ResolveLoginUserIdAsync(token, deviceCode, cancellationToken).ConfigureAwait(false);
+        if (userId.Length == 0)
+            throw new InvalidOperationException("登录成功，但没有找到该库街区账号下的游戏角色，请确认已在库街区创建角色");
+
+        var account = new AccountRecord
+        {
+            Community = Community.Kuro,
+            Identity = userId,
+            DisplayName = "库街区账号",
+            Secrets = new Dictionary<string, string>
+            {
+                ["token"] = token,
+                ["deviceCode"] = deviceCode,
+            },
+        };
+
+        await PopulateAsync(account, cancellationToken).ConfigureAwait(false);
+        return account;
+    }
+
+    private static string NormalizePhone(string? phone) => (phone ?? string.Empty).Trim();
+
+    private static string NormalizeCaptcha(string? captchaJson)
+    {
+        JsonObject? node = null;
+        try
+        {
+            node = JsonNode.Parse(captchaJson ?? string.Empty) as JsonObject;
+        }
+        catch
+        {
+            // 统一按「滑块结果无效」提示
+        }
+
+        if (node == null)
+            throw new InvalidOperationException("滑块验证结果无效，请重新完成安全验证");
+
+        var result = new JsonObject();
+        // getSmsCode 的 geeTestData 必须原样带上极验的 captcha_id（与页面初始化的 captchaId 一致）。
+        const string defaultCaptchaId = "3f7e2d848ce0cb7e7d019d621e556ce2";
+        var captchaId = (node["captcha_id"]?.ToString() ?? string.Empty).Trim();
+        result["captcha_id"] = captchaId.Length > 0 ? captchaId : defaultCaptchaId;
+        foreach (var key in new[] { "lot_number", "captcha_output", "pass_token", "gen_time" })
+        {
+            var value = (node[key]?.ToString() ?? string.Empty).Trim();
+            if (value.Length == 0)
+                throw new InvalidOperationException("滑块验证结果不完整，请重新完成安全验证");
+            result[key] = value;
+        }
+
+        return result.ToJsonString();
+    }
 
     // ---------------- 手动导入 ----------------
 
     public async Task<AccountRecord?> ImportAsync(string rawText, CancellationToken cancellationToken)
     {
-        var token = NormalizeToken(rawText);
-        if (string.IsNullOrWhiteSpace(token))
-            return null;
-
-        return await CreateAccountFromTokenAsync(token, cancellationToken);
-    }
-
-    private async Task<AccountRecord> CreateAccountFromTokenAsync(string token, CancellationToken cancellationToken)
-    {
-        var (ok, message, user) = await QueryUserAsync(token, cancellationToken);
-        if (!ok)
-            throw new InvalidOperationException(message);
-
-        var account = new AccountRecord
-        {
-            Community = Community.Kuro,
-            DisplayName = string.IsNullOrEmpty(user.Name) ? "库街区账号" : user.Name,
-            Identity = user.UserId,
-            Secrets = { ["token"] = token },
-        };
-
-        var (rolesOk, roleMessage, roles) = await QueryRolesAsync(account, cancellationToken);
-        if (!rolesOk)
-        {
-            account.Meta["roleError"] = roleMessage;
-            return account;
-        }
-
-        if (roles.Count > 0)
-            account.Roles = roles.Select(ToRoleInfo).ToList();
-
-        return account;
-    }
-
-    private static string NormalizeToken(string rawText)
-    {
         var text = (rawText ?? string.Empty).Trim();
         if (text.Length == 0)
-            return string.Empty;
+            return null;
 
-        if (text.StartsWith("eyJ", StringComparison.Ordinal))
-            return text;
+        var token = string.Empty;
+        var userId = string.Empty;
+        var deviceCode = string.Empty;
 
-        foreach (var part in text.Split(';', '\n', '\r', ' '))
+        if (text.StartsWith('{'))
         {
-            var item = part.Trim();
-            if (item.StartsWith("token=", StringComparison.OrdinalIgnoreCase))
-                return item[6..].Trim();
-            var idx = item.IndexOf(':');
-            if (idx > 0 && item[..idx].Trim().Equals("token", StringComparison.OrdinalIgnoreCase))
-                return item[(idx + 1)..].Trim();
+            try
+            {
+                var node = JsonNode.Parse(text) as JsonObject;
+                var data = node?["data"] as JsonObject ?? node;
+                userId = Pick(data, "userId", "user_id", "uid");
+                token = Pick(data, "token", "auth_token");
+                deviceCode = Pick(data, "deviceCode", "devCode", "devcode");
+            }
+            catch
+            {
+                // 不是合法 JSON，继续按文本格式解析
+            }
         }
 
-        return text;
+        if (token.Length == 0)
+        {
+            var match = Regex.Match(text, @"^(\d+)\s*[:：,，\s]\s*(\S+)$");
+            if (match.Success)
+            {
+                userId = match.Groups[1].Value;
+                token = match.Groups[2].Value;
+            }
+            else
+            {
+                token = Regex.Replace(text, @"^token\s*[:=]\s*", string.Empty, RegexOptions.IgnoreCase).Trim();
+            }
+        }
+
+        if (token.Length == 0)
+            throw new InvalidOperationException("无法识别的凭据格式：请粘贴包含 userId 与 token 的 JSON，或「用户ID Token」两段");
+
+        AccountRecord account;
+        if (userId.Length > 0)
+        {
+            account = new AccountRecord
+            {
+                Community = Community.Kuro,
+                Identity = userId,
+                DisplayName = "库街区账号",
+                Secrets = new Dictionary<string, string>
+                {
+                    ["token"] = token,
+                    ["deviceCode"] = deviceCode.Length > 0 ? deviceCode : FixedDeviceCode(userId),
+                },
+            };
+        }
+        else
+        {
+            // 只有 JWT：先用临时设备码查询用户 ID，再把设备码固定为 sha256(userId) 前 40 位
+            var probe = new AccountRecord
+            {
+                Community = Community.Kuro,
+                Secrets = new Dictionary<string, string>
+                {
+                    ["token"] = token,
+                    ["deviceCode"] = RandomDeviceCode(),
+                },
+            };
+            var (ok, message, user) = await QueryUserAsync(probe, cancellationToken).ConfigureAwait(false);
+            if (!ok)
+                throw new InvalidOperationException(message);
+            if (user.UserId.Length == 0)
+                throw new InvalidOperationException("登录成功，但未能获取库街区用户 ID");
+
+            account = new AccountRecord
+            {
+                Community = Community.Kuro,
+                Identity = user.UserId,
+                DisplayName = user.Name.Length > 0 ? user.Name : "库街区账号",
+                Secrets = new Dictionary<string, string>
+                {
+                    ["token"] = token,
+                    ["deviceCode"] = FixedDeviceCode(user.UserId),
+                },
+            };
+        }
+
+        await PopulateAsync(account, cancellationToken).ConfigureAwait(false);
+        return account;
     }
 
     // ---------------- 登录态校验 ----------------
 
     public async Task<SessionCheck> ValidateAsync(AccountRecord account, CancellationToken cancellationToken)
     {
-        var (ok, message, user) = await QueryUserAsync(account.Secret("token"), cancellationToken);
+        var (ok, message, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
         if (!ok)
             return SessionCheck.Fail(message);
 
+        var (rolesOk, _, fetched) = await QueryRolesAsync(account, cancellationToken).ConfigureAwait(false);
         var roles = account.Roles;
-        var (rolesOk, _, fetched) = await QueryRolesAsync(account, cancellationToken);
         if (rolesOk && fetched.Count > 0)
-            roles = fetched.Select(ToRoleInfo).ToList();
+            roles = MergeSelection(account.Roles, fetched);
 
-        var identity = string.IsNullOrEmpty(user.UserId) ? account.Identity : user.UserId;
-        return SessionCheck.Ok(string.IsNullOrEmpty(user.Name) ? account.DisplayName : user.Name, identity, roles);
+        var name = user.Name.Length > 0 ? user.Name : account.DisplayName;
+        var identity = user.UserId.Length > 0 ? user.UserId : account.Identity;
+        return SessionCheck.Ok(name, identity, roles);
     }
-
-    private RoleInfo ToRoleInfo(KuroRole role) => new()
-    {
-        Game = role.GameName,
-        GameKey = role.GameId,
-        Name = string.IsNullOrEmpty(role.RoleName) ? role.RoleId : role.RoleName,
-        Uid = role.RoleId,
-        Server = role.ServerName,
-        Region = role.ServerId,
-        Selected = IsGameSupported(role.GameId, role.GameName),
-    };
 
     // ---------------- 签到 ----------------
 
     public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(AccountRecord account, CancellationToken cancellationToken)
     {
         var outcomes = new List<CheckinOutcome>();
-        var (rolesOk, roleMessage, roles) = await QueryRolesAsync(account, cancellationToken);
-        if (!rolesOk)
+        try
         {
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, roleMessage));
-            return outcomes;
-        }
-
-        // 按账号里勾选的角色筛选（角色列表可能是旧数据，按 Uid+GameKey 匹配当前角色）
-        var selected = new List<KuroRole>();
-        if (account.Roles.Count == 0)
-        {
-            selected.AddRange(roles.Where(r => IsGameSupported(r.GameId, r.GameName)));
-        }
-        else
-        {
-            foreach (var fresh in roles)
+            var (rolesOk, roleMessage, roles) = await QueryRolesAsync(account, cancellationToken).ConfigureAwait(false);
+            if (!rolesOk)
             {
-                var matched = account.Roles.Any(stored => stored.Selected
-                    && (string.IsNullOrEmpty(stored.Uid)
-                        ? stored.Game == fresh.GameName
-                        : stored.Uid == fresh.RoleId
-                          && (string.IsNullOrEmpty(stored.GameKey) || stored.GameKey == fresh.GameId)));
-                if (matched && !selected.Any(r => r.GameId == fresh.GameId && r.RoleId == fresh.RoleId && r.ServerId == fresh.ServerId))
-                    selected.Add(fresh);
-            }
-        }
-
-        if (selected.Count == 0)
-        {
-            var hadSelection = account.Roles.Any(r => r.Selected);
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false,
-                hadSelection
-                    ? "账号下未找到已勾选的角色（可能已换绑），请先点击「校验登录态」刷新角色"
-                    : "未选择要签到的游戏（请右键账号或点击「选择游戏」勾选）"));
-            return outcomes;
-        }
-
-        // 第一步：社区打卡（每个已选游戏各一次）
-        foreach (var game in selected
-                     .GroupBy(r => r.GameId)
-                     .Select(g => g.First()))
-        {
-            var res = await CommunitySignAsync(account, game, cancellationToken);
-            outcomes.Add(Outcome(account, "社区签到", game.GameName, string.Empty, res.ok, res.already, res.message));
-        }
-
-        // 第二步：游戏签到福利
-        var userId = account.Identity;
-        if (string.IsNullOrEmpty(userId))
-        {
-            var (ok, _, user) = await QueryUserAsync(account.Secret("token"), cancellationToken);
-            if (ok)
-                userId = user.UserId;
-        }
-
-        var reqMonth = DateTime.Now.ToString("MM");
-
-        foreach (var role in selected)
-        {
-            var initForm = Form(
-                ("gameId", role.GameId),
-                ("serverId", role.ServerId),
-                ("roleId", role.RoleId),
-                ("userId", userId));
-            var init = await HttpUtil.SendAsync(
-                HttpMethod.Post, $"{Base}/encourage/signIn/initSignInV2",
-                BuildHeaders(account), formBody: initForm, cancellationToken: cancellationToken);
-
-            if (init.Code == 220)
-            {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), false, false,
-                    "登录状态已过期，需要重新登录"));
-                continue;
+                outcomes.Add(Fail(account, "游戏签到", string.Empty, string.Empty, roleMessage));
+                account.LastCheckinSummary = roleMessage;
+                return outcomes;
             }
 
-            if (init.Code != 200)
+            var selected = SelectRoles(account, roles);
+            if (selected.Count == 0)
             {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), false, false,
-                    $"查询签到状态失败：{Describe(init)}"));
-                continue;
+                const string none = "没有可签到的游戏角色（请在「选择游戏」中勾选）";
+                outcomes.Add(Fail(account, "游戏签到", string.Empty, string.Empty, none));
+                account.LastCheckinSummary = none;
+                return outcomes;
             }
 
-            var initData = init.Json?["data"];
-            if (ReadBool(initData?["isSigIn"]) || ReadBool(initData?["isSignIn"]))
+            var userId = account.Identity;
+            if (userId.Length == 0)
             {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), true, true, "今日已签到"));
-                continue;
+                var (ok, _, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
+                if (ok)
+                    userId = user.UserId;
             }
 
-            var signForm = Form(
-                ("gameId", role.GameId),
-                ("serverId", role.ServerId),
-                ("roleId", role.RoleId),
-                ("userId", userId),
-                ("reqMonth", reqMonth));
-            var response = await HttpUtil.SendAsync(
-                HttpMethod.Post, $"{Base}/encourage/signIn/v2",
-                BuildHeaders(account), formBody: signForm, cancellationToken: cancellationToken);
+            // 社区签到（账号级，每天一次）：gameId=2 为旧版客户端写死的值，成功；其它值返回「参数错误」。
+            outcomes.Add(await CommunitySignInAsync(account, roles, cancellationToken).ConfigureAwait(false));
 
-            var code = response.Code;
-            var message = response.Message;
-            var already = code == 1511 || LooksAlreadySigned(message);
-
-            if (code == 200)
+            var reqMonth = DateTime.UtcNow.AddHours(8).ToString("MM");
+            foreach (var role in selected)
             {
-                var dataText = response.Json?["data"]?.ToString() ?? string.Empty;
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), true, false,
-                    string.IsNullOrEmpty(dataText) || dataText == "签到完成"
-                        ? "签到成功"
-                        : $"签到成功：{dataText}"));
-            }
-            else if (already)
-            {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), true, true, "今日已签到"));
-            }
-            else if (code == 220)
-            {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), false, false,
-                    "登录状态已过期，需要重新登录"));
-            }
-            else
-            {
-                outcomes.Add(Outcome(account, "游戏签到", role.GameName, RoleLabel(role), false, false,
-                    $"签到失败：{Describe(response)}"));
+                outcomes.Add(await CheckinRoleAsync(account, role, userId, reqMonth, cancellationToken).ConfigureAwait(false));
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            outcomes.Add(Fail(account, "游戏签到", string.Empty, string.Empty, "签到失败：" + ex.Message));
+        }
 
+        account.LastCheckinSummary = Summarize(outcomes);
         return outcomes;
     }
 
-    private async Task<(bool ok, bool already, string message)> CommunitySignAsync(
-        AccountRecord account, KuroRole game, CancellationToken cancellationToken)
+    private async Task<CheckinOutcome> CommunitySignInAsync(AccountRecord account, List<KuroRole> roles, CancellationToken cancellationToken)
     {
-        var form = Form(("gameId", game.GameId));
-        var response = await HttpUtil.SendAsync(
-            HttpMethod.Post, $"{Base}/user/signIn", BuildHeaders(account),
-            formBody: form, cancellationToken: cancellationToken);
-
-        var code = response.Code;
-        var message = response.Message;
-        if (code == 200)
+        CheckinOutcome Make(bool ok, bool already, string message) => new()
         {
-            var gains = ReadGains(response.Json?["data"]?["gainVoList"]);
-            return (true, false, string.IsNullOrEmpty(gains) ? "社区签到成功" : $"社区签到成功，获得 {gains}");
+            AccountId = account.Id,
+            Community = Community.Kuro,
+            AccountName = account.DisplayName,
+            Step = "社区签到",
+            Game = "库街区",
+            Role = string.Empty,
+            Success = ok,
+            AlreadySigned = already,
+            Message = message,
+        };
+
+        if (account.Secret("token").Length == 0)
+            return Make(false, false, "缺少库街区 Token，请重新登录");
+
+        // 先试旧版写死的 gameId=2，再试角色所属游戏，兼容只有其它游戏角色的账号。
+        var candidates = new List<string> { "2" };
+        foreach (var role in roles)
+        {
+            if (!candidates.Contains(role.GameId))
+                candidates.Add(role.GameId);
         }
 
-        if (code == 1511 || LooksAlreadySigned(message))
-            return (true, true, "今日已签到");
-        if (code == 220)
-            return (false, false, "登录状态已过期，需要重新登录");
-        if (code == 1505)
-            return (false, false, $"社区签到活动已结束：{message}（1505）");
-        return (false, false, $"社区签到失败：{Describe(response)}");
+        if (!candidates.Contains("3"))
+            candidates.Add("3");
+
+        var lastMessage = "社区签到失败";
+        foreach (var gameId in candidates)
+        {
+            ApiResponse response;
+            try
+            {
+                response = await HttpUtil.SendAsync(
+                    HttpMethod.Post,
+                    Base + "/user/signIn",
+                    CommunityHeaders(account),
+                    formBody: "gameId=" + Uri.EscapeDataString(gameId),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return Make(false, false, "社区签到失败：" + ex.Message);
+            }
+
+            if (response.Code == 220)
+                return Make(false, false, "库街区 Token 已失效，请重新登录");
+
+            if (response.Code == 200)
+            {
+                var data = response.Json?["data"];
+                var gains = ReadGains(data?["gainVoList"]);
+                var days = ReadInt(data?["continueDays"]);
+                var total = ReadInt(data?["totalSignInDay"]);
+                var message = "社区签到成功";
+                if (gains.Length > 0)
+                    message += "，获得 " + gains;
+                if (days > 0)
+                    message += $"（已连续签到 {days} 天";
+                if (total > 0)
+                    message += days > 0 ? $"，累计 {total} 天）" : $"（累计签到 {total} 天）";
+                else if (days > 0)
+                    message += "）";
+                return Make(true, false, message);
+            }
+
+            if (response.Code == 1511
+                || response.Message.Contains("已签到", StringComparison.Ordinal)
+                || response.Message.Contains("重复签到", StringComparison.Ordinal))
+                return Make(true, true, "今日已参与社区签到");
+
+            if (response.Code == 10000)
+            {
+                // 「参数错误」通常代表该 gameId 不被当前账号接受，换下一个候选再试。
+                lastMessage = Describe(response, "社区签到失败");
+                continue;
+            }
+
+            if (response.Json?["data"]?["geeTest"] != null && ReadBool(response.Json?["data"]?["geeTest"]))
+                return Make(false, false, "社区签到触发安全验证，请稍后在库街区 App 内手动签到");
+
+            return Make(false, false, Describe(response, "社区签到失败"));
+        }
+
+        return Make(false, false, lastMessage);
     }
 
-    private static string ReadGains(JsonNode? gainVoList)
-    {
-        if (gainVoList is not JsonArray array || array.Count == 0)
-            return string.Empty;
+    private static Dictionary<string, string> CommunityHeaders(AccountRecord account)
+        => new()
+        {
+            ["osversion"] = "Android",
+            ["devcode"] = DeviceCodeOf(account),
+            ["countrycode"] = "CN",
+            ["ip"] = "10.0.2.233",
+            ["model"] = "2211133C",
+            ["source"] = "android",
+            ["lang"] = "zh-Hans",
+            ["version"] = "1.0.9",
+            ["versioncode"] = "1090",
+            ["token"] = account.Secret("token"),
+            ["Accept-Encoding"] = "gzip",
+            ["User-Agent"] = "okhttp/3.10.0",
+        };
 
+    private static string ReadGains(JsonNode? gains)
+    {
+        if (gains is not JsonArray array)
+            return string.Empty;
         var parts = new List<string>();
         foreach (var item in array)
         {
-            if (item == null)
+            if (item is not JsonObject gain)
                 continue;
-            var type = item["gainType"]?.ToString() ?? string.Empty;
-            var value = item["gainValue"]?.ToString() ?? string.Empty;
-            if (string.IsNullOrEmpty(value))
-                continue;
-            parts.Add(string.IsNullOrEmpty(type) ? value : $"{type} ×{value}");
+            var kind = ReadInt(gain["gainTyp"] ?? gain["gainType"]);
+            var name = Pick(gain, "gainName", "name", "goodName", "title");
+            if (name.Length == 0)
+                name = kind switch { 2 => "库洛币", _ => "奖励" };
+            var value = ReadInt(gain["gainValue"] ?? gain["gainNum"] ?? gain["cnt"] ?? gain["count"]);
+            parts.Add(value > 0 ? $"{name} ×{value}" : name);
         }
 
         return string.Join("、", parts);
     }
 
-    private static string RoleLabel(KuroRole role)
-        => string.IsNullOrEmpty(role.ServerName)
-            ? role.RoleName
-            : $"{role.RoleName}（{role.ServerName}）";
-
-    private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
-        bool success, bool already, string message) => new()
+    private static int ReadInt(JsonNode? node)
     {
-        AccountId = account.Id,
-        Community = Community,
-        AccountName = account.DisplayName,
-        Step = step,
-        Game = game,
-        Role = role,
-        Success = success,
-        AlreadySigned = already,
-        Message = message,
-    };
-
-    // ---------------- 内部 ----------------
-
-    private static string Form(params (string key, string value)[] pairs)
-        => string.Join("&", pairs.Select(p => $"{p.key}={Uri.EscapeDataString(p.value ?? string.Empty)}"));
-
-    private async Task<(bool ok, string message, KuroUser user)> QueryUserAsync(
-        string token, CancellationToken cancellationToken)
-    {
-        var response = await HttpUtil.SendAsync(
-            HttpMethod.Post, $"{Base}/user/mineV2", BaseHeaders(token), formBody: string.Empty,
-            cancellationToken: cancellationToken);
-
-        var code = response.Code;
-        if (code != 200)
-        {
-            var hint = code == 220 ? "token 无效或已过期，请重新导入" : $"账号信息查询失败：{Describe(response)}";
-            return (false, hint, new KuroUser(string.Empty, string.Empty));
-        }
-
-        var data = response.Json?["data"];
-        return (true, string.Empty, new KuroUser(
-            data?["userId"]?.ToString() ?? string.Empty,
-            data?["userName"]?.ToString() ?? string.Empty));
-    }
-
-    private async Task<(bool ok, string message, List<KuroRole> roles)> QueryRolesAsync(
-        AccountRecord account, CancellationToken cancellationToken)
-    {
-        foreach (var path in new[] { "/gamer/role/list", "/user/role/findRoleList" })
-        {
-            var response = await HttpUtil.SendAsync(
-                HttpMethod.Post, Base + path, BuildHeaders(account), formBody: string.Empty,
-                cancellationToken: cancellationToken);
-
-            if (response.Code != 200)
-            {
-                if (response.Code == 220)
-                    return (false, "登录状态已过期，需要重新导入 token", new List<KuroRole>());
-                continue;
-            }
-
-            var roles = ParseRoles(response.Json?["data"]);
-            if (roles.Count > 0)
-                return (true, string.Empty, roles);
-        }
-
-        return (true, string.Empty, new List<KuroRole>());
-    }
-
-    private static List<KuroRole> ParseRoles(JsonNode? data)
-    {
-        var roles = new List<KuroRole>();
-        if (data == null)
-            return roles;
-
-        var array = data as JsonArray ?? data["roleList"] as JsonArray ?? data["list"] as JsonArray;
-        if (array == null)
-            return roles;
-
-        foreach (var node in array)
-        {
-            if (node == null)
-                continue;
-            var roleId = node["roleId"]?.ToString() ?? string.Empty;
-            var gameId = node["gameId"]?.ToString() ?? string.Empty;
-            if (string.IsNullOrEmpty(roleId) || string.IsNullOrEmpty(gameId))
-                continue;
-
-            var gameName = node["gameName"]?.ToString() ?? string.Empty;
-            if (string.IsNullOrEmpty(gameName))
-            {
-                gameName = gameId switch
-                {
-                    "2" => "战双帕弥什",
-                    "3" => "鸣潮",
-                    _ => $"游戏 {gameId}",
-                };
-            }
-
-            roles.Add(new KuroRole(
-                gameId,
-                node["serverId"]?.ToString() ?? string.Empty,
-                roleId,
-                node["roleName"]?.ToString() ?? node["nickName"]?.ToString() ?? string.Empty,
-                node["serverName"]?.ToString() ?? string.Empty,
-                gameName));
-        }
-
-        return roles;
-    }
-
-    private static Dictionary<string, string> BaseHeaders(string token) => new()
-    {
-        ["User-Agent"] = UserAgent,
-        ["source"] = "android",
-        ["version"] = "2.2.0",
-        ["versionCode"] = "2200",
-        ["osVersion"] = "Android",
-        ["countryCode"] = "CN",
-        ["lang"] = "zh-Hans",
-        ["model"] = "23127PN0CC",
-        ["channelId"] = "1",
-        ["distinct_id"] = Guid.NewGuid().ToString(),
-        ["devcode"] = $"127.0.0.1, {UserAgent}",
-        ["token"] = token,
-        ["Accept"] = "application/json, text/plain, */*",
-        ["Origin"] = "https://web-static.kurobbs.com",
-    };
-
-    private static Dictionary<string, string> BuildHeaders(AccountRecord account)
-        => BaseHeaders(account.Secret("token"));
-
-    private static bool LooksAlreadySigned(string message)
-        => message.Contains("已签到", StringComparison.Ordinal)
-           || message.Contains("已经签到", StringComparison.Ordinal)
-           || message.Contains("请勿重复签到", StringComparison.Ordinal)
-           || message.Contains("重复签到", StringComparison.Ordinal);
-
-    private static bool ReadBool(JsonNode? node)
-    {
-        if (node == null)
-            return false;
+        if (node is not JsonValue value)
+            return 0;
         try
         {
-            return node.GetValue<bool>();
+            if (value.TryGetValue<int>(out var i))
+                return i;
+            if (value.TryGetValue<long>(out var l))
+                return (int)l;
+            if (value.TryGetValue<double>(out var d))
+                return (int)d;
+            if (value.TryGetValue<string>(out var s) && int.TryParse(s, out var parsed))
+                return parsed;
         }
         catch
         {
-            return node.ToString() is "true" or "True" or "1";
+            // 忽略无法解析的数字
+        }
+
+        return 0;
+    }
+
+    private async Task<CheckinOutcome> CheckinRoleAsync(
+        AccountRecord account, KuroRole role, string userId, string reqMonth, CancellationToken cancellationToken)
+    {
+        var roleForm = new[]
+        {
+            ("gameId", role.GameId),
+            ("serverId", role.ServerId),
+            ("roleId", role.RoleId),
+            ("userId", userId),
+        };
+
+        ApiResponse info;
+        try
+        {
+            info = await PostAsync("/encourage/signIn/initSignInV2", account, roleForm, browser: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Fail(account, "游戏签到", role.GameName, role.Label, "签到失败：" + ex.Message);
+        }
+
+        if (info.Code == 220)
+            return Fail(account, "游戏签到", role.GameName, role.Label, "登录状态已过期，请重新登录");
+        if (info.Code != 200)
+            return Fail(account, "游戏签到", role.GameName, role.Label, ClassifyFailure(info));
+
+        var initData = info.Json?["data"];
+        if (ReadBool(initData?["isSigIn"]) || ReadBool(initData?["isSignIn"]))
+        {
+            var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
+            var message = rewards.Length > 0 ? $"今日已签到，今日奖励：{rewards}" : "今日已签到";
+            return new CheckinOutcome
+            {
+                AccountId = account.Id,
+                Community = Community.Kuro,
+                AccountName = account.DisplayName,
+                Step = "游戏签到",
+                Game = role.GameName,
+                Role = role.Label,
+                Success = true,
+                AlreadySigned = true,
+                Message = message,
+            };
+        }
+
+        ApiResponse sign;
+        try
+        {
+            var form = roleForm.Concat(new[] { ("reqMonth", reqMonth) }).ToArray();
+            sign = await PostAsync("/encourage/signIn/v2", account, form, browser: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Fail(account, "游戏签到", role.GameName, role.Label, "签到失败：" + ex.Message);
+        }
+
+        if (sign.Code == 200)
+        {
+            var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
+            var message = rewards.Length > 0 ? $"签到成功，获得 {rewards}" : "签到成功";
+            return new CheckinOutcome
+            {
+                AccountId = account.Id,
+                Community = Community.Kuro,
+                AccountName = account.DisplayName,
+                Step = "游戏签到",
+                Game = role.GameName,
+                Role = role.Label,
+                Success = true,
+                AlreadySigned = false,
+                Message = message,
+            };
+        }
+
+        if (sign.Code == 220 && sign.Json is JsonObject signObject && signObject.ContainsKey("success"))
+        {
+            return Fail(account, "游戏签到", role.GameName, role.Label,
+                $"触发库街区风控验证，请稍后再试（{sign.Message}）");
+        }
+
+        if (sign.Code == 220)
+            return Fail(account, "游戏签到", role.GameName, role.Label, "登录状态已过期，请重新登录");
+
+        if (sign.Code == 1511 || sign.Message.Contains("已签到", StringComparison.Ordinal))
+        {
+            var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
+            var message = rewards.Length > 0 ? $"今日已签到，今日奖励：{rewards}" : "今日已签到";
+            return new CheckinOutcome
+            {
+                AccountId = account.Id,
+                Community = Community.Kuro,
+                AccountName = account.DisplayName,
+                Step = "游戏签到",
+                Game = role.GameName,
+                Role = role.Label,
+                Success = true,
+                AlreadySigned = true,
+                Message = message,
+            };
+        }
+
+        return Fail(account, "游戏签到", role.GameName, role.Label, ClassifyFailure(sign));
+    }
+
+    private async Task<string> TodayRewardsAsync(AccountRecord account, KuroRole role, string userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var form = new[]
+            {
+                ("gameId", role.GameId),
+                ("serverId", role.ServerId),
+                ("roleId", role.RoleId),
+                ("userId", userId),
+            };
+            var response = await PostAsync("/encourage/signIn/queryRecordV2", account, form, browser: true, cancellationToken).ConfigureAwait(false);
+            if (response.Code != 200 || response.Json?["data"] is not JsonArray data)
+                return string.Empty;
+
+            var today = DateTime.UtcNow.AddHours(8).ToString("yyyy-MM-dd");
+            var parts = new List<string>();
+            foreach (var item in data)
+            {
+                if (item is not JsonObject entry)
+                    continue;
+                var date = Str(entry, "sigInDate");
+                if (!date.StartsWith(today, StringComparison.Ordinal))
+                    continue;
+                var name = Str(entry, "goodsName");
+                if (name.Length == 0)
+                    continue;
+                var count = Str(entry, "goodsNum");
+                parts.Add(count.Length > 0 && count != "0" && count != "1" ? $"{name} ×{count}" : name);
+            }
+
+            return string.Join("、", parts);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 
-    private static string Describe(ApiResponse response)
-        => string.IsNullOrEmpty(response.Message) ? $"HTTP {response.StatusCode}" : $"{response.Message}（{response.RetCode}）";
+    private static string ClassifyFailure(ApiResponse response, string prefix = "签到失败")
+    {
+        var reason = response.Message.Length > 0 ? response.Message : $"库街区返回错误 {response.Code}";
+        if (Regex.IsMatch(reason, "没有开启中的签到活动|签到活动.*(未开启|未开始)"))
+            return $"{prefix}：本月签到活动尚未开放（{reason}）";
+        if (Regex.IsMatch(reason, "风控|验证|频繁"))
+            return $"{prefix}：触发风控验证（{reason}），请稍后再试";
+        if (response.Code is 429 or 500 or 502 or 503)
+            return $"{prefix}：服务繁忙，请稍后再试（{reason}）";
+        return $"{prefix}：{reason}（{response.Code}）";
+    }
 
-    private sealed record KuroUser(string UserId, string Name);
+    private static string Describe(ApiResponse response, string fallback)
+    {
+        var reason = response.Message.Length > 0 ? response.Message : $"库街区返回错误 {response.Code}";
+        return response.Code == 220 || reason.Contains("登录", StringComparison.Ordinal) || reason.Contains("token", StringComparison.OrdinalIgnoreCase)
+            ? $"{fallback}：{reason}"
+            : $"{fallback}：{reason}（{response.Code}）";
+    }
 
-    private sealed record KuroRole(
-        string GameId,
-        string ServerId,
-        string RoleId,
-        string RoleName,
-        string ServerName,
-        string GameName);
+    private static CheckinOutcome Fail(AccountRecord account, string step, string game, string role, string message)
+        => new()
+        {
+            AccountId = account.Id,
+            Community = Community.Kuro,
+            AccountName = account.DisplayName,
+            Step = step,
+            Game = game,
+            Role = role,
+            Success = false,
+            AlreadySigned = false,
+            Message = message,
+        };
+
+    private static string Summarize(IReadOnlyList<CheckinOutcome> outcomes)
+    {
+        if (outcomes.Count == 0)
+            return string.Empty;
+        var success = outcomes.Count(o => o.Success && !o.AlreadySigned);
+        var already = outcomes.Count(o => o.Success && o.AlreadySigned);
+        var failed = outcomes.Count(o => !o.Success);
+        var parts = new List<string>();
+        if (success > 0)
+            parts.Add($"{success} 个成功");
+        if (already > 0)
+            parts.Add($"{already} 个已签到");
+        if (failed > 0)
+            parts.Add($"{failed} 个失败");
+        return string.Join("，", parts);
+    }
+
+    // ---------------- 账号信息 ----------------
+
+    private readonly record struct KuroRole(
+        string GameId, string GameName, string ServerId, string RoleId, string RoleName, bool Selected)
+    {
+        public string Label => RoleName.Length > 0 ? RoleName : RoleId;
+
+        public RoleInfo ToRoleInfo() => new()
+        {
+            Game = GameName,
+            GameKey = GameId,
+            Name = Label,
+            Uid = RoleId,
+            Server = ServerId,
+            Region = ServerId,
+            Selected = Selected,
+        };
+    }
+
+    private async Task PopulateAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        // 拉取昵称与角色都是「尽力而为」：失败不阻止保存账号，只记录到 Meta 供界面提示
+        try
+        {
+            var (ok, message, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
+            if (ok)
+            {
+                if (user.Name.Length > 0)
+                    account.DisplayName = user.Name;
+                if (account.Identity.Length == 0 && user.UserId.Length > 0)
+                    account.Identity = user.UserId;
+            }
+            else
+            {
+                account.Meta["infoError"] = message;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            account.Meta["infoError"] = ex.Message;
+        }
+
+        try
+        {
+            var (ok, _, fetched) = await QueryRolesAsync(account, cancellationToken).ConfigureAwait(false);
+            if (ok && fetched.Count > 0)
+            {
+                account.Roles = MergeSelection(account.Roles, fetched);
+                account.Meta.Remove("roleError");
+            }
+            else if (!ok)
+            {
+                account.Meta["roleError"] = "未能读取游戏角色，请稍后重试校验";
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            account.Meta["roleError"] = ex.Message;
+        }
+    }
+
+    private static List<RoleInfo> MergeSelection(IReadOnlyList<RoleInfo> existing, IReadOnlyList<KuroRole> fresh)
+    {
+        var merged = new List<RoleInfo>();
+        foreach (var role in fresh)
+        {
+            var previous = existing.FirstOrDefault(r =>
+                r.GameKey == role.GameId && r.Uid == role.RoleId && r.Region == role.ServerId);
+            merged.Add((previous == null ? role : role with { Selected = previous.Selected }).ToRoleInfo());
+        }
+
+        return merged;
+    }
+
+    private static List<KuroRole> SelectRoles(AccountRecord account, IReadOnlyList<KuroRole> fresh)
+    {
+        var supported = fresh.Where(r => IsSupportedGameId(r.GameId)).ToList();
+        if (account.Roles.Count == 0)
+            return supported;
+
+        var matchedAny = false;
+        var result = new List<KuroRole>();
+        foreach (var role in supported)
+        {
+            var saved = account.Roles.FirstOrDefault(r =>
+                r.GameKey == role.GameId && r.Uid == role.RoleId && r.Region == role.ServerId);
+            if (saved == null)
+                continue;
+            matchedAny = true;
+            if (saved.Selected)
+                result.Add(role);
+        }
+
+        // 已保存的角色一个都匹配不上（例如角色列表整体变化）时，默认签到全部已识别的角色；
+        // 只要匹配上就完全尊重用户的勾选（包括全部取消勾选）。
+        return matchedAny ? result : supported;
+    }
+
+    private static bool IsSupportedGameId(string gameId) => gameId is "2" or "3";
+
+    private readonly record struct KuroUser(string Name, string UserId);
+
+    private async Task<(bool Ok, string Message, KuroUser User)> QueryUserCoreAsync(
+        string token, string deviceCode, string otherUserId, CancellationToken cancellationToken)
+    {
+        var headerAccount = new AccountRecord
+        {
+            Community = Community.Kuro,
+            Identity = otherUserId,
+            Secrets = new Dictionary<string, string>
+            {
+                ["token"] = token,
+                ["deviceCode"] = deviceCode,
+            },
+        };
+        ApiResponse response;
+        try
+        {
+            response = await PostAsync("/user/mineV2", headerAccount, new[] { ("otherUserId", otherUserId) }, browser: false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (false, "查询账号信息失败：" + ex.Message, new KuroUser(string.Empty, string.Empty));
+        }
+
+        if (response.Code == 220)
+            return (false, "库街区 Token 已失效，请重新登录", new KuroUser(string.Empty, string.Empty));
+        if (response.Code != 200)
+            return (false, $"查询账号信息失败：{Describe(response, "库街区接口返回错误")}", new KuroUser(string.Empty, string.Empty));
+
+        var mine = response.Json?["data"]?["mine"];
+        return (true, string.Empty, new KuroUser(Str(mine, "userName"), Pick(mine, "userId", "user_id", "uid")));
+    }
+
+    private async Task<(bool Ok, string Message, KuroUser User)> QueryUserAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var (ok, message, user) = await QueryUserCoreAsync(
+            account.Secret("token"), DeviceCodeOf(account), account.Identity, cancellationToken).ConfigureAwait(false);
+        if (!ok)
+            return (false, message, new KuroUser(string.Empty, string.Empty));
+
+        var userId = string.IsNullOrEmpty(user.UserId) ? account.Identity : user.UserId;
+        return (true, message, new KuroUser(user.Name ?? string.Empty, userId ?? string.Empty));
+    }
+
+    private async Task<(bool Ok, string Message, List<KuroRole> Roles)> QueryRolesAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var roles = new List<KuroRole>();
+        var errors = new List<string>();
+        foreach (var (gameId, gameName) in Games)
+        {
+            ApiResponse response;
+            try
+            {
+                response = await PostAsync("/user/role/findRoleList", account,
+                    new[] { ("gameId", gameId) }, browser: false, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add($"{gameName}：{ex.Message}");
+                continue;
+            }
+
+            if (response.Code == 220)
+                return (false, "库街区 Token 已失效，请重新登录", new List<KuroRole>());
+            if (response.Code != 200)
+            {
+                errors.Add($"{gameName}：{Describe(response, "角色列表查询失败")}");
+                continue;
+            }
+
+            if (response.Json?["data"] is not JsonArray data)
+                continue;
+
+            foreach (var item in data)
+            {
+                if (item is not JsonObject role)
+                    continue;
+                var roleId = Str(role, "roleId");
+                if (roleId.Length == 0)
+                    continue;
+                roles.Add(new KuroRole(
+                    GameId: gameId,
+                    GameName: gameName,
+                    ServerId: Str(role, "serverId"),
+                    RoleId: roleId,
+                    RoleName: Str(role, "roleName"),
+                    Selected: true));
+            }
+        }
+
+        if (roles.Count == 0 && errors.Count > 0)
+            return (false, string.Join("；", errors), roles);
+        return (true, string.Empty, roles);
+    }
+
+    private async Task<string> ResolveLoginUserIdAsync(string token, string deviceCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var account = new AccountRecord
+            {
+                Community = Community.Kuro,
+                Secrets = new Dictionary<string, string>
+                {
+                    ["token"] = token,
+                    ["deviceCode"] = deviceCode,
+                },
+            };
+            foreach (var (gameId, _) in Games)
+            {
+                var response = await PostAsync("/gamer/role/list", account,
+                    new[] { ("gameId", gameId) }, browser: false, cancellationToken).ConfigureAwait(false);
+                if (response.Code != 200 || response.Json?["data"] is not JsonArray data)
+                    continue;
+                foreach (var item in data)
+                {
+                    var userId = Pick(item, "userId", "user_id", "uid");
+                    if (userId.Length > 0)
+                        return userId;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 查不到用户 ID 时由上层给出明确提示
+        }
+
+        return string.Empty;
+    }
+
+    // ---------------- 请求与请求头 ----------------
+
+    private static string DeviceCodeOf(AccountRecord account)
+    {
+        var deviceCode = account.Secret("deviceCode");
+        if (deviceCode.Length > 0)
+            return deviceCode;
+        if (account.Identity.Length > 0)
+        {
+            deviceCode = FixedDeviceCode(account.Identity);
+            account.Secrets["deviceCode"] = deviceCode;
+            return deviceCode;
+        }
+
+        return RandomDeviceCode();
+    }
+
+    public static string FixedDeviceCode(string userId)
+        => Crypto.Sha256Hex(userId ?? string.Empty)[..40].ToUpperInvariant();
+
+    public static string RandomDeviceCode()
+    {
+        Span<byte> bytes = stackalloc byte[20];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(bytes);
+        return Convert.ToHexString(bytes);
+    }
+
+    private static Dictionary<string, string> AuthHeaders(string deviceCode, string token)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["devCode"] = deviceCode,
+            ["source"] = "android",
+            ["version"] = "2.2.1",
+            ["versionCode"] = "2210",
+            ["osVersion"] = "Android",
+            ["countryCode"] = "CN",
+            ["model"] = "23127PN0CC",
+            ["lang"] = "zh-Hans",
+            ["channelId"] = "2",
+            ["Content-Type"] = "application/x-www-form-urlencoded; charset=utf-8",
+            ["User-Agent"] = AndroidUa,
+            ["token"] = token,
+        };
+        if (token.Length > 0)
+            headers["Cookie"] = "user_token=" + token;
+        return headers;
+    }
+
+    private static Dictionary<string, string> AuthHeaders(AccountRecord account) => AuthHeaders(DeviceCodeOf(account), account.Secret("token"));
+
+    private static Dictionary<string, string> BrowserHeaders(AccountRecord account)
+    {
+        var deviceCode = DeviceCodeOf(account);
+        return new Dictionary<string, string>
+        {
+            ["source"] = "android",
+            ["User-Agent"] = BrowserUa,
+            ["Content-Type"] = "application/x-www-form-urlencoded",
+            ["accept"] = "application/json, text/plain, */*",
+            ["devcode"] = deviceCode,
+            ["token"] = account.Secret("token"),
+            ["origin"] = "https://web-static.kurobbs.com",
+        };
+    }
+
+    private static string Form(IEnumerable<(string Key, string Value)> pairs)
+        => string.Join("&", pairs.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value ?? string.Empty)}"));
+
+    private static Task<ApiResponse> PostAsync(
+        string path, AccountRecord account, IEnumerable<(string, string)> pairs, bool browser, CancellationToken cancellationToken)
+        => HttpUtil.SendAsync(
+            HttpMethod.Post,
+            Base + path,
+            browser ? BrowserHeaders(account) : AuthHeaders(account),
+            formBody: Form(pairs),
+            cancellationToken: cancellationToken);
+
+    /// <summary>发送短信 / 验证码登录：未登录状态，附加 did / distinct_id / x-requested-with。</summary>
+    private static Task<ApiResponse> PostAuthAsync(
+        string path, string deviceCode, IEnumerable<(string, string)> pairs, CancellationToken cancellationToken)
+    {
+        var headers = AuthHeaders(deviceCode, string.Empty);
+        headers["did"] = deviceCode;
+        headers["distinct_id"] = deviceCode;
+        headers["x-requested-with"] = "com.kurogame.kjq";
+        headers["accept"] = "application/json, text/plain, */*";
+        return HttpUtil.SendAsync(HttpMethod.Post, Base + path, headers, formBody: Form(pairs), cancellationToken: cancellationToken);
+    }
+
+    // ---------------- JSON 小工具 ----------------
+
+    private static string Str(JsonNode? node, string key)
+    {
+        if (node is not JsonObject obj)
+            return string.Empty;
+        var value = obj[key];
+        if (value == null)
+            return string.Empty;
+        try
+        {
+            return value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value.ToJsonString().Trim('"');
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string Pick(JsonNode? node, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var value = Str(node, key);
+            if (value.Length > 0)
+                return value;
+        }
+
+        return string.Empty;
+    }
+
+    private static bool ReadBool(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return false;
+        try
+        {
+            if (value.TryGetValue<bool>(out var b))
+                return b;
+            if (value.TryGetValue<int>(out var i))
+                return i != 0;
+            if (value.TryGetValue<string>(out var s))
+                return s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1";
+        }
+        catch
+        {
+            // 忽略无法解析的布尔值
+        }
+
+        return false;
+    }
 }
