@@ -26,5 +26,8 @@ public sealed class PhoneLoginSession
     /// <summary>本次登录使用的设备码（库街区 devCode / 森空岛 dId）。</summary>
     public string DeviceCode { get; init; } = string.Empty;
 
+    /// <summary>库街区网页端（H5）登录使用的 distinct_id；为空时退回 DeviceCode。</summary>
+    public string DistinctId { get; init; } = string.Empty;
+
     public DateTimeOffset ExpiresAt { get; init; } = DateTimeOffset.Now.AddMinutes(10);
 }

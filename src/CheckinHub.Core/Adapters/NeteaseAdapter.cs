@@ -21,9 +21,12 @@ public sealed record NeteaseSignedLogin(string Body, IReadOnlyDictionary<string,
 ///   · 手机号：由 App 的 NeteaseWebLoginForm 内嵌网易官方 URS 登录组件完成，
 ///     成功后用同一套 inf.ds.163.com 登录响应换取 uid + cst，再经 <see cref="CreateAccount"/> 保存。
 /// 签到：
-///   走网易超级会员 / 大神 VIP 通宝的网页签到链路（与 vip.ds.163.com 页面一致）：
-///   commonAppConfig 取「数值表配置ID」→ vip-currency/info → get-user-sign-in-info →
-///   未签到则调用 vip-currency/grant 领取通宝。请求头 GL-CheckSum = SHA1(原始 JSON body + GL-XSRF-TOKEN) 小写 hex。
+///   · 网易大神 VIP 通宝每日签到（与 vip.ds.163.com 页面一致）：commonAppConfig 取「数值表配置ID」→
+///     vip-currency/info → get-user-sign-in-info → 未签到则调用 vip-currency/grant 领取通宝。
+///   · 「阴阳师」游戏福利签到（与 ds.163.com 福利页一致）：角色绑定列表 → 阴阳师奖励袋列表 →
+///     对已完成且未领取的礼包调用 reward/applyReward 领取（每日启动、每周启动、累计启动等）。
+///   网页会话过期（code 873）时调用 /v1/web/base/login 轮换 JSESSIONID 并写回账号 Cookie。
+///   请求头 GL-CheckSum = SHA1(原始 JSON body + GL-XSRF-TOKEN) 小写 hex。
 /// </summary>
 public sealed class NeteaseAdapter : ICommunityAdapter
 {
@@ -53,7 +56,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
     private const string VipReferer = "https://vip.ds.163.com/";
     private const string Referer = "https://ds.163.com/";
     private const string Product = "godlike_web";
-    private const string RoleNote = "网易大神未开放网页角色查询，游戏签到暂不可用";
+    private const string RoleNote = "网易大神仅开放阴阳师网页福利签到（需先在网易大神绑定阴阳师角色）";
 
     public Community Community => Community.Netease;
 
@@ -331,128 +334,395 @@ public sealed class NeteaseAdapter : ICommunityAdapter
     // ---------------- 签到 ----------------
 
     /// <summary>
-    /// 网易大神 / 超级会员每日通宝签到（与 vip.ds.163.com 页面同一套接口）。
-    /// 先查当天是否已签，未签才领取，已签如实返回；接口错误原样报告，不伪造成功。
+    /// 网易大神一键签到：
+    ///   1) 大神 VIP 通宝每日签到（vip.ds.163.com 同一套接口）；
+    ///   2) 「网易大神」阴阳师游戏福利签到：读取绑定角色 → 拉取阴阳师奖励袋 →
+    ///      逐个领取今日已完成且未领取的奖励（每日启动、每周启动、累计启动等礼包）。
+    /// 网页会话（JSESSIONID）过期时，按网页端相同流程调用 /v1/web/base/login 刷新并持久化新 Cookie 后重试。
+    /// 每项结果如实汇总，不伪造成功。
     /// </summary>
     public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(AccountRecord account, CancellationToken cancellationToken)
     {
-        CheckinOutcome outcome;
+        var cookies = ParseCookieHeader(account.Secret("cookies"));
+        if (cookies.Count == 0)
+            return new[] { Fail(account, "网易大神签到失败：缺少登录会话（cookies），请重新登录") };
+
+        var xsrf = cookies.TryGetValue("GL-XSRF-TOKEN", out var xsrfValue) ? xsrfValue : string.Empty;
+        if (xsrf.Length == 0)
+            return new[] { Fail(account, "网易大神签到失败：登录会话缺少 GL-XSRF-TOKEN，请重新登录") };
+
+        var deviceId = account.Meta.TryGetValue("deviceId", out var metaDeviceId) && !string.IsNullOrWhiteSpace(metaDeviceId)
+            ? metaDeviceId
+            : Guid.NewGuid().ToString();
+        var session = new WebSession(account, cookies, deviceId);
+
+        var outcomes = new List<CheckinOutcome>();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(60));
+        var ct = cts.Token;
+
         try
         {
-            var cookies = ParseCookieHeader(account.Secret("cookies"));
-            if (cookies.Count == 0)
-                return new[] { Fail(account, "网易大神签到失败：缺少登录会话（cookies），请重新登录") };
-
-            var xsrf = cookies.TryGetValue("GL-XSRF-TOKEN", out var xsrfValue) ? xsrfValue : string.Empty;
-            if (xsrf.Length == 0)
-                return new[] { Fail(account, "网易大神签到失败：登录会话缺少 GL-XSRF-TOKEN，请重新登录") };
-
-            var deviceId = account.Meta.TryGetValue("deviceId", out var metaDeviceId) && !string.IsNullOrWhiteSpace(metaDeviceId)
-                ? metaDeviceId
-                : Guid.NewGuid().ToString();
-            var uid = cookies.TryGetValue("GOD_UUID", out var cookieUid) && cookieUid.Length > 0 ? cookieUid : account.Secret("uid");
-            var cookieHeader = CookieHeader(cookies);
-
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(30));
-            var ct = cts.Token;
-
-            async Task<(JsonObject? Json, int Status)> PostAsync(string url, string json)
-            {
-                var headers = new Dictionary<string, string>
-                {
-                    ["User-Agent"] = HttpUtil.BrowserUserAgent,
-                    ["Accept"] = "application/json, text/plain, */*",
-                    ["Accept-Language"] = "zh-CN,zh;q=0.9",
-                    ["Origin"] = VipOrigin,
-                    ["Referer"] = VipReferer,
-                    ["Cookie"] = cookieHeader,
-                    ["GL-ClientType"] = "60",
-                    ["GL-DeviceId"] = deviceId,
-                    ["GL-Uid"] = uid,
-                    ["GL-X-XSRF-TOKEN"] = xsrf,
-                    ["GL-CheckSum"] = Sha1Hex(json + xsrf),
-                };
-                var response = await HttpUtil.PostJsonAsync(url, json, headers, ct).ConfigureAwait(false);
-                return (response.Json as JsonObject, response.StatusCode);
-            }
-
-            // 1) 取当前生效的「数值表配置ID」（网页每次加载都会先查这个配置）。
-            var (configRoot, configStatus) = await PostAsync(
-                VipCommonConfigUrl, "{\"id\":\"6788b5878b20930e40aa7799\"}").ConfigureAwait(false);
-            var configId = ExtractVipConfigId(configRoot);
-            if (configId.Length == 0)
-                configId = VipConfigIdFallback;
-
-            // 2) 查询通宝账户信息（校验登录态与活动资格）。
-            var infoBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\"}";
-            var (infoRoot, infoStatus) = await PostAsync(VipInfoUrl, infoBody).ConfigureAwait(false);
-            var infoCode = NodeStr(infoRoot, "code");
-            if (infoRoot == null)
-            {
-                outcome = Fail(account, $"网易大神签到失败：通宝账户接口返回异常（HTTP {infoStatus}）");
-            }
-            else if (infoCode.Length > 0 && infoCode != "200")
-            {
-                outcome = Fail(account, "网易大神签到失败：" + DescribeVipError(infoRoot));
-            }
-            else
-            {
-                // 3) 查询今日是否已签到。
-                var signInfoBody = "{\"bizId\":" + JsonString(configId) + ",\"periodType\":\"MONTH\",\"bizType\":\"VIP_CURRENCY\"}";
-                var (signRoot, signStatus) = await PostAsync(VipSignInfoUrl, signInfoBody).ConfigureAwait(false);
-                var signResult = signRoot?["result"] as JsonObject;
-                if (signResult == null)
-                {
-                    outcome = Fail(account, $"网易大神签到失败：签到状态接口返回异常（HTTP {signStatus}）"
-                                            + (signRoot == null ? string.Empty : "：" + DescribeVipError(signRoot)));
-                }
-                else
-                {
-                    var todaySigned = NodeStr(signResult, "todaySignIned") is "true" or "True";
-                    var signedDays = NodeStr(signResult, "signInedDays");
-                    if (todaySigned)
-                    {
-                        outcome = Outcome(account, true, already: true,
-                            signedDays.Length > 0 ? $"今日已签到（本月已签 {signedDays} 天）" : "今日已签到");
-                    }
-                    else
-                    {
-                        // 4) 领取今日通宝。ext 的值是 JSON 字符串，必须保持与网页一致的转义，否则签名不匹配（code 825）。
-                        var ext = "{\"giftGetPage\":\"vip_benefits_page\",\"url\":\"https://vip.ds.163.com/landing/\"}";
-                        var grantBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\",\"ext\":" + JsonString(ext) + "}";
-                        var (grantRoot, grantStatus) = await PostAsync(VipGrantUrl, grantBody).ConfigureAwait(false);
-                        var grantCode = NodeStr(grantRoot, "code");
-                        var grantError = NodeStr(grantRoot, "errmsg");
-                        if (grantRoot != null && grantCode == "200")
-                        {
-                            var amount = NodeStr(grantRoot["result"], "grantedAmount");
-                            outcome = Outcome(account, true, already: false,
-                                amount.Length > 0 ? $"签到成功，获得 {amount} 通宝" : "签到成功");
-                        }
-                        else if (grantError.Contains("已签到") || grantError.Contains("已领取") || grantError.Contains("重复"))
-                        {
-                            outcome = Outcome(account, true, already: true, grantError);
-                        }
-                        else
-                        {
-                            outcome = Fail(account, "网易大神签到失败："
-                                + (grantRoot == null ? $"领奖接口返回异常（HTTP {grantStatus}）" : DescribeVipError(grantRoot)));
-                        }
-                    }
-                }
-            }
+            outcomes.Add(await VipSignAsync(session, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
+        catch (OperationCanceledException)
+        {
+            outcomes.Add(Fail(account, "网易大神通宝签到超时，请稍后重试"));
+        }
         catch (Exception ex)
         {
-            outcome = Fail(account, "网易大神签到请求失败：" + ex.Message);
+            outcomes.Add(Fail(account, "网易大神通宝签到请求失败：" + ex.Message));
         }
 
-        return new[] { outcome };
+        try
+        {
+            outcomes.AddRange(await OnmyojiWelfareAsync(session, ct).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            outcomes.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false, "网易大神阴阳师福利签到超时，请稍后重试"));
+        }
+        catch (Exception ex)
+        {
+            outcomes.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false, "网易大神阴阳师福利签到请求失败：" + ex.Message));
+        }
+
+        // 刷新后的 Cookie 可能只在本次内存字典里更新过，这里统一落回账号，由调用方保存。
+        account.Secrets["cookies"] = CookieHeader(cookies);
+        return outcomes;
+    }
+
+    /// <summary>大神 VIP 通宝每日签到（保留原功能，接入会话自动刷新）。</summary>
+    private static async Task<CheckinOutcome> VipSignAsync(WebSession session, CancellationToken ct)
+    {
+        var account = session.Account;
+
+        // 1) 取当前生效的「数值表配置ID」（网页每次加载都会先查这个配置）。
+        var (_, configRoot) = await WebPostAsync(
+            session, VipCommonConfigUrl, "{\"id\":\"6788b5878b20930e40aa7799\"}", ct).ConfigureAwait(false);
+        var configId = ExtractVipConfigId(configRoot);
+        if (configId.Length == 0)
+            configId = VipConfigIdFallback;
+
+        // 2) 查询通宝账户信息（校验登录态与活动资格）。
+        var infoBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\"}";
+        var (infoResp, infoRoot) = await WebPostWithRefreshAsync(session, VipInfoUrl, infoBody, ct).ConfigureAwait(false);
+        var infoCode = NodeStr(infoRoot, "code");
+        if (infoRoot == null)
+            return Fail(account, $"网易大神签到失败：通宝账户接口返回异常（HTTP {infoResp.StatusCode}）");
+        if (infoCode.Length > 0 && infoCode != "200")
+            return Fail(account, "网易大神签到失败：" + DescribeVipError(infoRoot));
+
+        // 3) 查询今日是否已签到。
+        var signInfoBody = "{\"bizId\":" + JsonString(configId) + ",\"periodType\":\"MONTH\",\"bizType\":\"VIP_CURRENCY\"}";
+        var (signResp, signRoot) = await WebPostWithRefreshAsync(session, VipSignInfoUrl, signInfoBody, ct).ConfigureAwait(false);
+        var signResult = signRoot?["result"] as JsonObject;
+        if (signResult == null)
+        {
+            return Fail(account, $"网易大神签到失败：签到状态接口返回异常（HTTP {signResp.StatusCode}）"
+                                 + (signRoot == null ? string.Empty : "：" + DescribeVipError(signRoot)));
+        }
+
+        var todaySigned = NodeStr(signResult, "todaySignIned") is "true" or "True";
+        var signedDays = NodeStr(signResult, "signInedDays");
+        if (todaySigned)
+        {
+            return Outcome(account, true, already: true,
+                signedDays.Length > 0 ? $"今日已签到（本月已签 {signedDays} 天）" : "今日已签到");
+        }
+
+        // 4) 领取今日通宝。ext 的值是 JSON 字符串，必须保持与网页一致的转义，否则签名不匹配（code 825）。
+        var ext = "{\"giftGetPage\":\"vip_benefits_page\",\"url\":\"https://vip.ds.163.com/landing/\"}";
+        var grantBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\",\"ext\":" + JsonString(ext) + "}";
+        var (grantResp, grantRoot) = await WebPostWithRefreshAsync(session, VipGrantUrl, grantBody, ct).ConfigureAwait(false);
+        var grantCode = NodeStr(grantRoot, "code");
+        var grantError = FirstNonEmpty(NodeStr(grantRoot, "errmsg"), NodeStr(grantRoot, "message"), NodeStr(grantRoot, "msg"));
+        if (grantRoot != null && grantCode == "200")
+        {
+            var amount = NodeStr(grantRoot["result"], "grantedAmount");
+            return Outcome(account, true, already: false,
+                amount.Length > 0 ? $"签到成功，获得 {amount} 通宝" : "签到成功");
+        }
+
+        if (grantError.Contains("已签到") || grantError.Contains("已领取") || grantError.Contains("重复"))
+            return Outcome(account, true, already: true, grantError);
+
+        return Fail(account, "网易大神签到失败："
+            + (grantRoot == null ? $"领奖接口返回异常（HTTP {grantResp.StatusCode}）" : DescribeVipError(grantRoot)));
+    }
+
+    /// <summary>
+    /// 网易大神「阴阳师」游戏福利签到（与网页端 ds.163.com 福利页同一套 Web 接口）：
+    /// 绑定角色 → 奖励袋列表 → 对已完成且未领取的奖励调用 applyReward。
+    /// </summary>
+    private static async Task<IReadOnlyList<CheckinOutcome>> OnmyojiWelfareAsync(WebSession session, CancellationToken ct)
+    {
+        var account = session.Account;
+        var results = new List<CheckinOutcome>();
+
+        var (rolesResp, rolesRoot) = await WebPostWithRefreshAsync(session, RoleBindingListUrl, "{}", ct).ConfigureAwait(false);
+        var rolesCode = NodeStr(rolesRoot, "code");
+        if (rolesRoot == null || (rolesCode.Length > 0 && rolesCode != "200"))
+        {
+            results.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false,
+                "网易大神阴阳师福利签到失败：角色绑定接口返回异常"
+                + (rolesRoot == null ? $"（HTTP {rolesResp.StatusCode}）" : "：" + DescribeVipError(rolesRoot))));
+            return results;
+        }
+
+        var roles = (rolesRoot["result"] as JsonArray)?.OfType<JsonObject>()
+            .Where(r => NodeStr(r, "appKey") == OnmyojiAppKey)
+            .ToList() ?? new List<JsonObject>();
+        if (roles.Count == 0)
+        {
+            results.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false,
+                "网易大神阴阳师福利签到失败：未绑定阴阳师角色，请先在网易大神中绑定角色"));
+            return results;
+        }
+
+        foreach (var role in roles)
+        {
+            var roleId = NodeStr(role, "roleId");
+            var server = NodeStr(role, "server");
+            var nick = NodeStr(role, "nick");
+            var game = FirstNonEmpty(NodeStr(role, "game"), "阴阳师");
+            if (roleId.Length == 0 || server.Length == 0)
+            {
+                results.Add(WelfareOutcome(account, game, nick, false, false, "网易大神阴阳师福利签到失败：角色信息缺少 roleId / server"));
+                continue;
+            }
+
+            // 1) 拉取该角色的阴阳师福利奖励袋。
+            var bagBody = "{\"appKey\":\"" + OnmyojiAppKey + "\",\"roleId\":" + JsonString(roleId) + ",\"server\":" + JsonString(server) + "}";
+            var (bagResp, bagRoot) = await WebPostWithRefreshAsync(session, RewardBagListUrl, bagBody, ct).ConfigureAwait(false);
+            var bagCode = NodeStr(bagRoot, "code");
+            if (bagRoot == null || (bagCode.Length > 0 && bagCode != "200"))
+            {
+                results.Add(WelfareOutcome(account, game, nick, false, false,
+                    "网易大神阴阳师福利签到失败：奖励列表接口返回异常"
+                    + (bagRoot == null ? $"（HTTP {bagResp.StatusCode}）" : "：" + DescribeVipError(bagRoot))));
+                continue;
+            }
+
+            var bags = (bagRoot["result"]?["rewardBags"] as JsonArray)?.OfType<JsonObject>().ToList();
+            if (bags == null)
+            {
+                results.Add(WelfareOutcome(account, game, nick, false, false, "网易大神阴阳师福利签到失败：奖励列表返回格式异常"));
+                continue;
+            }
+
+            var eligible = bags.Where(b => IsTrue(b["completed"]) && !IsTrue(b["hasApplay"])).ToList();
+            var anyApplied = bags.Any(b => IsTrue(b["hasApplay"]));
+            if (eligible.Count == 0)
+            {
+                results.Add(WelfareOutcome(account, game, nick, true, true,
+                    anyApplied ? "阴阳师福利今日已领取" : "暂无可领取的阴阳师福利奖励"));
+                continue;
+            }
+
+            // 2) 逐个领取已完成且未领取的奖励（与网页端「一键领取」相同）。
+            var claimedTitles = new List<string>();
+            var failures = new List<string>();
+            var alreadyTitles = new List<string>();
+            var inGameTitles = new List<string>();
+            foreach (var bag in eligible)
+            {
+                var rewardBagId = NodeStr(bag, "id");
+                var title = NodeStr(bag, "title").Trim();
+                if (title.Length == 0)
+                    title = "未命名奖励";
+                if (rewardBagId.Length == 0)
+                {
+                    failures.Add(title + "：奖励缺少 id");
+                    continue;
+                }
+
+                var applyBody = "{\"appKey\":\"" + OnmyojiAppKey + "\",\"roleId\":" + JsonString(roleId)
+                                + ",\"server\":" + JsonString(server) + ",\"rewardBagId\":" + JsonString(rewardBagId)
+                                + ",\"source\":\"hy_qyjhy\"}";
+                var (applyResp, applyRoot) = await WebPostWithRefreshAsync(session, ApplyRewardUrl, applyBody, ct).ConfigureAwait(false);
+                var applyCode = NodeStr(applyRoot, "code");
+                var applyMsg = FirstNonEmpty(NodeStr(applyRoot, "errmsg"), NodeStr(applyRoot, "message"), NodeStr(applyRoot, "msg"));
+                if (applyRoot != null && applyCode == "200")
+                {
+                    claimedTitles.Add(title);
+                }
+                else if (applyMsg.Contains("已领取") || applyMsg.Contains("已领") || applyMsg.Contains("重复") || applyMsg.Contains("已签到"))
+                {
+                    alreadyTitles.Add(title);
+                }
+                else if (applyCode == "843")
+                {
+                    // 843 = 该奖励需要在游戏内查看进度并领取，网页端无法代领；不算签到失败。
+                    inGameTitles.Add(title);
+                }
+                else
+                {
+                    failures.Add(title + "：" + (applyRoot == null ? $"HTTP {applyResp.StatusCode}" : DescribeVipError(applyRoot)));
+                    if (applyCode.Length > 0 && StopRewardCodes.Contains(applyCode))
+                        break;
+                }
+            }
+
+            if (failures.Count == 0)
+            {
+                var inGameNote = inGameTitles.Count > 0
+                    ? $"；另 {inGameTitles.Count} 项需在游戏内领取：{string.Join("、", inGameTitles)}"
+                    : string.Empty;
+                if (claimedTitles.Count > 0)
+                {
+                    results.Add(WelfareOutcome(account, game, nick, true, false,
+                        $"成功领取 {claimedTitles.Count} 项阴阳师福利：{string.Join("、", claimedTitles)}{inGameNote}"));
+                }
+                else if (inGameTitles.Count > 0)
+                {
+                    var prefix = anyApplied || alreadyTitles.Count > 0 ? "今日阴阳师福利已领取" : "暂无可由大神网页领取的阴阳师福利";
+                    results.Add(WelfareOutcome(account, game, nick, true, true,
+                        $"{prefix}；{inGameTitles.Count} 项需在游戏内领取：{string.Join("、", inGameTitles)}"));
+                }
+                else
+                {
+                    results.Add(WelfareOutcome(account, game, nick, true, true, "阴阳师福利今日已领取"));
+                }
+            }
+            else
+            {
+                var claimedNote = claimedTitles.Count > 0
+                    ? $"已领取 {claimedTitles.Count} 项（{string.Join("、", claimedTitles)}），"
+                    : string.Empty;
+                var alreadyNote = alreadyTitles.Count > 0
+                    ? $"{alreadyTitles.Count} 项此前已领取，"
+                    : string.Empty;
+                results.Add(WelfareOutcome(account, game, nick, false, false,
+                    $"领取阴阳师福利：{claimedNote}{alreadyNote}{failures.Count} 项失败：{string.Join("；", failures)}"));
+            }
+        }
+
+        return results;
+    }
+
+    private static readonly HashSet<string> StopRewardCodes = new(StringComparer.Ordinal)
+    {
+        "844", "863", "20002", "20014", "846", "20016", "20006",
+    };
+
+    private const string OnmyojiAppKey = "g37";
+    private const string WebOrigin = "https://inf.ds.163.com";
+    private const string RoleBindingListUrl = WebOrigin + "/v1/web/role-web/list/getRoleBindingList";
+    private const string RewardBagListUrl = WebOrigin + "/v1/web/welfare/reward-bag/app-reward-bag-list";
+    private const string ApplyRewardUrl = WebOrigin + "/v1/web/welfare/reward/applyReward";
+    private const string WebBaseLoginUrl = WebOrigin + "/v1/web/base/login";
+
+    /// <summary>当前一次签到使用的网页会话：Cookie 字典、GL 设备号与对应账号。</summary>
+    private sealed class WebSession
+    {
+        public WebSession(AccountRecord account, Dictionary<string, string> cookies, string deviceId)
+        {
+            Account = account;
+            Cookies = cookies;
+            DeviceId = deviceId;
+        }
+
+        public AccountRecord Account { get; }
+
+        public Dictionary<string, string> Cookies { get; }
+
+        public string DeviceId { get; }
+
+        public string Xsrf => Cookies.TryGetValue("GL-XSRF-TOKEN", out var value) ? value : string.Empty;
+
+        public string Uid => Cookies.TryGetValue("GOD_UUID", out var value) && value.Length > 0 ? value : Account.Secret("uid");
+    }
+
+    /// <summary>网页端 GL 客户端签名 POST：GL-CheckSum = SHA1(原始 JSON body + GL-X-XSRF-TOKEN) 小写 hex。</summary>
+    private static async Task<(ApiResponse Response, JsonObject? Root)> WebPostAsync(
+        WebSession session, string url, string json, CancellationToken ct)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["User-Agent"] = HttpUtil.BrowserUserAgent,
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Accept-Language"] = "zh-CN,zh;q=0.9",
+            ["Origin"] = VipOrigin,
+            ["Referer"] = VipReferer,
+            ["Cookie"] = CookieHeader(session.Cookies),
+            ["GL-ClientType"] = "60",
+            ["GL-DeviceId"] = session.DeviceId,
+            ["GL-Uid"] = session.Uid,
+            ["GL-X-XSRF-TOKEN"] = session.Xsrf,
+            ["GL-CheckSum"] = Sha1Hex(json + session.Xsrf),
+        };
+        var response = await HttpUtil.PostJsonAsync(url, json, headers, ct).ConfigureAwait(false);
+        MergeWebCookies(session, response);
+        return (response, response.Json as JsonObject);
+    }
+
+    /// <summary>合并响应里的 Set-Cookie（删除标记则移除），并把最新 Cookie 写回账号凭据。</summary>
+    private static void MergeWebCookies(WebSession session, ApiResponse response)
+    {
+        if (response.Cookies.Count == 0)
+            return;
+        var changed = false;
+        foreach (var (name, value) in response.Cookies)
+        {
+            if (string.IsNullOrEmpty(value) || value.Equals("deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                changed |= session.Cookies.Remove(name);
+            }
+            else
+            {
+                session.Cookies[name] = value;
+                changed = true;
+            }
+        }
+
+        if (!changed)
+            return;
+        session.Account.Secrets["cookies"] = CookieHeader(session.Cookies);
+        if (session.Cookies.TryGetValue("GOD_UUID", out var uid) && uid.Length > 0)
+            session.Account.Secrets["uid"] = uid;
+    }
+
+    /// <summary>
+    /// 网页会话保鲜：与 ds.163.com 前端一致，POST /v1/web/base/login 空对象即可轮换 JSESSIONID。
+    /// 返回 true 表示拿到了新的会话。
+    /// </summary>
+    private static async Task<bool> RefreshWebSessionAsync(WebSession session, CancellationToken ct)
+    {
+        if (session.Xsrf.Length == 0)
+            return false;
+        var (_, root) = await WebPostAsync(session, WebBaseLoginUrl, "{}", ct).ConfigureAwait(false);
+        var code = NodeStr(root, "code");
+        return root != null && (code.Length == 0 || code == "200");
+    }
+
+    /// <summary>带「过期（code 873）→ 刷新会话 → 重试一次」的网页端 POST。</summary>
+    private static async Task<(ApiResponse Response, JsonObject? Root)> WebPostWithRefreshAsync(
+        WebSession session, string url, string json, CancellationToken ct)
+    {
+        var first = await WebPostAsync(session, url, json, ct).ConfigureAwait(false);
+        if (!IsSessionExpired(first.Root))
+            return first;
+        if (!await RefreshWebSessionAsync(session, ct).ConfigureAwait(false))
+            return first;
+        return await WebPostAsync(session, url, json, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsSessionExpired(JsonNode? root)
+        => NodeStr(root, "code") is "873" or "873.0";
+
+    private static bool IsTrue(JsonNode? node)
+    {
+        var text = Scalar(node);
+        return text.Equals("true", StringComparison.OrdinalIgnoreCase) || text == "1";
     }
 
     public bool IsGameSupported(string gameKey, string gameName) => false;
@@ -526,17 +796,23 @@ public sealed class NeteaseAdapter : ICommunityAdapter
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static CheckinOutcome Outcome(AccountRecord account, bool success, bool already, string message) => new()
+    private static CheckinOutcome Outcome(AccountRecord account, bool success, bool already, string message,
+        string step = "大神每日签到", string game = "网易大神", string role = "") => new()
     {
         AccountId = account.Id,
         Community = Community.Netease,
         AccountName = account.DisplayName,
-        Step = "大神每日签到",
-        Game = "网易大神",
+        Step = step,
+        Game = game,
+        Role = role,
         Success = success,
         AlreadySigned = already,
         Message = message,
     };
+
+    private static CheckinOutcome WelfareOutcome(AccountRecord account, string game, string role,
+        bool success, bool already, string message)
+        => Outcome(account, success, already, message, "阴阳师福利签到", game, role);
 
     private static CheckinOutcome Fail(AccountRecord account, string message) => Outcome(account, false, false, message);
 

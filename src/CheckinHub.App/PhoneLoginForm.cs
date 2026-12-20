@@ -498,7 +498,7 @@ internal sealed class PhoneLoginForm : Form
       post({type:'error',text:'极验组件加载失败，请检查网络后重试'});
       return;
     }
-    initGeetest4({captchaId:'3f7e2d848ce0cb7e7d019d621e556ce2',product:'bind',language:'zho',protocol:'https://',timeout:10000},function(instance){
+    initGeetest4({captchaId:'ec4aa4174277d822d73f2442a165a2cd',product:'bind',language:'zho',protocol:'https://',timeout:10000},function(instance){
       captcha=instance;
       captcha.onReady(function(){ btn.disabled=false; btn.textContent='点击完成滑块验证'; setStatus('点击按钮，完成滑块后会自动发送短信'); post({type:'ready'}); })
         .onSuccess(function(){

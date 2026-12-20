@@ -7,7 +7,8 @@ namespace CheckinHub.Core.Adapters;
 
 /// <summary>
 /// 库街区（战双帕弥什 / 鸣潮）。
-/// 登录：手机号 + 官方极验 v4 滑块 + 短信验证码（/user/sdkLogin）；
+/// 登录：手机号 + 官方极验 v4 滑块 + 短信验证码（走网页端 H5 接口 /user/getSmsCodeForH5 + /user/sdkLoginForH5，
+///       拿到的是 Web 端 token，与手机 App 的登录态互不影响，不会互相踢下线）；
 ///       也兼容导入 JSON {"userId","token"}、「用户ID Token」或纯 JWT。
 /// 签到分两步：先做社区签到（POST /user/signIn，表单 gameId，成功返回 gainVoList / continueDays），
 ///       再对每个角色 POST /encourage/signIn/initSignInV2 查询 isSigIn，
@@ -24,6 +25,17 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 " +
         "Kuro/2.2.1 KuroGameBox/2.2.1";
+
+    /// <summary>网页端（H5）接口使用的桌面浏览器 UA。</summary>
+    private const string DesktopUa =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+    private const string H5Version = "3.0.1";
+
+    /// <summary>账号 Secrets 里的登录模式标记：h5 表示网页端 token，缺省表示旧版 App token。</summary>
+    private const string LoginModeKey = "loginMode";
+    private const string H5LoginMode = "h5";
 
     private static readonly (string GameId, string Name)[] Games =
     {
@@ -70,6 +82,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
         var geeTestData = NormalizeCaptcha(captchaJson);
         var deviceCode = RandomDeviceCode();
+        var distinctId = NewDistinctId();
 
         var pairs = new (string, string)[]
         {
@@ -78,7 +91,8 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         };
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
-        var response = await PostAuthAsync("/user/getSmsCode", deviceCode, pairs, cts.Token).ConfigureAwait(false);
+        // 必须走网页端 H5 的发送接口：App 的 getSmsCode / sdkLogin 会挤掉手机 App 的登录态。
+        var response = await PostH5AuthAsync("/user/getSmsCodeForH5", deviceCode, distinctId, pairs, cts.Token).ConfigureAwait(false);
         if (response.Code != 200)
             throw new InvalidOperationException(Describe(response, "短信发送失败"));
 
@@ -90,6 +104,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         {
             Phone = mobile,
             DeviceCode = deviceCode,
+            DistinctId = distinctId,
             ExpiresAt = DateTimeOffset.Now.AddMinutes(10),
         };
     }
@@ -108,14 +123,15 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             throw new InvalidOperationException("登录会话无效，请重新获取验证码");
 
         var deviceCode = session.DeviceCode;
-        var response = await PostAuthAsync(
-            "/user/sdkLogin",
+        var distinctId = string.IsNullOrEmpty(session.DistinctId) ? deviceCode : session.DistinctId;
+        // 网页端 H5 登录：只提交 mobile + code（字段名是 code，不是 App 接口的 devCode）。
+        var response = await PostH5AuthAsync(
+            "/user/sdkLoginForH5",
             deviceCode,
+            distinctId,
             new[]
             {
                 ("code", smsCode),
-                ("devCode", deviceCode),
-                ("gameList", string.Empty),
                 ("mobile", mobile),
             },
             cancellationToken).ConfigureAwait(false);
@@ -128,9 +144,17 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (token.Length == 0)
             throw new InvalidOperationException("登录成功，但库街区没有返回 token，请重试");
 
+        var secrets = new Dictionary<string, string>
+        {
+            ["token"] = token,
+            ["deviceCode"] = deviceCode,
+            ["distinctId"] = distinctId,
+            [LoginModeKey] = H5LoginMode,
+        };
+
         var userId = Pick(data, "userId", "user_id", "uid");
         if (userId.Length == 0)
-            userId = await ResolveLoginUserIdAsync(token, deviceCode, cancellationToken).ConfigureAwait(false);
+            userId = await ResolveLoginUserIdAsync(token, secrets, cancellationToken).ConfigureAwait(false);
         if (userId.Length == 0)
             throw new InvalidOperationException("登录成功，但没有找到该库街区账号下的游戏角色，请确认已在库街区创建角色");
 
@@ -139,11 +163,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             Community = Community.Kuro,
             Identity = userId,
             DisplayName = "库街区账号",
-            Secrets = new Dictionary<string, string>
-            {
-                ["token"] = token,
-                ["deviceCode"] = deviceCode,
-            },
+            Secrets = secrets,
         };
 
         await PopulateAsync(account, cancellationToken).ConfigureAwait(false);
@@ -168,8 +188,8 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             throw new InvalidOperationException("滑块验证结果无效，请重新完成安全验证");
 
         var result = new JsonObject();
-        // getSmsCode 的 geeTestData 必须原样带上极验的 captcha_id（与页面初始化的 captchaId 一致）。
-        const string defaultCaptchaId = "3f7e2d848ce0cb7e7d019d621e556ce2";
+        // getSmsCodeForH5 的 geeTestData 必须原样带上极验的 captcha_id（与页面初始化的 captchaId 一致）。
+        const string defaultCaptchaId = "ec4aa4174277d822d73f2442a165a2cd";
         var captchaId = (node["captcha_id"]?.ToString() ?? string.Empty).Trim();
         result["captcha_id"] = captchaId.Length > 0 ? captchaId : defaultCaptchaId;
         foreach (var key in new[] { "lot_number", "captcha_output", "pass_token", "gen_time" })
@@ -388,7 +408,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
                 response = await HttpUtil.SendAsync(
                     HttpMethod.Post,
                     Base + "/user/signIn",
-                    CommunityHeaders(account),
+                    IsH5Account(account) ? H5Headers(account) : CommunityHeaders(account),
                     formBody: "gameId=" + Uri.EscapeDataString(gameId),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             }
@@ -455,6 +475,45 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             ["Accept-Encoding"] = "gzip",
             ["User-Agent"] = "okhttp/3.10.0",
         };
+
+    private static bool IsH5Account(AccountRecord account)
+        => string.Equals(account.Secret(LoginModeKey), H5LoginMode, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>网页端（H5）请求头：source=h5 + 固定的 devCode / distinct_id，Web token 与 App 登录态互不影响。</summary>
+    private static Dictionary<string, string> H5Headers(string deviceCode, string token, string distinctId)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8",
+            ["User-Agent"] = DesktopUa,
+            ["Origin"] = "https://www.kurobbs.com",
+            ["Referer"] = "https://www.kurobbs.com/",
+            ["source"] = "h5",
+            ["version"] = H5Version,
+            ["devCode"] = deviceCode,
+            ["distinct_id"] = distinctId.Length > 0 ? distinctId : deviceCode,
+        };
+        if (token.Length > 0)
+            headers["token"] = token;
+        return headers;
+    }
+
+    private static Dictionary<string, string> H5Headers(AccountRecord account)
+    {
+        var deviceCode = DeviceCodeOf(account);
+        var distinctId = account.Secret("distinctId");
+        return H5Headers(deviceCode, account.Secret("token"), distinctId.Length > 0 ? distinctId : deviceCode);
+    }
+
+    private static string NewDistinctId()
+    {
+        static string Hex(int count) => Convert.ToHexString(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(count)).ToLowerInvariant();
+
+        return Hex(7) + "-" + Hex(7) + "-" + Hex(4) + "-"
+               + System.Security.Cryptography.RandomNumberGenerator.GetInt32(1000000, 10000000) + "-" + Hex(7);
+    }
 
     private static string ReadGains(JsonNode? gains)
     {
@@ -800,15 +859,16 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
     private readonly record struct KuroUser(string Name, string UserId);
 
     private async Task<(bool Ok, string Message, KuroUser User)> QueryUserCoreAsync(
-        string token, string deviceCode, string otherUserId, CancellationToken cancellationToken)
+        AccountRecord source, string otherUserId, CancellationToken cancellationToken)
     {
+        var deviceCode = DeviceCodeOf(source);
         var headerAccount = new AccountRecord
         {
             Community = Community.Kuro,
             Identity = otherUserId,
-            Secrets = new Dictionary<string, string>
+            Secrets = new Dictionary<string, string>(source.Secrets)
             {
-                ["token"] = token,
+                ["token"] = source.Secret("token"),
                 ["deviceCode"] = deviceCode,
             },
         };
@@ -833,8 +893,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
     private async Task<(bool Ok, string Message, KuroUser User)> QueryUserAsync(AccountRecord account, CancellationToken cancellationToken)
     {
-        var (ok, message, user) = await QueryUserCoreAsync(
-            account.Secret("token"), DeviceCodeOf(account), account.Identity, cancellationToken).ConfigureAwait(false);
+        var (ok, message, user) = await QueryUserCoreAsync(account, account.Identity, cancellationToken).ConfigureAwait(false);
         if (!ok)
             return (false, message, new KuroUser(string.Empty, string.Empty));
 
@@ -893,18 +952,15 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         return (true, string.Empty, roles);
     }
 
-    private async Task<string> ResolveLoginUserIdAsync(string token, string deviceCode, CancellationToken cancellationToken)
+    private async Task<string> ResolveLoginUserIdAsync(
+        string token, IReadOnlyDictionary<string, string> templateSecrets, CancellationToken cancellationToken)
     {
         try
         {
             var account = new AccountRecord
             {
                 Community = Community.Kuro,
-                Secrets = new Dictionary<string, string>
-                {
-                    ["token"] = token,
-                    ["deviceCode"] = deviceCode,
-                },
+                Secrets = new Dictionary<string, string>(templateSecrets) { ["token"] = token },
             };
             foreach (var (gameId, _) in Games)
             {
@@ -1003,24 +1059,28 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
     private static Task<ApiResponse> PostAsync(
         string path, AccountRecord account, IEnumerable<(string, string)> pairs, bool browser, CancellationToken cancellationToken)
+    {
+        // 网页端 token 必须搭配 H5 请求头；旧版 App / 导入的 App token 账号保持原有请求头。
+        var headers = IsH5Account(account)
+            ? H5Headers(account)
+            : browser ? BrowserHeaders(account) : AuthHeaders(account);
+        return HttpUtil.SendAsync(
+            HttpMethod.Post,
+            Base + path,
+            headers,
+            formBody: Form(pairs),
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>发送短信 / 验证码登录（未登录状态，网页端 H5 头，带本次会话的 devCode / distinct_id）。</summary>
+    private static Task<ApiResponse> PostH5AuthAsync(
+        string path, string deviceCode, string distinctId, IEnumerable<(string, string)> pairs, CancellationToken cancellationToken)
         => HttpUtil.SendAsync(
             HttpMethod.Post,
             Base + path,
-            browser ? BrowserHeaders(account) : AuthHeaders(account),
+            H5Headers(deviceCode, string.Empty, distinctId),
             formBody: Form(pairs),
             cancellationToken: cancellationToken);
-
-    /// <summary>发送短信 / 验证码登录：未登录状态，附加 did / distinct_id / x-requested-with。</summary>
-    private static Task<ApiResponse> PostAuthAsync(
-        string path, string deviceCode, IEnumerable<(string, string)> pairs, CancellationToken cancellationToken)
-    {
-        var headers = AuthHeaders(deviceCode, string.Empty);
-        headers["did"] = deviceCode;
-        headers["distinct_id"] = deviceCode;
-        headers["x-requested-with"] = "com.kurogame.kjq";
-        headers["accept"] = "application/json, text/plain, */*";
-        return HttpUtil.SendAsync(HttpMethod.Post, Base + path, headers, formBody: Form(pairs), cancellationToken: cancellationToken);
-    }
 
     // ---------------- JSON 小工具 ----------------
 
