@@ -28,3 +28,6 @@ error.log
 # OS files
 Thumbs.db
 .DS_Store
+
+# Local NuGet package cache
+.nuget/

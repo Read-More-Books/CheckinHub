@@ -5,7 +5,7 @@ using CheckinHub.Core.Security;
 
 namespace CheckinHub.Core.Storage;
 
-/// <summary>账号与设置的本地存储。凭据字段使用 DPAPI 加密后落盘。</summary>
+/// <summary>账号与设置的本地存储。凭据字段由 <see cref="ISecretProtector"/> 加密后落盘（Windows 默认 DPAPI）。</summary>
 public sealed class ProfileStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -16,12 +16,19 @@ public sealed class ProfileStore
     };
 
     private readonly string _dataDirectory;
+    private readonly ISecretProtector _protector;
 
-    public ProfileStore(string? dataDirectory = null)
+    public ProfileStore(string? dataDirectory = null, ISecretProtector? protector = null)
     {
+        _protector = protector ?? CreateDefaultProtector();
         _dataDirectory = dataDirectory ?? ResolveDataDirectory();
         Directory.CreateDirectory(_dataDirectory);
     }
+
+    private static ISecretProtector CreateDefaultProtector()
+        => OperatingSystem.IsWindows()
+            ? new DpapiSecretProtector()
+            : throw new PlatformNotSupportedException("非 Windows 平台需要注入 ISecretProtector 以安全保存凭据");
 
     public string DataDirectory => _dataDirectory;
 
@@ -41,7 +48,7 @@ public sealed class ProfileStore
                     File.ReadAllText(AccountsPath), JsonOptions) ?? new List<StoredAccount>();
                 foreach (var item in stored)
                 {
-                    var account = item.ToAccount();
+                    var account = item.ToAccount(_protector);
                     if (account != null)
                         profile.Accounts.Add(account);
                 }
@@ -75,7 +82,7 @@ public sealed class ProfileStore
     public void Save(AppProfile profile)
     {
         Normalize(profile);
-        var stored = profile.Accounts.Select(StoredAccount.From).ToList();
+        var stored = profile.Accounts.Select(account => StoredAccount.From(account, _protector)).ToList();
         WriteAtomic(AccountsPath, JsonSerializer.Serialize(stored, JsonOptions));
         WriteAtomic(SettingsPath, JsonSerializer.Serialize(profile.Settings, JsonOptions));
     }
@@ -168,7 +175,14 @@ public sealed class ProfileStore
         File.WriteAllText(temp, content);
         if (File.Exists(path))
         {
-            File.Replace(temp, path, null, true);
+            try
+            {
+                File.Replace(temp, path, null, true);
+            }
+            catch
+            {
+                File.Move(temp, path, true);
+            }
         }
         else
         {
@@ -229,15 +243,15 @@ public sealed class ProfileStore
 
         public List<RoleInfo> Roles { get; set; } = new();
 
-        /// <summary>DPAPI 加密后的 Base64 凭据。</summary>
+        /// <summary>加密后的 Base64 凭据（由 ISecretProtector 保护）。</summary>
         public string Secrets { get; set; } = string.Empty;
 
         public Dictionary<string, string> Meta { get; set; } = new();
 
-        public static StoredAccount From(AccountRecord account)
+        public static StoredAccount From(AccountRecord account, ISecretProtector protector)
         {
             var secretsJson = JsonSerializer.Serialize(account.Secrets, JsonOptions);
-            var encrypted = Dpapi.Protect(System.Text.Encoding.UTF8.GetBytes(secretsJson));
+            var encrypted = protector.Protect(System.Text.Encoding.UTF8.GetBytes(secretsJson));
             return new StoredAccount
             {
                 Id = account.Id,
@@ -253,7 +267,7 @@ public sealed class ProfileStore
             };
         }
 
-        public AccountRecord? ToAccount()
+        public AccountRecord? ToAccount(ISecretProtector protector)
         {
             if (string.IsNullOrWhiteSpace(Id))
                 return null;
@@ -275,7 +289,7 @@ public sealed class ProfileStore
             {
                 try
                 {
-                    var plain = Dpapi.Unprotect(Convert.FromBase64String(Secrets));
+                    var plain = protector.Unprotect(Convert.FromBase64String(Secrets));
                     var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(plain, JsonOptions);
                     if (dict != null)
                         account.Secrets = dict;

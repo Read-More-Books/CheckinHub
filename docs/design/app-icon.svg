@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="CheckinHub 应用图标：极光夜幕上的发光日签与对勾">
+  <title>CheckinHub · 极光日签 Aurora Daymark</title>
+  <defs>
+    <linearGradient id="bgGrad" x1="24" y1="16" x2="228" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B1B22"/>
+      <stop offset=".52" stop-color="#071218"/>
+      <stop offset="1" stop-color="#0A2528"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="22" y1="20" x2="234" y2="238" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7FF3DF"/>
+      <stop offset=".45" stop-color="#5FE3CE" stop-opacity=".35"/>
+      <stop offset=".72" stop-color="#6CC8FF" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#F5C76A" stop-opacity=".85"/>
+    </linearGradient>
+    <radialGradient id="haloGrad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(128 126) rotate(90) scale(116)">
+      <stop offset="0" stop-color="#5FE3CE" stop-opacity=".42"/>
+      <stop offset=".55" stop-color="#6CC8FF" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#0A1318" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paperGrad" x1="76" y1="48" x2="184" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".58" stop-color="#F5FBF8"/>
+      <stop offset="1" stop-color="#D9EFE8"/>
+    </linearGradient>
+    <linearGradient id="foldGrad" x1="148" y1="40" x2="196" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F9DD9E"/>
+      <stop offset="1" stop-color="#DDA94F"/>
+    </linearGradient>
+    <linearGradient id="checkGrad" x1="82" y1="150" x2="180" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2FC7B2"/>
+      <stop offset=".55" stop-color="#5FE3CE"/>
+      <stop offset="1" stop-color="#7FE6FF"/>
+    </linearGradient>
+    <filter id="pageShadow" x="30" y="22" width="194" height="218" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#02080B" flood-opacity=".62"/>
+    </filter>
+    <filter id="checkGlow" x="60" y="72" width="146" height="132" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="softBlur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+
+  <!-- 深墨圆角底板：四周留 8px 透明安全区 -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bgGrad)"/>
+
+  <!-- 极光痕迹：只做氛围，不参与小尺寸识别 -->
+  <g filter="url(#softBlur)" opacity=".75">
+    <path d="M36 174c30-58 76-70 118-40 30 21 50 12 68-18v86c-26 22-58 20-86 4-34-20-62-12-100 22Z" fill="#1E8D86" opacity=".34"/>
+    <path d="M30 66c34-24 72-24 102 0 28 22 56 22 92-4v44c-32 22-66 18-94-4-30-24-62-18-100 6Z" fill="#388FBF" opacity=".26"/>
+  </g>
+  <circle cx="128" cy="128" r="112" fill="url(#haloGrad)"/>
+
+  <!-- 轨道弧线 -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M51 96c-13 37 2 79 37 101" stroke="#7FF3DF" stroke-width="2" opacity=".28"/>
+    <path d="M204 82c16 35 5 82-31 108" stroke="#6CC8FF" stroke-width="2" opacity=".24"/>
+    <path d="M198 184c-17 20-43 30-70 30" stroke="#F5C76A" stroke-width="2" opacity=".5"/>
+  </g>
+
+  <!-- 日期页：微渐变纸张 + 折角 -->
+  <g filter="url(#pageShadow)">
+    <path d="M78 40H148L196 88V194C196 206.15 186.15 216 174 216H78C65.85 216 56 206.15 56 194V62C56 49.85 65.85 40 78 40Z" fill="url(#paperGrad)"/>
+    <path d="M148 40L196 88H166C156.06 88 148 79.94 148 70Z" fill="url(#foldGrad)"/>
+    <path d="M148 40 196 88" fill="none" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="1.5"/>
+  </g>
+  <!-- 纸页内描边高光 -->
+  <path d="M78 41.5H147.2L194.5 88.8V194C194.5 205.3 185.3 214.5 174 214.5H78C66.7 214.5 57.5 205.3 57.5 194V62C57.5 50.7 66.7 41.5 78 41.5Z" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="1.2"/>
+
+  <!-- 对勾：光晕层 + 渐变主笔画 + 顶部高光 -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M82 136 112 166 176 100" stroke="#5FE3CE" stroke-width="30" opacity=".28" filter="url(#checkGlow)"/>
+    <path d="M82 136 112 166 176 100" stroke="url(#checkGrad)" stroke-width="24"/>
+    <path d="M87 131.5 112.5 157" stroke="#FFFFFF" stroke-opacity=".42" stroke-width="4.5"/>
+  </g>
+
+  <!-- 星屑：3 颗，16px 下自然隐去 -->
+  <g fill="#7FF3DF">
+    <circle cx="38" cy="66" r="3.2" opacity=".9"/>
+    <circle cx="42" cy="72" r="1.4" opacity=".55"/>
+    <circle cx="212" cy="140" r="2.4" fill="#F5C76A" opacity=".85"/>
+    <path d="M214 190l2.2 5.2 5.2 2.2-5.2 2.2-2.2 5.2-2.2-5.2-5.2-2.2 5.2-2.2Z" fill="#7FE6FF" opacity=".65"/>
+  </g>
+
+  <!-- 外圈流光描边 -->
+  <rect x="9.2" y="9.2" width="237.6" height="237.6" rx="56.8" fill="none" stroke="url(#rimGrad)" stroke-width="2.4"/>
+</svg>

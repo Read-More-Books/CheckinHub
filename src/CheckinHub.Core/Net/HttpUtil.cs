@@ -18,8 +18,14 @@ public sealed class ApiResponse
 
     public Dictionary<string, string> Cookies { get; init; } = new();
 
+    /// <summary>全部响应头（大小写不敏感），用于读取 X-Rpc-Aigis 等风控验证头。</summary>
+    public Dictionary<string, string> Headers { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>响应头 Date（部分接口用它校准本地时钟，例如森空岛签名）。</summary>
     public DateTimeOffset? ServerDate { get; init; }
+
+    public string Header(string name)
+        => Headers.TryGetValue(name, out var value) ? value : string.Empty;
 
     public bool HttpOk => StatusCode is >= 200 and < 300;
 
@@ -107,6 +113,15 @@ public static class HttpUtil
         var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         var text = DecodeBody(bytes, response.Content.Headers.ContentEncoding);
 
+        var responseHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in response.Headers)
+            responseHeaders[header.Key] = string.Join(", ", header.Value);
+        foreach (var header in response.Content.Headers)
+        {
+            if (!responseHeaders.ContainsKey(header.Key))
+                responseHeaders[header.Key] = string.Join(", ", header.Value);
+        }
+
         var cookies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (response.Headers.TryGetValues("Set-Cookie", out var setCookies))
         {
@@ -128,6 +143,7 @@ public static class HttpUtil
             StatusCode = (int)response.StatusCode,
             Body = text,
             Cookies = cookies,
+            Headers = responseHeaders,
             ServerDate = response.Headers.Date,
         };
     }

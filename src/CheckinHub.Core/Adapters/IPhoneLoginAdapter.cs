@@ -29,5 +29,25 @@ public sealed class PhoneLoginSession
     /// <summary>库街区网页端（H5）登录使用的 distinct_id；为空时退回 DeviceCode。</summary>
     public string DistinctId { get; init; } = string.Empty;
 
+    /// <summary>米游社通行证发码返回的 action_type，登录时必须原样带回。</summary>
+    public string ActionType { get; init; } = string.Empty;
+
     public DateTimeOffset ExpiresAt { get; init; } = DateTimeOffset.Now.AddMinutes(10);
+}
+
+/// <summary>
+/// 平台返回的风控滑块挑战（例如米游社 X-Rpc-Aigis 响应头）。
+/// 界面层拿到后弹出官方极验组件，完成后把验证结果 JSON 字符串返回给适配器。
+/// </summary>
+public sealed class PhoneCaptchaChallenge
+{
+    public string SessionId { get; init; } = string.Empty;
+
+    public int MmtType { get; init; }
+
+    /// <summary>极验初始化数据（JSON 字符串，v3 含 gt/challenge，v4 含 gt/risk_type）。</summary>
+    public string DataJson { get; init; } = "{}";
+
+    /// <summary>来源平台标识。</summary>
+    public string Provider { get; init; } = string.Empty;
 }

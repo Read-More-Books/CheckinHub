@@ -1,0 +1,443 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Android.App;
+using Android.Content.PM;
+using Android.OS;
+
+namespace CheckinHub.Android.Platform;
+
+public sealed record UpdateAsset(string Name, string DownloadUrl, long Size);
+
+public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk);
+
+public sealed record UpdateDownloadProgress(int Percent, long Received, long Total);
+
+public sealed class UpdateCheckResult
+{
+    public UpdateInfo? Update { get; init; }
+
+    public bool UpToDate { get; init; }
+
+    public string Error { get; init; } = string.Empty;
+}
+
+/// <summary>从 GitHub Releases 检查、下载并校验更新 APK。</summary>
+public static class AutoUpdater
+{
+    public const string Repository = "Read-More-Books/CheckinHub";
+    private const string LatestReleaseApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
+    private const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases?per_page=10";
+
+    private static readonly HttpClient Http = CreateClient();
+    private static readonly HttpClient DownloadHttp = CreateDownloadClient();
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        })
+        {
+            Timeout = TimeSpan.FromMinutes(5),
+        };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "CheckinHub-Android");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+        return client;
+    }
+
+    private static HttpClient CreateDownloadClient()
+    {
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AllowAutoRedirect = true,
+        })
+        {
+            Timeout = TimeSpan.FromMinutes(10),
+        };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "CheckinHub-Android");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
+        return client;
+    }
+
+    public static string NormalizeVersion(string tag)
+    {
+        var value = (tag ?? string.Empty).Trim();
+        if (value.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            value = value[1..];
+        var dash = value.IndexOf('-');
+        if (dash > 0)
+            value = value[..dash];
+        return value;
+    }
+
+    public static int CompareVersions(string left, string right)
+    {
+        var a = ParseParts(NormalizeVersion(left));
+        var b = ParseParts(NormalizeVersion(right));
+        var count = Math.Max(a.Length, b.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var x = i < a.Length ? a[i] : 0;
+            var y = i < b.Length ? b[i] : 0;
+            if (x != y)
+                return x < y ? -1 : 1;
+        }
+
+        return 0;
+    }
+
+    private static int[] ParseParts(string version)
+    {
+        var parts = version.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var result = new int[parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var digits = new string(parts[i].TakeWhile(char.IsDigit).ToArray());
+            result[i] = int.TryParse(digits, out var value) ? value : 0;
+        }
+
+        return result;
+    }
+
+    public static async Task<UpdateCheckResult> CheckAsync(string currentVersion, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var response = await Http.GetAsync(LatestReleaseApi, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // 仓库还没有正式 Release 时，尝试读取历史发布列表（可能全部为草稿/预发布）。
+                response.Dispose();
+                return await CheckListAsync(currentVersion, timeout.Token).ConfigureAwait(false);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var code = (int)response.StatusCode;
+                response.Dispose();
+                if (code == 403 || code == 429)
+                    return new UpdateCheckResult { Error = "检查更新过于频繁，请稍后再试" };
+                return new UpdateCheckResult { Error = $"检查更新失败（HTTP {code}）" };
+            }
+
+            var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            response.Dispose();
+            return ParseRelease(body, currentVersion);
+        }
+        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult { Error = "检查更新超时，请检查网络后重试" };
+        }
+        catch (HttpRequestException)
+        {
+            return new UpdateCheckResult { Error = "无法连接更新服务器，请检查网络后重试" };
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult { Error = "检查更新失败：" + ex.Message };
+        }
+    }
+
+    private static async Task<UpdateCheckResult> CheckListAsync(string currentVersion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await Http.GetAsync(ReleasesApi, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return new UpdateCheckResult { Error = "仓库暂无发布版本" };
+            if (!response.IsSuccessStatusCode)
+                return new UpdateCheckResult { Error = $"检查更新失败（HTTP {(int)response.StatusCode}）" };
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (JsonNode.Parse(body) is not JsonArray releases || releases.Count == 0)
+                return new UpdateCheckResult { Error = "仓库暂无发布版本" };
+
+            JsonObject? best = null;
+            string? bestVersion = null;
+            foreach (var node in releases.OfType<JsonObject>())
+            {
+                if (node["draft"]?.GetValue<bool>() == true)
+                    continue;
+                var tag = node["tag_name"]?.ToString() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(tag))
+                    continue;
+                var version = NormalizeVersion(tag);
+                if (bestVersion == null || CompareVersions(version, bestVersion) > 0)
+                {
+                    best = node;
+                    bestVersion = version;
+                }
+            }
+
+            if (best == null)
+                return new UpdateCheckResult { Error = "仓库暂无发布版本" };
+            if (CompareVersions(bestVersion!, currentVersion) <= 0)
+                return new UpdateCheckResult { UpToDate = true };
+            var apk = FindApk(best);
+            if (apk == null)
+                return new UpdateCheckResult { Error = MissingApkMessage(bestVersion!) };
+            return new UpdateCheckResult
+            {
+                Update = new UpdateInfo(
+                    best["tag_name"]?.ToString() ?? string.Empty,
+                    bestVersion!,
+                    best["name"]?.ToString() ?? $"v{bestVersion}",
+                    best["body"]?.ToString() ?? string.Empty,
+                    apk),
+            };
+        }
+        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult { Error = "检查更新超时，请检查网络后重试" };
+        }
+        catch (HttpRequestException)
+        {
+            return new UpdateCheckResult { Error = "无法连接更新服务器，请检查网络后重试" };
+        }
+    }
+
+    private static UpdateCheckResult ParseRelease(string body, string currentVersion)
+    {
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(body);
+        }
+        catch
+        {
+            return new UpdateCheckResult { Error = "更新服务器返回内容无法解析" };
+        }
+
+        var tag = root?["tag_name"]?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(tag))
+            return new UpdateCheckResult { Error = "仓库暂无发布版本" };
+        var version = NormalizeVersion(tag);
+        if (CompareVersions(version, currentVersion) <= 0)
+            return new UpdateCheckResult { UpToDate = true };
+
+        var apk = FindApk(root as JsonObject);
+        if (apk == null)
+            return new UpdateCheckResult { Error = MissingApkMessage(version) };
+        return new UpdateCheckResult
+        {
+            Update = new UpdateInfo(
+                tag,
+                version,
+                root?["name"]?.ToString() ?? $"v{version}",
+                root?["body"]?.ToString() ?? string.Empty,
+                apk),
+        };
+    }
+
+    private static UpdateAsset? FindApk(JsonObject? release)
+    {
+        if (release?["assets"] is not JsonArray assets)
+            return null;
+        var apks = new List<UpdateAsset>();
+        foreach (var node in assets.OfType<JsonObject>())
+        {
+            var name = node["name"]?.ToString() ?? string.Empty;
+            var url = node["browser_download_url"]?.ToString() ?? string.Empty;
+            if (!name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(url))
+                continue;
+            var size = 0L;
+            try
+            {
+                size = node["size"]?.GetValue<long>() ?? 0L;
+            }
+            catch
+            {
+                size = 0L;
+            }
+
+            apks.Add(new UpdateAsset(name, url, size));
+        }
+
+        if (apks.Count == 0)
+            return null;
+        return apks.FirstOrDefault(a => a.Name.Contains("android", StringComparison.OrdinalIgnoreCase))
+               ?? apks.FirstOrDefault(a => a.Name.Contains("universal", StringComparison.OrdinalIgnoreCase))
+               ?? apks[0];
+    }
+
+    private static string MissingApkMessage(string version)
+        => $"新版本 v{version} 的 GitHub Release 尚未上传 APK 安装包，暂无法下载更新";
+
+    public static async Task DownloadAsync(UpdateAsset asset, string destination, IProgress<UpdateDownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var temp = destination + ".part";
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(10));
+            using var response = await DownloadHttp.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var code = (int)response.StatusCode;
+                throw new InvalidOperationException(code == 404
+                    ? "下载失败：Release 中的 APK 资产不存在（HTTP 404）"
+                    : $"下载失败（HTTP {code}）");
+            }
+
+            var total = response.Content.Headers.ContentLength ?? asset.Size;
+            if (total <= 0)
+                total = 0;
+            progress?.Report(new UpdateDownloadProgress(0, 0, total));
+            await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            await using var output = File.Create(temp);
+            var buffer = new byte[64 * 1024];
+            long done = 0;
+            var lastPercent = -1;
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
+                if (read <= 0)
+                    break;
+                await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
+                done += read;
+                var percent = total > 0 ? (int)Math.Min(100, done * 100 / total) : 0;
+                if (percent != lastPercent)
+                {
+                    lastPercent = percent;
+                    progress?.Report(new UpdateDownloadProgress(percent, done, total));
+                }
+            }
+
+            await output.FlushAsync(timeout.Token).ConfigureAwait(false);
+            output.Close();
+            if (done <= 0)
+                throw new InvalidOperationException("下载失败：服务器返回了空文件");
+            if (total > 0 && done != total)
+                throw new InvalidOperationException($"下载不完整（{done} / {total} 字节），请重试");
+            if (File.Exists(destination))
+                File.Delete(destination);
+            File.Move(temp, destination);
+            progress?.Report(new UpdateDownloadProgress(100, done, total > 0 ? total : done));
+        }
+        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            TryDelete(temp);
+            throw new InvalidOperationException("下载超时，请检查网络后重试");
+        }
+        catch (HttpRequestException ex)
+        {
+            TryDelete(temp);
+            throw new InvalidOperationException("下载失败：无法连接下载服务器（" + ex.Message + "）", ex);
+        }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // 忽略清理失败
+        }
+    }
+
+    /// <summary>校验 APK 的包名与签名证书是否与当前已安装版本一致。</summary>
+    public static bool VerifyApkSignature(global::Android.Content.Context context, string apkPath, out string error,
+        string? expectedVersion = null)
+    {
+        error = string.Empty;
+        try
+        {
+            var packageManager = context.PackageManager;
+            if (packageManager == null)
+            {
+                error = "无法读取应用包信息";
+                return false;
+            }
+
+            var packageName = context.PackageName ?? string.Empty;
+            PackageInfo? archive;
+            byte[]? archiveCert;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+            {
+                archive = packageManager.GetPackageArchiveInfo(apkPath, PackageInfoFlags.SigningCertificates);
+                archiveCert = archive?.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
+            }
+            else
+            {
+#pragma warning disable CA1422
+                archive = packageManager.GetPackageArchiveInfo(apkPath, PackageInfoFlags.Signatures);
+                archiveCert = archive?.Signatures?.FirstOrDefault()?.ToByteArray();
+#pragma warning restore CA1422
+            }
+
+            if (archive == null || archiveCert == null || archiveCert.Length == 0)
+            {
+                error = "更新包已损坏或不是有效的 APK";
+                return false;
+            }
+
+            if (!string.Equals(archive.PackageName, packageName, StringComparison.Ordinal))
+            {
+                error = "更新包的应用标识与当前应用不一致，已停止安装";
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(expectedVersion))
+            {
+                var actualVersion = archive.VersionName ?? string.Empty;
+                if (!string.Equals(NormalizeVersion(actualVersion), NormalizeVersion(expectedVersion), StringComparison.Ordinal))
+                {
+                    error = $"更新包版本（{actualVersion}）与发布版本（{expectedVersion}）不一致，已停止安装";
+                    return false;
+                }
+            }
+
+            byte[]? installedCert;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+            {
+                var installed = packageManager.GetPackageInfo(packageName, PackageInfoFlags.SigningCertificates);
+                installedCert = installed?.SigningInfo?.GetSigningCertificateHistory()?.FirstOrDefault()?.ToByteArray()
+                               ?? installed?.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
+            }
+            else
+            {
+#pragma warning disable CA1422
+                var installed = packageManager.GetPackageInfo(packageName, PackageInfoFlags.Signatures);
+                installedCert = installed?.Signatures?.FirstOrDefault()?.ToByteArray();
+#pragma warning restore CA1422
+            }
+
+            if (installedCert == null || installedCert.Length == 0)
+            {
+                error = "无法读取当前版本签名证书";
+                return false;
+            }
+
+            var expected = SHA256.HashData(installedCert);
+            var actual = SHA256.HashData(archiveCert);
+            if (!CryptographicOperations.FixedTimeEquals(expected, actual))
+            {
+                error = "更新包签名与当前安装版本不一致，已停止安装";
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "校验更新包签名失败：" + ex.Message;
+            return false;
+        }
+    }
+}

@@ -52,7 +52,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
     public string ImportHint =>
         "推荐直接使用「手机号登录」。如需手动导入，可粘贴库街区登录返回的 JSON：{\"userId\":\"...\",\"token\":\"...\"}，\n" +
         "或「用户ID Token」两段（空格 / 冒号分隔），或单独粘贴 JWT（eyJ 开头，将自动查询用户 ID）。\n" +
-        "Token 会以 DPAPI 加密形式保存在本机。";
+        "Token 会加密保存在本机，不会上传。";
 
     // ---------------- 能力声明 ----------------
 
@@ -372,7 +372,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
     private async Task<CheckinOutcome> CommunitySignInAsync(AccountRecord account, List<KuroRole> roles, CancellationToken cancellationToken)
     {
-        CheckinOutcome Make(bool ok, bool already, string message) => new()
+        CheckinOutcome Make(bool ok, bool already, string message, string rewards = "", string progress = "") => new()
         {
             AccountId = account.Id,
             Community = Community.Kuro,
@@ -383,6 +383,8 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             Success = ok,
             AlreadySigned = already,
             Message = message,
+            Rewards = rewards,
+            Progress = progress,
         };
 
         if (account.Secret("token").Length == 0)
@@ -426,16 +428,12 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
                 var gains = ReadGains(data?["gainVoList"]);
                 var days = ReadInt(data?["continueDays"]);
                 var total = ReadInt(data?["totalSignInDay"]);
-                var message = "社区签到成功";
-                if (gains.Length > 0)
-                    message += "，获得 " + gains;
+                var progressParts = new List<string>();
                 if (days > 0)
-                    message += $"（已连续签到 {days} 天";
+                    progressParts.Add($"已连续签到 {days} 天");
                 if (total > 0)
-                    message += days > 0 ? $"，累计 {total} 天）" : $"（累计签到 {total} 天）";
-                else if (days > 0)
-                    message += "）";
-                return Make(true, false, message);
+                    progressParts.Add($"累计 {total} 天");
+                return Make(true, false, "社区签到成功", gains, string.Join("，", progressParts));
             }
 
             if (response.Code == 1511
@@ -588,19 +586,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (ReadBool(initData?["isSigIn"]) || ReadBool(initData?["isSignIn"]))
         {
             var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
-            var message = rewards.Length > 0 ? $"今日已签到，今日奖励：{rewards}" : "今日已签到";
-            return new CheckinOutcome
-            {
-                AccountId = account.Id,
-                Community = Community.Kuro,
-                AccountName = account.DisplayName,
-                Step = "游戏签到",
-                Game = role.GameName,
-                Role = role.Label,
-                Success = true,
-                AlreadySigned = true,
-                Message = message,
-            };
+            return MakeRoleOutcome(account, role, already: true, "今日已签到", rewards);
         }
 
         ApiResponse sign;
@@ -617,19 +603,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (sign.Code == 200)
         {
             var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
-            var message = rewards.Length > 0 ? $"签到成功，获得 {rewards}" : "签到成功";
-            return new CheckinOutcome
-            {
-                AccountId = account.Id,
-                Community = Community.Kuro,
-                AccountName = account.DisplayName,
-                Step = "游戏签到",
-                Game = role.GameName,
-                Role = role.Label,
-                Success = true,
-                AlreadySigned = false,
-                Message = message,
-            };
+            return MakeRoleOutcome(account, role, already: false, "签到成功", rewards);
         }
 
         if (sign.Code == 220 && sign.Json is JsonObject signObject && signObject.ContainsKey("success"))
@@ -644,19 +618,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (sign.Code == 1511 || sign.Message.Contains("已签到", StringComparison.Ordinal))
         {
             var rewards = await TodayRewardsAsync(account, role, userId, cancellationToken).ConfigureAwait(false);
-            var message = rewards.Length > 0 ? $"今日已签到，今日奖励：{rewards}" : "今日已签到";
-            return new CheckinOutcome
-            {
-                AccountId = account.Id,
-                Community = Community.Kuro,
-                AccountName = account.DisplayName,
-                Step = "游戏签到",
-                Game = role.GameName,
-                Role = role.Label,
-                Success = true,
-                AlreadySigned = true,
-                Message = message,
-            };
+            return MakeRoleOutcome(account, role, already: true, "今日已签到", rewards);
         }
 
         return Fail(account, "游戏签到", role.GameName, role.Label, ClassifyFailure(sign));
@@ -724,6 +686,21 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
             ? $"{fallback}：{reason}"
             : $"{fallback}：{reason}（{response.Code}）";
     }
+
+    private static CheckinOutcome MakeRoleOutcome(AccountRecord account, KuroRole role, bool already,
+        string message, string rewards) => new()
+    {
+        AccountId = account.Id,
+        Community = Community.Kuro,
+        AccountName = account.DisplayName,
+        Step = "游戏签到",
+        Game = role.GameName,
+        Role = role.Label,
+        Success = true,
+        AlreadySigned = already,
+        Message = message,
+        Rewards = rewards,
+    };
 
     private static CheckinOutcome Fail(AccountRecord account, string step, string game, string role, string message)
         => new()

@@ -24,7 +24,7 @@ public static class CommunityMeta
         Community.MiHoYo => "原神 · 星穹铁道 · 绝区零 等",
         Community.Kuro => "战双帕弥什 · 鸣潮",
         Community.Skland => "明日方舟 · 终末地",
-        Community.Netease => "永劫无间 · 逆水寒 · 燕云十六声 等",
+        Community.Netease => "阴阳师福利 · 大神 VIP 通宝",
         _ => string.Empty,
     };
 
@@ -193,6 +193,12 @@ public sealed class CheckinOutcome
     public bool AlreadySigned { get; init; }
 
     public string Message { get; init; } = string.Empty;
+
+    /// <summary>本次获得的奖励明细（道具名称 ×数量、通宝等）；接口未提供时为空。</summary>
+    public string Rewards { get; init; } = string.Empty;
+
+    /// <summary>签到进度（如本月第 N 天、累计签到 N 天）；接口未提供时为空。</summary>
+    public string Progress { get; init; } = string.Empty;
 
     public DateTimeOffset Time { get; init; } = DateTimeOffset.Now;
 }

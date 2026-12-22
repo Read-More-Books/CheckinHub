@@ -73,17 +73,27 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (!Regex.IsMatch(mobile, @"^1\d{10}$"))
             throw new InvalidOperationException("请输入正确的 11 位手机号");
 
-        var dId = await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false);
+        // 设备指纹超时或接口无响应都要在几秒内给出明确失败原因，方便用户直接重试。
+        var dId = await AcquireDeviceIdAsync(cancellationToken, false, requireReal: true).ConfigureAwait(false);
         var body = JsonSerializer.Serialize(new { phone = mobile, type = 2 });
-        var response = await PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        var response = await WithTimeoutAsync(
+            PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken),
+            15, "发送短信超时，请检查网络后重试", cancellationToken).ConfigureAwait(false);
         if (IsInvalidDevice(response))
         {
-            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
-            response = await PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+            dId = await AcquireDeviceIdAsync(cancellationToken, true, requireReal: true).ConfigureAwait(false);
+            response = await WithTimeoutAsync(
+                PostAsAsync($"{AsBase}/general/v1/send_phone_code", body, dId, cancellationToken),
+                15, "发送短信超时，请检查网络后重试", cancellationToken).ConfigureAwait(false);
         }
 
         if (ReadInt(response.Json?["status"]) != 0)
-            throw new InvalidOperationException($"短信发送失败：{Describe(response)}");
+        {
+            var detail = Describe(response);
+            if (detail.Contains("人机验证", StringComparison.Ordinal) || ReadInt(response.Json?["status"]) == 1)
+                throw new InvalidOperationException($"短信发送失败：{detail}。请稍后重试，或在森空岛 App 内完成验证后再试");
+            throw new InvalidOperationException($"短信发送失败：{detail}");
+        }
 
         return new PhoneLoginSession
         {
@@ -105,21 +115,27 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
             throw new InvalidOperationException("本次验证码已超时，请重新获取");
 
         var dId = string.IsNullOrEmpty(session.DeviceCode)
-            ? await AcquireDeviceIdAsync(cancellationToken, false).ConfigureAwait(false)
+            ? await AcquireDeviceIdAsync(cancellationToken, false, requireReal: true).ConfigureAwait(false)
             : session.DeviceCode;
         var body = JsonSerializer.Serialize(new { phone = mobile, code = smsCode });
-        var response = await PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+        var response = await WithTimeoutAsync(
+            PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken),
+            15, "登录超时，请检查网络后重试", cancellationToken).ConfigureAwait(false);
         if (IsInvalidDevice(response))
         {
-            dId = await AcquireDeviceIdAsync(cancellationToken, true).ConfigureAwait(false);
-            response = await PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken).ConfigureAwait(false);
+            dId = await AcquireDeviceIdAsync(cancellationToken, true, requireReal: true).ConfigureAwait(false);
+            response = await WithTimeoutAsync(
+                PostAsAsync($"{AsBase}/user/auth/v2/token_by_phone_code", body, dId, cancellationToken),
+                15, "登录超时，请检查网络后重试", cancellationToken).ConfigureAwait(false);
         }
 
         var token = Str(response.Json?["data"]?["token"]);
         if (ReadInt(response.Json?["status"]) != 0 || token.Length == 0)
             throw new InvalidOperationException($"验证码登录失败：{Describe(response)}");
 
-        return await ExchangeTokenAsync(token, dId, cancellationToken).ConfigureAwait(false);
+        return await WithTimeoutAsync(
+            ExchangeTokenAsync(token, dId, cancellationToken),
+            20, "登录超时，请检查网络后重试", cancellationToken).ConfigureAwait(false);
     }
 
     // ---------------- 扫码登录 ----------------
@@ -624,7 +640,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         {
             var reward = ReadRewards(response.Json?["data"]);
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, false,
-                string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}");
+                "签到成功", rewards: reward);
         }
 
         if (code == 10001 || LooksAlreadySigned(msg))
@@ -656,12 +672,16 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         {
             var reward = EndfieldRewards(response.Json?["data"]?["awardIds"], response.Json?["data"]?["resourceInfoMap"]);
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, false,
-                string.IsNullOrEmpty(reward) ? "签到成功" : $"签到成功，获得 {reward}");
+                "签到成功", rewards: reward);
         }
 
         if (code == 10001 || LooksAlreadySigned(msg))
+        {
+            var (alreadyMessage, alreadyRewards, alreadyProgress) =
+                await TodayEndfieldRewardsAsync(account, binding, cancellationToken).ConfigureAwait(false);
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, true,
-                await TodayEndfieldRewardsAsync(account, binding, cancellationToken).ConfigureAwait(false));
+                alreadyMessage, rewards: alreadyRewards, progress: alreadyProgress);
+        }
 
         if (IsAuthExpired(response))
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "登录状态已过期，需要重新登录");
@@ -728,7 +748,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         }
     }
 
-    private async Task<string> TodayEndfieldRewardsAsync(AccountRecord account, Binding binding, CancellationToken cancellationToken)
+    private async Task<(string Message, string Rewards, string Progress)> TodayEndfieldRewardsAsync(
+        AccountRecord account, Binding binding, CancellationToken cancellationToken)
     {
         const string already = "今日已签到";
         try
@@ -741,19 +762,19 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
             });
             var response = await HttpUtil.GetAsync(ZonaiBase + path, headers, cancellationToken).ConfigureAwait(false);
             if (ReadInt(response.Json?["code"]) != 0 || !IsTrue(response.Json?["data"]?["hasToday"]))
-                return already;
+                return (already, string.Empty, string.Empty);
             var calendar = response.Json?["data"]?["calendar"] as JsonArray;
             JsonNode? latest = null;
+            var doneCount = 0;
             if (calendar != null)
             {
-                for (var i = calendar.Count - 1; i >= 0; i--)
+                foreach (var node in calendar)
                 {
-                    var item = calendar[i] as JsonObject;
-                    if (item != null && IsTrue(item["done"]) && Str(item["awardId"]).Length > 0)
-                    {
+                    if (node is not JsonObject item || !IsTrue(item["done"]))
+                        continue;
+                    doneCount++;
+                    if (Str(item["awardId"]).Length > 0)
                         latest = item;
-                        break;
-                    }
                 }
             }
 
@@ -761,7 +782,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
             if (latest != null)
                 entries.Add(latest.DeepClone());
             var reward = EndfieldRewards(entries, response.Json?["data"]?["resourceInfoMap"]);
-            return string.IsNullOrEmpty(reward) ? already : $"{already}，今日奖励：{reward}";
+            var progress = doneCount > 0 ? $"本月已签 {doneCount} 天" : string.Empty;
+            return (already, reward, progress);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -769,12 +791,12 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         }
         catch
         {
-            return already;
+            return (already, string.Empty, string.Empty);
         }
     }
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
-        bool success, bool already, string message) => new()
+        bool success, bool already, string message, string rewards = "", string progress = "") => new()
     {
         AccountId = account.Id,
         Community = Community,
@@ -785,6 +807,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         Success = success,
         AlreadySigned = already,
         Message = message,
+        Rewards = rewards,
+        Progress = progress,
     };
 
     private static string Summarize(IReadOnlyList<CheckinOutcome> outcomes)
@@ -1237,7 +1261,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         ["User-Agent"] = UserAgent,
     };
 
-    private async Task<string> AcquireDeviceIdAsync(CancellationToken cancellationToken, bool forceRefresh)
+    private async Task<string> AcquireDeviceIdAsync(CancellationToken cancellationToken, bool forceRefresh, bool requireReal = false)
     {
         if (_deviceIds != null)
         {
@@ -1255,11 +1279,27 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
             }
             catch
             {
-                // 设备指纹获取失败时退回随机 GUID
+                // 设备指纹获取失败时按调用场景决定是否退回随机 GUID
             }
         }
 
+        if (requireReal)
+            throw new InvalidOperationException("设备指纹获取失败或超时，请检查网络后重试");
         return Guid.NewGuid().ToString();
+    }
+
+    private static async Task<T> WithTimeoutAsync<T>(Task<T> task, int seconds, string timeoutMessage, CancellationToken cancellationToken)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            return await task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(timeoutMessage);
+        }
     }
 
     private static string Describe(ApiResponse response)

@@ -1,0 +1,915 @@
+﻿using System.Text;
+using Android.Graphics;
+using Android.Text;
+using Android.Views;
+using Path = System.IO.Path;
+using Android.Widget;
+using CheckinHub.Android.Ui;
+using CheckinHub.Core.Models;
+using Color = Android.Graphics.Color;
+using Orientation = Android.Widget.Orientation;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    private bool _recordFilterFailed;
+
+    private void RenderPage(bool animate = false)
+    {
+        var savedScroll = _pageScroll?.ScrollY ?? 0;
+        _pageHost.RemoveAllViews();
+        _pageScroll = null;
+        _pulseView = null;
+        _entranceAnimate = animate && _motionEnabled && UiKit.MotionEnabled;
+
+        var scroll = new PageScrollView(this)
+        {
+            VerticalScrollBarEnabled = false,
+            FillViewport = false,
+        };
+        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        content.SetPadding(UiKit.Dp(16), UiKit.Dp(8), UiKit.Dp(16), UiKit.Dp(24));
+
+        switch (_page)
+        {
+            case AppPage.Overview:
+                BuildOverviewPage(content);
+                break;
+            case AppPage.Records:
+                BuildRecordsPage(content);
+                break;
+            case AppPage.Settings:
+                BuildSettingsPage(content);
+                break;
+            default:
+                BuildCommunityPage(content, _pageCommunity!.Value);
+                break;
+        }
+
+        var widthDp = Resources?.DisplayMetrics == null
+            ? 0f
+            : Resources.DisplayMetrics.WidthPixels / Math.Max(1f, UiKit.Density);
+        var wide = widthDp > 600f;
+        var contentParams = new FrameLayout.LayoutParams(
+            wide ? UiKit.Dp(720) : ViewGroup.LayoutParams.MatchParent,
+            ViewGroup.LayoutParams.WrapContent)
+        {
+            Gravity = GravityFlags.Top | GravityFlags.CenterHorizontal,
+        };
+        scroll.AddView(content, contentParams);
+        scroll.Scrolled += (y, oldY) =>
+        {
+            _aurora.SetScrollParallax(y);
+            if (_pulseView != null && _motionEnabled && UiKit.MotionEnabled)
+                _pulseView.TranslationY = Math.Min(y * 0.05f, UiKit.Dpf(18));
+            if (!_running)
+                return;
+            var child = scroll.GetChildAt(0);
+            if (child == null)
+                return;
+            var max = Math.Max(0, child.MeasuredHeight - scroll.Height);
+            _followResults = y >= max - UiKit.Dp(96);
+        };
+        _pageScroll = scroll;
+        var refresher = new PullRefreshLayout(this, scroll, RefreshFromPullAsync);
+        _pageHost.AddView(refresher, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        if (animate && _motionEnabled && UiKit.MotionEnabled)
+        {
+            scroll.Alpha = 0f;
+            scroll.TranslationY = UiKit.Dpf(10);
+            scroll.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(300)
+                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(2.2f)).Start();
+        }
+
+        var targetScroll = animate
+            ? (_scrollPositions.TryGetValue(_page, out var stored) ? stored : 0)
+            : savedScroll;
+        scroll.Post(() =>
+        {
+            if (ReferenceEquals(_pageScroll, scroll))
+                scroll.ScrollTo(0, targetScroll);
+        });
+
+        if (_pulseView != null)
+        {
+            _pulseView.MotionEnabled = _motionEnabled;
+            _pulseView.Update(ComputePulseStats(), _running, animate: true);
+        }
+
+        _animateResults = false;
+        _entranceAnimate = false;
+        UpdateStatusBar();
+    }
+
+    private async Task RefreshFromPullAsync()
+    {
+        if (IsBusy)
+            return;
+        if (_profile.Accounts.Count == 0)
+        {
+            ShowToast("还没有账号可刷新");
+            return;
+        }
+
+        SetStatus("正在刷新登录状态…");
+        await ValidateAllAsync();
+    }
+
+    private void ScrollToEnd()
+    {
+        _pageScroll?.Post(() =>
+        {
+            if (_pageScroll == null)
+                return;
+            var child = _pageScroll.GetChildAt(0);
+            if (child == null)
+                return;
+            var max = Math.Max(0, child.MeasuredHeight - _pageScroll.Height);
+            _pageScroll.SmoothScrollTo(0, max);
+        });
+    }
+
+    // ---------------- 通用组件 ----------------
+
+    private LinearLayout BuildPageHeader(string title, string subtitle, string? gameKey, params View[] actions)
+    {
+        var header = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        header.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+
+        var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        titleRow.SetGravity(GravityFlags.CenterVertical);
+        if (gameKey != null)
+        {
+            titleRow.AddView(new GameIconView(this, gameKey, 30));
+            var gap = new View(this);
+            titleRow.AddView(gap, new LinearLayout.LayoutParams(UiKit.Dp(9), 1));
+        }
+
+        titleRow.AddView(UiKit.Text(this, title, 22f, Palette.Text, bold: true));
+        header.AddView(titleRow);
+
+        var subRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        subRow.SetGravity(GravityFlags.CenterVertical);
+        subRow.SetPadding(0, UiKit.Dp(4), 0, 0);
+        var dot = new View(this);
+        dot.Background = UiKit.RoundRect(Palette.Alpha(Palette.Accent, 0.85f), 999);
+        subRow.AddView(dot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)));
+        var sub = UiKit.Text(this, subtitle, 12f, Palette.Text3);
+        sub.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        subRow.AddView(sub);
+        header.AddView(subRow);
+
+        if (actions.Length > 0)
+        {
+            var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            bar.SetGravity(GravityFlags.CenterVertical);
+            bar.SetPadding(0, UiKit.Dp(10), 0, 0);
+            foreach (var action in actions)
+            {
+                if (action.LayoutParameters == null)
+                    action.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(44));
+                else if (action.LayoutParameters is LinearLayout.LayoutParams lp && lp.Height == ViewGroup.LayoutParams.WrapContent)
+                    lp.Height = UiKit.Dp(44);
+                if (action.LayoutParameters is ViewGroup.MarginLayoutParams mlp)
+                    mlp.RightMargin = UiKit.Dp(8);
+                bar.AddView(action);
+            }
+
+            header.AddView(bar);
+        }
+
+        return header;
+    }
+
+    private static void AddWithTopMargin(LinearLayout parent, View child, int topDp = 10)
+    {
+        if (child.LayoutParameters == null)
+            child.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        if (child.LayoutParameters is ViewGroup.MarginLayoutParams lp)
+        {
+            lp.TopMargin = UiKit.Dp(topDp);
+            child.LayoutParameters = lp;
+        }
+
+        parent.AddView(child);
+    }
+
+    private AuroraButton BuildHeaderButton(string text, int iconRes, ButtonKind kind, bool enabled, Action onClick)
+    {
+        var button = new AuroraButton(this, text, iconRes, kind);
+        button.Enabled = enabled;
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    private View BuildEmptyState(int iconRes, Color iconColor, string title, string hint, int minHeightDp)
+    {
+        var box = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        box.SetGravity(GravityFlags.CenterHorizontal);
+        box.SetMinimumHeight(UiKit.Dp(minHeightDp));
+        box.SetPadding(UiKit.Dp(14), UiKit.Dp(22), UiKit.Dp(14), UiKit.Dp(22));
+
+        var art = new EmptyArtView(this) { MotionEnabled = _motionEnabled };
+        art.SetIcon(iconRes, iconColor);
+        var artLp = new LinearLayout.LayoutParams(UiKit.Dp(72), UiKit.Dp(72))
+        {
+            Gravity = GravityFlags.CenterHorizontal,
+        };
+        box.AddView(art, artLp);
+
+        var titleView = UiKit.Text(this, title, 13f, Palette.Text, bold: true);
+        titleView.Gravity = GravityFlags.CenterHorizontal;
+        titleView.SetPadding(0, UiKit.Dp(10), 0, 0);
+        box.AddView(titleView);
+
+        var hintView = UiKit.Text(this, hint, 11f, Palette.Text2);
+        hintView.Gravity = GravityFlags.CenterHorizontal;
+        hintView.SetLineSpacing(0, 1.5f);
+        hintView.SetPadding(UiKit.Dp(10), UiKit.Dp(5), UiKit.Dp(10), 0);
+        box.AddView(hintView);
+        return box;
+    }
+
+    // ---------------- 总览 ----------------
+
+    private void BuildOverviewPage(LinearLayout content)
+    {
+        var now = DateTimeOffset.Now;
+        var communityCount = _profile.Accounts.Select(a => a.Community).Distinct().Count();
+        var subtitle = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)} · {communityCount} 个社区 · {_profile.Accounts.Count} 个账号";
+        var hasAccounts = _profile.Accounts.Count > 0;
+
+        var actions = new List<View>
+        {
+            BuildHeaderButton("刷新登录状态", Resource.Drawable.ic_refresh, ButtonKind.Secondary, hasAccounts && !IsBusy,
+                () => _ = ValidateAllAsync()),
+        };
+        if (_running)
+        {
+            actions.Add(BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin));
+        }
+
+        actions.Add(BuildHeaderButton("全部签到", Resource.Drawable.ic_checkin_all, ButtonKind.Primary, hasAccounts && !IsBusy,
+            () => _ = CheckinAllAsync()));
+
+        var header = BuildPageHeader("总览", subtitle, null, actions.ToArray());
+        content.AddView(header);
+
+        _pulseView = new PulseDeckView(this) { MotionEnabled = _motionEnabled };
+        AddWithTopMargin(content, _pulseView, 12);
+        var accountsPanel = BuildAccountsPanel(null);
+        AddWithTopMargin(content, accountsPanel, 12);
+        var resultsPanel = BuildResultsPanel(null);
+        AddWithTopMargin(content, resultsPanel, 12);
+        if (_entranceAnimate)
+        {
+            UiKit.StaggerIn(header, 0, true);
+            UiKit.StaggerIn(_pulseView, 1, true);
+            UiKit.StaggerIn(accountsPanel, 2, true);
+            UiKit.StaggerIn(resultsPanel, 3, true);
+        }
+    }
+
+    // ---------------- 社区页 ----------------
+
+    private void BuildCommunityPage(LinearLayout content, Community community)
+    {
+        var accounts = _profile.Accounts.Where(a => a.Community == community).ToList();
+        var actions = new List<View>
+        {
+            BuildHeaderButton("添加账号", Resource.Drawable.ic_plus, ButtonKind.Secondary, !IsBusy,
+                () => ShowAddMethodDialog(community, null)),
+        };
+        if (_running && _runScope == community.DisplayName())
+            actions.Add(BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin));
+
+        actions.Add(BuildHeaderButton("签到本社区", Resource.Drawable.ic_checkin, ButtonKind.Primary,
+            accounts.Count > 0 && !IsBusy, () => _ = CheckinCommunityAsync(community)));
+
+        var header = BuildPageHeader(community.DisplayName(), community.Subtitle(),
+            GameCatalog.RepresentativeKey(community), actions.ToArray());
+        content.AddView(header);
+
+        var strip = BuildSupportGamesStrip(community);
+        AddWithTopMargin(content, strip, 10);
+        if (_entranceAnimate)
+        {
+            UiKit.StaggerIn(header, 0, true);
+            UiKit.StaggerIn(strip, 1, true);
+        }
+
+        var staggerIndex = 2;
+        if (community == Community.Netease)
+        {
+            var banner = BuildInfoBanner(
+                "网易大神网页端不支持查询游戏角色。签到包含大神 VIP 通宝与阴阳师福利；请先在网易大神中绑定阴阳师角色。");
+            AddWithTopMargin(content, banner, 10);
+            if (_entranceAnimate)
+                UiKit.StaggerIn(banner, staggerIndex++, true);
+        }
+
+        if (accounts.Count == 0)
+        {
+            var emptyPanel = BuildCommunityEmptyPanel(community);
+            AddWithTopMargin(content, emptyPanel, 12);
+            if (_entranceAnimate)
+                UiKit.StaggerIn(emptyPanel, staggerIndex, true);
+            return;
+        }
+
+        var accountsPanel = BuildAccountsPanel(community);
+        AddWithTopMargin(content, accountsPanel, 12);
+        var resultsPanel = BuildResultsPanel(community);
+        AddWithTopMargin(content, resultsPanel, 12);
+        if (_entranceAnimate)
+        {
+            UiKit.StaggerIn(accountsPanel, staggerIndex++, true);
+            UiKit.StaggerIn(resultsPanel, staggerIndex, true);
+        }
+    }
+
+    private View BuildSupportGamesStrip(Community community)
+    {
+        var strip = UiKit.GlassPanel(this);
+        strip.SetPadding(UiKit.Dp(10), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(8));
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        var label = UiKit.Text(this, "支持游戏", 9.5f, Palette.Text3);
+        label.LetterSpacing = 0.08f;
+        row.AddView(label);
+
+        var flow = new FlowLayout(this);
+        var flowLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
+        {
+            LeftMargin = UiKit.Dp(8),
+        };
+        foreach (var game in GameCatalog.SupportedGames(community))
+        {
+            var pill = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            pill.SetGravity(GravityFlags.CenterVertical);
+            pill.SetPadding(UiKit.Dp(4), 0, UiKit.Dp(8), 0);
+            pill.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(26), 1);
+            pill.AddView(new GameIconView(this, game.IconKey, 18));
+            var name = UiKit.Text(this, game.Name, 10.5f, Palette.Text2);
+            name.SetPadding(UiKit.Dp(5), 0, 0, 0);
+            pill.AddView(name);
+            var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(26));
+            lp.RightMargin = UiKit.Dp(5);
+            lp.BottomMargin = UiKit.Dp(4);
+            lp.TopMargin = UiKit.Dp(2);
+            pill.LayoutParameters = lp;
+            flow.AddView(pill);
+        }
+
+        row.AddView(flow, flowLp);
+        strip.AddView(row);
+        return strip;
+    }
+
+    private View BuildInfoBanner(string text)
+    {
+        var banner = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        banner.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(9));
+        banner.Background = UiKit.Gradient(Palette.Alpha(Palette.Info, 33/255f), Palette.Alpha(Palette.Info, 10/255f), 10,
+            Palette.Alpha(Palette.Info, 51/255f), 1);
+        var icon = UiKit.Icon(this, Resource.Drawable.ic_info_circle, 15, Palette.Info);
+        var lpIcon = new LinearLayout.LayoutParams(UiKit.Dp(15), UiKit.Dp(15)) { TopMargin = UiKit.Dp(2), RightMargin = UiKit.Dp(8) };
+        banner.AddView(icon, lpIcon);
+        var textView = UiKit.Text(this, text, 11f, Palette.Text);
+        textView.SetLineSpacing(0, 1.45f);
+        banner.AddView(textView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        return banner;
+    }
+
+    private View BuildCommunityEmptyPanel(Community community)
+    {
+        var panel = UiKit.GlassPanel(this);
+        panel.SetGravity(GravityFlags.CenterHorizontal);
+        panel.SetPadding(UiKit.Dp(16), UiKit.Dp(24), UiKit.Dp(16), UiKit.Dp(24));
+
+        var art = new EmptyArtView(this) { MotionEnabled = _motionEnabled };
+        art.SetGame(GameCatalog.RepresentativeKey(community));
+        panel.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(72), UiKit.Dp(72)) { Gravity = GravityFlags.CenterHorizontal });
+
+        var title = UiKit.Text(this, $"还没有{community.DisplayName()}账号", 14f, Palette.Text, bold: true);
+        title.Gravity = GravityFlags.CenterHorizontal;
+        title.SetPadding(0, UiKit.Dp(12), 0, 0);
+        panel.AddView(title);
+
+        string desc;
+        (string Label, int Icon, ButtonKind Kind, Action OnClick)[] methods;
+        switch (community)
+        {
+            case Community.MiHoYo:
+                desc = "用手机号 + 验证码登录米游社，也可导入 Token 或扫码登录。";
+                methods = new[]
+                {
+                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
+                    ("导入 Token", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
+                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
+                };
+                break;
+            case Community.Kuro:
+                desc = "用手机号 + 验证码登录，同机即可完成。";
+                methods = new[]
+                {
+                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
+                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
+                };
+                break;
+            case Community.Skland:
+                desc = "用手机号 + 验证码登录，同机即可完成。";
+                methods = new[]
+                {
+                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
+                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
+                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
+                };
+                break;
+            default:
+                desc = "用手机号或邮箱 + 验证码登录；如官方接口受限，可手动导入凭据或扫码登录。";
+                methods = new[]
+                {
+                    ("手机号 / 邮箱登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
+                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
+                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
+                };
+                break;
+        }
+
+        var descView = UiKit.Text(this, desc, 11.5f, Palette.Text2);
+        descView.Gravity = GravityFlags.CenterHorizontal;
+        descView.SetLineSpacing(0, 1.55f);
+        descView.SetPadding(UiKit.Dp(6), UiKit.Dp(6), UiKit.Dp(6), UiKit.Dp(14));
+        panel.AddView(descView);
+
+        var actions = new FlowLayout(this);
+        foreach (var method in methods)
+        {
+            var target = community;
+            var action = method.OnClick;
+            var button = new AuroraButton(this, method.Label, method.Icon, method.Kind);
+            button.Click += (_, _) => action();
+            var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(44));
+            lp.RightMargin = UiKit.Dp(8);
+            lp.BottomMargin = UiKit.Dp(6);
+            button.LayoutParameters = lp;
+            actions.AddView(button);
+        }
+
+        panel.AddView(actions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+        {
+            Gravity = GravityFlags.CenterHorizontal,
+        });
+        return panel;
+    }
+
+    // ---------------- 签到记录 ----------------
+
+    private void BuildRecordsPage(LinearLayout content)
+    {
+        var actions = new List<View>
+        {
+            BuildFilterChipSmall("全部", !_recordFilterFailed, () =>
+            {
+                _recordFilterFailed = false;
+                RenderPage();
+            }),
+            BuildFilterChipSmall("只看失败", _recordFilterFailed, () =>
+            {
+                _recordFilterFailed = true;
+                RenderPage();
+            }),
+            BuildHeaderButton("导出", Resource.Drawable.ic_copy, ButtonKind.Secondary, true, ExportHistory),
+        };
+        var header = BuildPageHeader("签到记录", "最近 90 天 · 仅保存在本机 · 支持按状态筛选", null, actions.ToArray());
+        content.AddView(header);
+        if (_entranceAnimate)
+            UiKit.StaggerIn(header, 0, true);
+
+        var runs = _history.Runs
+            .Where(r => !_recordFilterFailed || r.Outcomes.Any(o => !o.Success))
+            .Take(40)
+            .ToList();
+        if (runs.Count == 0)
+        {
+            var empty = UiKit.GlassPanel(this);
+            empty.AddView(BuildEmptyState(Resource.Drawable.ic_history, Palette.Text4,
+                _recordFilterFailed ? "没有失败记录" : "还没有签到记录",
+                _recordFilterFailed ? "最近 90 天的签到运行里没有失败项。" : "完成一次签到后，结果会保存在这里。", 180));
+            AddWithTopMargin(content, empty, 12);
+            return;
+        }
+
+        foreach (var day in runs.GroupBy(r => r.StartedAt.LocalDateTime.Date))
+        {
+            var dayHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            dayHead.SetGravity(GravityFlags.CenterVertical);
+            dayHead.SetPadding(0, UiKit.Dp(12), 0, 0);
+            dayHead.AddView(UiKit.Text(this, $"{day.Key.Month}月{day.Key.Day}日 {WeekName(day.Key.DayOfWeek)}", 12.5f, Palette.Text, bold: true));
+            var daySpacer = new View(this);
+            dayHead.AddView(daySpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+            dayHead.AddView(UiKit.Text(this, $"{day.Count()} 次运行", 10.5f, Palette.Text3, mono: true));
+            content.AddView(dayHead);
+
+            foreach (var run in day)
+            {
+                var card = UiKit.GlassPanel(this);
+                var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+                head.SetGravity(GravityFlags.CenterVertical);
+                head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(8));
+                var dot = new View(this);
+                dot.Background = UiKit.RoundRect(Palette.Accent, 999);
+                head.AddView(dot, new LinearLayout.LayoutParams(UiKit.Dp(7), UiKit.Dp(7)));
+                var time = UiKit.Text(this, run.StartedAt.LocalDateTime.ToString("HH:mm"), 11f, Palette.Text, bold: true, mono: true);
+                time.SetPadding(UiKit.Dp(7), 0, 0, 0);
+                head.AddView(time);
+                var scope = UiKit.Text(this, run.Scope, 11f, Palette.Text2);
+                scope.SetPadding(UiKit.Dp(8), 0, 0, 0);
+                head.AddView(scope);
+                var sp = new View(this);
+                head.AddView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+                var failed = run.Outcomes.Count(o => !o.Success);
+                if (failed > 0)
+                {
+                    var badge = BuildBadge($"{failed} 失败", false, Palette.Danger);
+                    head.AddView(badge);
+                }
+
+                card.AddView(head);
+                var summary = UiKit.Text(this, (run.Stopped ? "已停止 · " : string.Empty) + run.Summary, 10.5f, Palette.Text3);
+                summary.SetPadding(UiKit.Dp(12), 0, UiKit.Dp(12), UiKit.Dp(8));
+                card.AddView(summary);
+                card.AddView(UiKit.Divider(this));
+
+                if (run.Outcomes.Count == 0)
+                {
+                    var none = UiKit.Text(this, "本次运行没有产生结果", 11f, Palette.Text3);
+                    none.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
+                    card.AddView(none);
+                }
+                else
+                {
+                    foreach (var outcome in run.Outcomes)
+                        card.AddView(BuildOutcomeRow(outcome, run.Community));
+                }
+
+                AddWithTopMargin(content, card, 8);
+            }
+        }
+    }
+
+    private View BuildFilterChipSmall(string label, bool active, Action onClick)
+    {
+        var chip = UiKit.Text(this, label, 10.5f, active ? Palette.Accent : Palette.Text3, bold: active);
+        chip.SetPadding(UiKit.Dp(10), UiKit.Dp(5), UiKit.Dp(10), UiKit.Dp(5));
+        chip.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30));
+        var bg = active
+            ? UiKit.RoundRect(Palette.AccentSoft, 999, Palette.Alpha(Palette.Accent, 0.25f), 1)
+            : UiKit.RoundRect(Palette.ButtonSecondaryBg, 999, Palette.BorderStrong, 1);
+        chip.Background = UiKit.Ripple(bg, Palette.InkAlpha(20), 999);
+        chip.Clickable = true;
+        chip.Click += (_, _) => onClick();
+        return chip;
+    }
+
+    private void ExportHistory()
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("时间,账号,社区,步骤,游戏,角色,结果,说明,奖励明细,进度");
+        var hasRows = false;
+        foreach (var run in _history.Runs)
+        {
+            foreach (var o in run.Outcomes)
+            {
+                hasRows = true;
+                var result = !o.Success ? "失败" : o.AlreadySigned ? "已签到" : "成功";
+                builder.AppendLine(string.Join(",",
+                    Csv(o.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")),
+                    Csv(o.AccountName),
+                    Csv(o.Community.DisplayName()),
+                    Csv(o.Step),
+                    Csv(o.Game),
+                    Csv(o.Role),
+                    Csv(result),
+                    Csv(o.Message),
+                    Csv(o.Rewards),
+                    Csv(o.Progress)));
+            }
+        }
+
+        if (!hasRows)
+        {
+            ShowToast("还没有可导出的签到记录");
+            return;
+        }
+
+        try
+        {
+            var path = Path.Combine(_dataDirectory, "history-export.csv");
+            File.WriteAllText(path, builder.ToString(), System.Text.Encoding.UTF8);
+        }
+        catch
+        {
+            // 导出失败时仍复制到剪贴板
+        }
+
+        CopyToClipboard("CheckinHub 签到记录", builder.ToString());
+        ShowToast("已导出签到记录 CSV（已复制到剪贴板）");
+    }
+
+    private static string Csv(string value)
+    {
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
+            return "\"" + value.Replace("\"", "\"\"") + "\"";
+        return value;
+    }
+
+    // ---------------- 设置 ----------------
+
+    private void BuildSettingsPage(LinearLayout content)
+    {
+        var versionName = CurrentVersionName();
+        var header = BuildPageHeader("设置", "签到、外观与更新", null);
+        content.AddView(header);
+        if (_entranceAnimate)
+            UiKit.StaggerIn(header, 0, true);
+
+        // 签到
+        var signGroup = BuildSettingsGroup("签到");
+        var autoSwitch = new ToggleSwitch(this);
+        autoSwitch.SetMotion(_motionEnabled);
+        autoSwitch.SetOn(_profile.Settings.AutoCheckinOnStartup);
+        autoSwitch.Toggled += (_, _) =>
+        {
+            _profile.Settings.AutoCheckinOnStartup = autoSwitch.IsOn;
+            _store.Save(_profile);
+            SetStatus($"启动时自动签到已{(_profile.Settings.AutoCheckinOnStartup ? "开启" : "关闭")}");
+            UpdateStatusBar();
+        };
+        AddSettingRow(signGroup, "启动时自动签到", "打开应用后自动签到已选角色。", autoSwitch);
+        AddSettingRow(signGroup, "启动时校验登录状态", "打开应用时刷新登录状态。", BuildBadge("始终开启", true));
+        var noticeSwitch = new ToggleSwitch(this);
+        noticeSwitch.SetMotion(_motionEnabled);
+        noticeSwitch.SetOn(_completionNotice);
+        noticeSwitch.Toggled += (_, _) =>
+        {
+            _completionNotice = noticeSwitch.IsOn;
+            PersistPrefs();
+            SetStatus($"签到完成提示已{(_completionNotice ? "开启" : "关闭")}");
+            UpdateStatusBar();
+        };
+        AddSettingRow(signGroup, "签到完成后提示", "全部完成时显示完成提示。", noticeSwitch);
+        AddWithTopMargin(content, signGroup, 12);
+
+        // 外观与动效
+        var lookGroup = BuildSettingsGroup("外观与动效");
+        var motionSwitch = new ToggleSwitch(this);
+        motionSwitch.SetMotion(_motionEnabled);
+        motionSwitch.SetOn(_motionEnabled);
+        motionSwitch.Toggled += (_, _) =>
+        {
+            _motionEnabled = motionSwitch.IsOn;
+            ApplyMotionSetting();
+            SetStatus($"氛围动效已{(_motionEnabled ? "开启" : "关闭")}");
+            RenderPage();
+        };
+        AddSettingRow(lookGroup, "氛围动效", "开启极光背景与界面动效。", motionSwitch);
+        var hapticSwitch = new ToggleSwitch(this);
+        hapticSwitch.SetMotion(_motionEnabled);
+        hapticSwitch.SetOn(_hapticsEnabled);
+        hapticSwitch.Toggled += (_, _) =>
+        {
+            _hapticsEnabled = hapticSwitch.IsOn;
+            ApplyMotionSetting();
+            if (_hapticsEnabled)
+                UiKit.Haptic(hapticSwitch);
+            SetStatus($"触感反馈已{(_hapticsEnabled ? "开启" : "关闭")}");
+            UpdateStatusBar();
+        };
+        AddSettingRow(lookGroup, "触感反馈", "操作时提供轻微震动。", hapticSwitch);
+
+        var themeRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        themeRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
+        themeRow.AddView(UiKit.Text(this, "主题", 14f, Palette.Text, bold: true));
+        var themeDesc = UiKit.Text(this, "选择浅色、深色或跟随系统。", 12f, Palette.Text3);
+        themeDesc.SetLineSpacing(0, 1.45f);
+        themeDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(10));
+        themeRow.AddView(themeDesc);
+        themeRow.AddView(BuildThemeSelector());
+        lookGroup.AddView(themeRow);
+        lookGroup.AddView(UiKit.Divider(this));
+
+        var roleLayoutRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        roleLayoutRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
+        roleLayoutRow.AddView(UiKit.Text(this, "角色信息排版", 14f, Palette.Text, bold: true));
+        var roleDesc = UiKit.Text(this, "选择账号下角色信息显示为三行或两行。", 12f, Palette.Text3);
+        roleDesc.SetLineSpacing(0, 1.45f);
+        roleDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(10));
+        roleLayoutRow.AddView(roleDesc);
+        roleLayoutRow.AddView(BuildRoleLayoutSelector());
+        lookGroup.AddView(roleLayoutRow);
+        lookGroup.AddView(UiKit.Divider(this));
+        AddWithTopMargin(content, lookGroup, 12);
+        if (_entranceAnimate)
+        {
+            UiKit.StaggerIn(signGroup, 1, true);
+            UiKit.StaggerIn(lookGroup, 2, true);
+        }
+
+        // 更新
+        var updateGroup = BuildSettingsGroup("更新");
+        var updateSwitch = new ToggleSwitch(this);
+        updateSwitch.SetMotion(_motionEnabled);
+        updateSwitch.SetOn(_autoUpdateEnabled);
+        updateSwitch.Toggled += (_, _) =>
+        {
+            _autoUpdateEnabled = updateSwitch.IsOn;
+            PersistPrefs();
+            SetStatus($"自动检查更新已{(_autoUpdateEnabled ? "开启" : "关闭")}");
+            UpdateStatusBar();
+        };
+        AddSettingRow(updateGroup, "自动检查更新", "启动时检查新版本。", updateSwitch);
+        var checkButton = new AuroraButton(this, "检查更新", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
+        checkButton.Click += (_, _) => _ = CheckForUpdatesAsync(manual: true);
+        AddSettingRow(updateGroup, "检查更新", $"当前版本 v{versionName}", checkButton);
+        AddWithTopMargin(content, updateGroup, 12);
+
+        // 数据与安全
+        var dataGroup = BuildSettingsGroup("数据与安全");
+        var pathRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        pathRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
+        pathRow.AddView(UiKit.Text(this, "数据目录", 14f, Palette.Text, bold: true));
+        var pathDesc = UiKit.Text(this, "账号、设置与记录仅保存在本机。", 12f, Palette.Text3);
+        pathDesc.SetLineSpacing(0, 1.45f);
+        pathDesc.SetPadding(0, UiKit.Dp(3), 0, 0);
+        pathRow.AddView(pathDesc);
+        var pathLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        pathLine.SetGravity(GravityFlags.CenterVertical);
+        pathLine.SetPadding(0, UiKit.Dp(8), 0, 0);
+        var pathText = UiKit.Text(this, _dataDirectory, 10f, Palette.Text2, mono: true);
+        pathText.Ellipsize = TextUtils.TruncateAt.Middle;
+        pathText.SetPadding(UiKit.Dp(8), UiKit.Dp(6), UiKit.Dp(8), UiKit.Dp(6));
+        pathText.Background = UiKit.RoundRect(Palette.InputBg, 7, Palette.Line, 1);
+        pathLine.AddView(pathText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var copyPath = new AuroraButton(this, "复制", Resource.Drawable.ic_copy, ButtonKind.Secondary, true);
+        copyPath.Click += (_, _) =>
+        {
+            CopyToClipboard("数据目录", _dataDirectory);
+            ShowToast("已复制数据目录");
+        };
+        var copyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30)) { LeftMargin = UiKit.Dp(8) };
+        pathLine.AddView(copyPath, copyLp);
+        pathRow.AddView(pathLine);
+        dataGroup.AddView(pathRow);
+        dataGroup.AddView(UiKit.Divider(this));
+
+        AddSettingRow(dataGroup, "凭据保护", "登录凭据加密保存在本机。", BuildBadge("已加密", true));
+        AddSettingRow(dataGroup, "关于", "CheckinHub Android", BuildBadge($"v{versionName}", true));
+        AddWithTopMargin(content, dataGroup, 12);
+        if (_entranceAnimate)
+            UiKit.StaggerIn(dataGroup, 3, true);
+
+        var footer = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        footer.SetGravity(GravityFlags.CenterHorizontal);
+        footer.SetPadding(0, UiKit.Dp(18), 0, UiKit.Dp(4));
+        footer.AddView(UiKit.Icon(this, Resource.Drawable.ic_lock, 14, Palette.Accent));
+        var lockText = UiKit.Text(this, "凭据仅保存在本机", 11.5f, Palette.Text3);
+        lockText.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        footer.AddView(lockText);
+        content.AddView(footer);
+        var version = UiKit.Text(this, $"v{versionName} · Aurora Daymark", 10.5f, Palette.Text4, mono: true);
+        version.Gravity = GravityFlags.CenterHorizontal;
+        content.AddView(version);
+    }
+
+    private LinearLayout BuildRoleLayoutSelector()
+    {
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        bar.SetPadding(UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4));
+        bar.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(46));
+        bar.Background = UiKit.RoundRect(Palette.InputBg, 12, Palette.Line, 1);
+        var options = new[]
+        {
+            ("a", "三行"),
+            ("b", "两行"),
+        };
+        foreach (var (mode, label) in options)
+        {
+            var active = _roleLayout == mode;
+            var item = UiKit.Text(this, label, 13f, active ? Palette.Accent : Palette.Text2, bold: active);
+            item.Gravity = GravityFlags.Center;
+            item.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f);
+            if (active)
+                item.Background = UiKit.RoundRect(Palette.AccentSoft, 9, Palette.Alpha(Palette.Accent, 0.25f), 1);
+            item.Clickable = true;
+            item.Click += (_, _) =>
+            {
+                if (_roleLayout == mode)
+                    return;
+                UiKit.Haptic(item);
+                _roleLayout = mode;
+                PersistPrefs();
+                SetStatus($"角色信息排版：{(mode == "a" ? "三行" : "两行")}");
+                UpdateStatusBar();
+                RenderPage();
+            };
+            bar.AddView(item);
+        }
+
+        return bar;
+    }
+
+    private LinearLayout BuildThemeSelector()
+    {
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        bar.SetPadding(UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4));
+        bar.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(46));
+        bar.Background = UiKit.RoundRect(Palette.InputBg, 12, Palette.Line, 1);
+        var options = new[]
+        {
+            ("light", "浅色"),
+            ("dark", "深色"),
+            ("system", "跟随系统"),
+        };
+        foreach (var (mode, label) in options)
+        {
+            var active = _themeMode == mode;
+            var item = UiKit.Text(this, label, 13f, active ? Palette.Accent : Palette.Text2, bold: active);
+            item.Gravity = GravityFlags.Center;
+            item.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f);
+            if (active)
+                item.Background = UiKit.RoundRect(Palette.AccentSoft, 9, Palette.Alpha(Palette.Accent, 0.25f), 1);
+            item.Clickable = true;
+            item.Click += (_, _) =>
+            {
+                if (_themeMode == mode)
+                    return;
+                UiKit.Haptic(item);
+                ApplyThemeMode(mode);
+            };
+            bar.AddView(item);
+        }
+
+        return bar;
+    }
+
+    private LinearLayout BuildSettingsGroup(string title)
+    {
+        var group = UiKit.GlassPanel(this);
+        var head = UiKit.Text(this, title, 12f, Palette.Text3, bold: true);
+        head.LetterSpacing = 0.08f;
+        head.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(4));
+        group.AddView(head);
+        return group;
+    }
+
+    private void AddSettingRow(LinearLayout group, string title, string description, View trailing)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetMinimumHeight(UiKit.Dp(56));
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12));
+        var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        col.AddView(UiKit.Text(this, title, 14f, Palette.Text, bold: true));
+        var desc = UiKit.Text(this, description, 12f, Palette.Text3);
+        desc.SetLineSpacing(0, 1.45f);
+        desc.SetPadding(0, UiKit.Dp(3), 0, 0);
+        col.AddView(desc);
+        row.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        if (trailing.LayoutParameters is LinearLayout.LayoutParams existingLp)
+        {
+            existingLp.LeftMargin = UiKit.Dp(10);
+            row.AddView(trailing, existingLp);
+        }
+        else
+        {
+            row.AddView(trailing, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+            {
+                LeftMargin = UiKit.Dp(10),
+            });
+        }
+
+        group.AddView(row);
+        group.AddView(UiKit.Divider(this));
+    }
+
+    private TextView BuildBadge(string text, bool accent, Color? colorOverride = null)
+    {
+        var color = colorOverride ?? (accent ? Palette.Accent : Palette.Text3);
+        var badge = UiKit.Text(this, text, 11f, color, bold: accent);
+        badge.SetPadding(UiKit.Dp(9), UiKit.Dp(3), UiKit.Dp(9), UiKit.Dp(3));
+        badge.Background = accent
+            ? UiKit.RoundRect(Palette.AccentSoft, 999, Palette.Alpha(Palette.Accent, 0.25f), 1)
+            : UiKit.RoundRect(Palette.InkAlpha(13), 999, Palette.Line, 1);
+        if (colorOverride.HasValue)
+        {
+            badge.Background = UiKit.RoundRect(Palette.DangerSoft, 999, Palette.Alpha(Palette.Danger, 0.22f), 1);
+        }
+
+        return badge;
+    }
+}

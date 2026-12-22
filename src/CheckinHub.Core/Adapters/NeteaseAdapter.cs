@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
+using CheckinHub.Core.Services;
 
 namespace CheckinHub.Core.Adapters;
 
@@ -28,7 +30,7 @@ public sealed record NeteaseSignedLogin(string Body, IReadOnlyDictionary<string,
 ///   网页会话过期（code 873）时调用 /v1/web/base/login 轮换 JSESSIONID 并写回账号 Cookie。
 ///   请求头 GL-CheckSum = SHA1(原始 JSON body + GL-XSRF-TOKEN) 小写 hex。
 /// </summary>
-public sealed class NeteaseAdapter : ICommunityAdapter
+public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter
 {
     /// <summary>
     /// App 层注入的签名登录交换：在 WebView2 里加载 ds.163.com 的 sig WASM 组件，按真实前端的
@@ -62,9 +64,108 @@ public sealed class NeteaseAdapter : ICommunityAdapter
 
     public bool SupportsQrLogin => true;
 
+    public bool RequiresCaptcha => false;
+
     public string ImportHint =>
-        "推荐直接使用「手机号登录（官方登录组件）」或「扫码登录」，无需手动导入。如需导入，请粘贴 JSON：" +
-        "{\"uid\":\"用户ID\",\"token\":\"cst\",\"cookies\":\"P_INFO=...\"}（cookies 为 ds.163.com 登录后的 Cookie 字符串）。";
+        "粘贴网易大神登录后的 JSON：{\"uid\":\"用户ID\",\"token\":\"cst\",\"cookies\":\"P_INFO=...\"}" +
+        "（cookies 为 ds.163.com 登录后的 Cookie 字符串）；也可直接使用扫码登录。";
+
+    // ---------------- 原生手机号 / 邮箱验证码登录 ----------------
+    // 网易官方 URS 网页组件内部使用加密参数 encParams + 风控接口（webzjac.reg.163.com/v3/b），
+    // 旧版公开的 getSmsCode.do / login.do 仅对白名单产品开放。这里仍按原生输入框直接调用官方接口，
+    // 接口拒绝时立即返回明确原因（不加载任何网页组件、不无限转圈），用户可改用扫码或手动导入。
+
+    private const string UyNativeSmsUrl = "https://reg.163.com/interfaces/yd/getSmsCode.do";
+    private const string UyNativeLoginUrl = "https://reg.163.com/interfaces/yd/web/login.do";
+
+    public async Task<PhoneLoginSession> SendPhoneCodeAsync(string phone, string? captchaJson, CancellationToken cancellationToken)
+    {
+        var value = (phone ?? string.Empty).Trim();
+        var isEmail = value.Contains('@');
+        if (!isEmail && !Regex.IsMatch(value, @"^1[3-9]\d{9}$"))
+            throw new InvalidOperationException("请输入正确的手机号或邮箱");
+        if (isEmail && !Regex.IsMatch(value, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+            throw new InvalidOperationException("请输入正确的邮箱地址");
+
+        var query = isEmail
+            ? $"product={Product}&email={Uri.EscapeDataString(value)}"
+            : $"product={Product}&mobile={Uri.EscapeDataString(value)}&countrycode=86";
+        var response = await RequestNativeUrsAsync(UyNativeSmsUrl, query, cancellationToken).ConfigureAwait(false);
+        var result = response.Json?["result"]?.ToString() ?? string.Empty;
+        var msg = response.Json?["msg"]?.ToString() ?? response.Message;
+        if (result == "200")
+        {
+            return new PhoneLoginSession
+            {
+                Phone = value,
+                DeviceCode = "urs-native",
+                ExpiresAt = DateTimeOffset.Now.AddMinutes(10),
+            };
+        }
+
+        if (result.Length == 0)
+            throw new InvalidOperationException($"网易发送验证码失败：官方原生接口不可用（HTTP {response.StatusCode}），请改用扫码登录或手动导入凭据");
+        throw new InvalidOperationException(DescribeNativeUrsError(result, msg, "发送验证码"));
+    }
+
+    public async Task<AccountRecord> LoginByPhoneAsync(PhoneLoginSession session, string code, CancellationToken cancellationToken)
+    {
+        var value = (session.Phone ?? string.Empty).Trim();
+        var smsCode = (code ?? string.Empty).Trim();
+        if (value.Length == 0)
+            throw new InvalidOperationException("请先获取验证码");
+        if (!Regex.IsMatch(smsCode, @"^\d{4,8}$"))
+            throw new InvalidOperationException("请输入短信中的数字验证码");
+        if (session.ExpiresAt <= DateTimeOffset.Now)
+            throw new InvalidOperationException("本次验证码已超时，请重新获取");
+
+        var isEmail = value.Contains('@');
+        var query = (isEmail
+                        ? $"product={Product}&email={Uri.EscapeDataString(value)}"
+                        : $"product={Product}&mobile={Uri.EscapeDataString(value)}&countrycode=86")
+                    + $"&code={Uri.EscapeDataString(smsCode)}";
+        var response = await RequestNativeUrsAsync(UyNativeLoginUrl, query, cancellationToken).ConfigureAwait(false);
+        var result = response.Json?["result"]?.ToString() ?? string.Empty;
+        var msg = response.Json?["msg"]?.ToString() ?? response.Message;
+        if (result.Length == 0)
+            throw new InvalidOperationException($"网易验证码登录失败：官方原生接口不可用（HTTP {response.StatusCode}），请改用扫码登录或手动导入凭据");
+        throw new InvalidOperationException(DescribeNativeUrsError(result, msg, "验证码登录"));
+    }
+
+    private static async Task<ApiResponse> RequestNativeUrsAsync(string url, string query, CancellationToken cancellationToken)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Referer"] = Referer,
+            ["Origin"] = "https://ds.163.com",
+            ["User-Agent"] = HttpUtil.BrowserUserAgent,
+        };
+        try
+        {
+            return await HttpUtil.GetAsync(url + "?" + query, headers, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException("网易登录接口请求失败：" + ex.Message);
+        }
+    }
+
+    private static string DescribeNativeUrsError(string result, string msg, string action)
+    {
+        var detail = string.IsNullOrEmpty(msg) ? $"result {result}" : $"{msg}（{result}）";
+        if (result == "401" || msg.Contains("product not allowed", StringComparison.OrdinalIgnoreCase))
+            return $"网易{action}失败：官方未向第三方应用开放原生验证码接口（{detail}），请改用扫码登录或手动导入凭据";
+        if (result == "410" || msg.Contains("ip not allowed", StringComparison.OrdinalIgnoreCase))
+            return $"网易{action}失败：官方原生接口限制当前网络（{detail}），请改用扫码登录或手动导入凭据";
+        if (msg.Contains("params invalid", StringComparison.OrdinalIgnoreCase))
+            return $"网易{action}失败：官方原生接口不支持该登录方式（{detail}），请改用手机号、扫码登录或手动导入凭据";
+        return $"网易{action}失败：{detail}";
+    }
 
     private sealed class QrState
     {
@@ -242,6 +343,30 @@ public sealed class NeteaseAdapter : ICommunityAdapter
     // ---------------- 账号构造与校验 ----------------
 
     /// <summary>把网易登录接口拿到的真实 uid / cst 会话构造成账号记录（供 App 的官方组件登录窗口调用）。</summary>
+    /// <summary>
+    /// 后台官方 URS 登录完成后，用签名交换结果与浏览器 Cookie 构造账号记录。
+    /// 与扫码登录共用同一套 uid/cst 解析，保证两种登录方式保存的凭据格式一致。
+    /// </summary>
+    public AccountRecord CompleteSignedLogin(NeteaseSignedLogin signed, IReadOnlyDictionary<string, string>? cookies)
+    {
+        var merged = new Dictionary<string, string>(signed.Cookies, StringComparer.OrdinalIgnoreCase);
+        if (cookies != null)
+        {
+            foreach (var (name, value) in cookies)
+            {
+                if (!merged.ContainsKey(name))
+                    merged[name] = value;
+            }
+        }
+
+        merged.TryGetValue("GOD_UUID", out var cookieUid);
+        var info = ParseLoginResponse(signed.Body, out var message, cookieUid ?? string.Empty);
+        if (info == null)
+            throw new InvalidOperationException(message.Length > 0 ? message : "网易登录未完成：接口未返回 uid / cst");
+
+        return CreateAccount(info.Uid, info.Token, info.Nick, CookieHeader(merged));
+    }
+
     public AccountRecord CreateAccount(string uid, string token, string nickname, string cookies)
     {
         return new AccountRecord
@@ -343,6 +468,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
     /// </summary>
     public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(AccountRecord account, CancellationToken cancellationToken)
     {
+        CheckinProgress.Report("正在准备网易大神签到");
         var cookies = ParseCookieHeader(account.Secret("cookies"));
         if (cookies.Count == 0)
             return new[] { Fail(account, "网易大神签到失败：缺少登录会话（cookies），请重新登录") };
@@ -406,6 +532,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
         var account = session.Account;
 
         // 1) 取当前生效的「数值表配置ID」（网页每次加载都会先查这个配置）。
+        CheckinProgress.Report("正在读取大神通宝活动配置");
         var (_, configRoot) = await WebPostAsync(
             session, VipCommonConfigUrl, "{\"id\":\"6788b5878b20930e40aa7799\"}", ct).ConfigureAwait(false);
         var configId = ExtractVipConfigId(configRoot);
@@ -413,6 +540,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
             configId = VipConfigIdFallback;
 
         // 2) 查询通宝账户信息（校验登录态与活动资格）。
+        CheckinProgress.Report("正在校验大神登录态");
         var infoBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\"}";
         var (infoResp, infoRoot) = await WebPostWithRefreshAsync(session, VipInfoUrl, infoBody, ct).ConfigureAwait(false);
         var infoCode = NodeStr(infoRoot, "code");
@@ -422,6 +550,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
             return Fail(account, "网易大神签到失败：" + DescribeVipError(infoRoot));
 
         // 3) 查询今日是否已签到。
+        CheckinProgress.Report("正在查询大神通宝签到状态");
         var signInfoBody = "{\"bizId\":" + JsonString(configId) + ",\"periodType\":\"MONTH\",\"bizType\":\"VIP_CURRENCY\"}";
         var (signResp, signRoot) = await WebPostWithRefreshAsync(session, VipSignInfoUrl, signInfoBody, ct).ConfigureAwait(false);
         var signResult = signRoot?["result"] as JsonObject;
@@ -433,13 +562,12 @@ public sealed class NeteaseAdapter : ICommunityAdapter
 
         var todaySigned = NodeStr(signResult, "todaySignIned") is "true" or "True";
         var signedDays = NodeStr(signResult, "signInedDays");
+        var progress = signedDays.Length > 0 ? $"本月已签 {signedDays} 天" : string.Empty;
         if (todaySigned)
-        {
-            return Outcome(account, true, already: true,
-                signedDays.Length > 0 ? $"今日已签到（本月已签 {signedDays} 天）" : "今日已签到");
-        }
+            return Outcome(account, true, already: true, "今日已签到", progress: progress);
 
         // 4) 领取今日通宝。ext 的值是 JSON 字符串，必须保持与网页一致的转义，否则签名不匹配（code 825）。
+        CheckinProgress.Report("正在领取大神通宝");
         var ext = "{\"giftGetPage\":\"vip_benefits_page\",\"url\":\"https://vip.ds.163.com/landing/\"}";
         var grantBody = "{\"configId\":" + JsonString(configId) + ",\"appKey\":\"dashen\",\"ext\":" + JsonString(ext) + "}";
         var (grantResp, grantRoot) = await WebPostWithRefreshAsync(session, VipGrantUrl, grantBody, ct).ConfigureAwait(false);
@@ -448,8 +576,9 @@ public sealed class NeteaseAdapter : ICommunityAdapter
         if (grantRoot != null && grantCode == "200")
         {
             var amount = NodeStr(grantRoot["result"], "grantedAmount");
-            return Outcome(account, true, already: false,
-                amount.Length > 0 ? $"签到成功，获得 {amount} 通宝" : "签到成功");
+            return Outcome(account, true, already: false, "签到成功",
+                rewards: amount.Length > 0 ? $"{amount} 通宝" : string.Empty,
+                progress: progress);
         }
 
         if (grantError.Contains("已签到") || grantError.Contains("已领取") || grantError.Contains("重复"))
@@ -468,6 +597,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
         var account = session.Account;
         var results = new List<CheckinOutcome>();
 
+        CheckinProgress.Report("正在读取阴阳师绑定角色");
         var (rolesResp, rolesRoot) = await WebPostWithRefreshAsync(session, RoleBindingListUrl, "{}", ct).ConfigureAwait(false);
         var rolesCode = NodeStr(rolesRoot, "code");
         if (rolesRoot == null || (rolesCode.Length > 0 && rolesCode != "200"))
@@ -501,6 +631,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter
             }
 
             // 1) 拉取该角色的阴阳师福利奖励袋。
+            CheckinProgress.Report(string.IsNullOrWhiteSpace(nick) ? "正在拉取阴阳师福利列表" : $"正在拉取阴阳师福利列表（{nick}）");
             var bagBody = "{\"appKey\":\"" + OnmyojiAppKey + "\",\"roleId\":" + JsonString(roleId) + ",\"server\":" + JsonString(server) + "}";
             var (bagResp, bagRoot) = await WebPostWithRefreshAsync(session, RewardBagListUrl, bagBody, ct).ConfigureAwait(false);
             var bagCode = NodeStr(bagRoot, "code");
@@ -533,8 +664,11 @@ public sealed class NeteaseAdapter : ICommunityAdapter
             var failures = new List<string>();
             var alreadyTitles = new List<string>();
             var inGameTitles = new List<string>();
+            var bagIndex = 0;
             foreach (var bag in eligible)
             {
+                bagIndex++;
+                CheckinProgress.Report($"正在领取阴阳师福利 {bagIndex}/{eligible.Count}");
                 var rewardBagId = NodeStr(bag, "id");
                 var title = NodeStr(bag, "title").Trim();
                 if (title.Length == 0)
@@ -580,7 +714,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter
                 if (claimedTitles.Count > 0)
                 {
                     results.Add(WelfareOutcome(account, game, nick, true, false,
-                        $"成功领取 {claimedTitles.Count} 项阴阳师福利：{string.Join("、", claimedTitles)}{inGameNote}"));
+                        $"成功领取 {claimedTitles.Count} 项阴阳师福利{inGameNote}",
+                        rewards: string.Join("、", claimedTitles)));
                 }
                 else if (inGameTitles.Count > 0)
                 {
@@ -660,7 +795,18 @@ public sealed class NeteaseAdapter : ICommunityAdapter
             ["GL-X-XSRF-TOKEN"] = session.Xsrf,
             ["GL-CheckSum"] = Sha1Hex(json + session.Xsrf),
         };
-        var response = await HttpUtil.PostJsonAsync(url, json, headers, ct).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        ApiResponse response;
+        try
+        {
+            response = await HttpUtil.PostJsonAsync(url, json, headers, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpRequestException($"请求超时：{new Uri(url).Host} 10 秒内无响应");
+        }
+
         MergeWebCookies(session, response);
         return (response, response.Json as JsonObject);
     }
@@ -797,7 +943,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter
     }
 
     private static CheckinOutcome Outcome(AccountRecord account, bool success, bool already, string message,
-        string step = "大神每日签到", string game = "网易大神", string role = "") => new()
+        string step = "大神每日签到", string game = "网易大神", string role = "",
+        string rewards = "", string progress = "") => new()
     {
         AccountId = account.Id,
         Community = Community.Netease,
@@ -808,11 +955,13 @@ public sealed class NeteaseAdapter : ICommunityAdapter
         Success = success,
         AlreadySigned = already,
         Message = message,
+        Rewards = rewards,
+        Progress = progress,
     };
 
     private static CheckinOutcome WelfareOutcome(AccountRecord account, string game, string role,
-        bool success, bool already, string message)
-        => Outcome(account, success, already, message, "阴阳师福利签到", game, role);
+        bool success, bool already, string message, string rewards = "")
+        => Outcome(account, success, already, message, "阴阳师福利签到", game, role, rewards);
 
     private static CheckinOutcome Fail(AccountRecord account, string message) => Outcome(account, false, false, message);
 

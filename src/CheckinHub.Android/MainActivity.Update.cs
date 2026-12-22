@@ -1,0 +1,343 @@
+using Android.Content;
+using Android.Content.Res;
+using Android.OS;
+using Android.Text;
+using Android.Util;
+using Android.Views;
+using Android.Widget;
+using CheckinHub.Android.Platform;
+using CheckinHub.Android.Ui;
+using Orientation = Android.Widget.Orientation;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    private bool _checkingUpdate;
+    private bool _startupUpdateChecked;
+    private CancellationTokenSource? _downloadCts;
+    private string? _pendingInstallPath;
+
+    private string CurrentVersionName()
+    {
+        try
+        {
+            var info = PackageManager?.GetPackageInfo(PackageName!, 0);
+            var name = info?.VersionName;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.0" : name!;
+        }
+        catch
+        {
+            return "1.0.0";
+        }
+    }
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_checkingUpdate)
+            return;
+        if (!manual && _startupUpdateChecked)
+            return;
+        _startupUpdateChecked = true;
+        _checkingUpdate = true;
+        var current = CurrentVersionName();
+        try
+        {
+            if (manual)
+            {
+                SetStatus("正在检查更新…");
+                ShowToast("正在检查更新…");
+            }
+
+            var result = await AutoUpdater.CheckAsync(current, CancellationToken.None);
+            if (IsDestroyed)
+                return;
+
+            if (!string.IsNullOrEmpty(result.Error))
+            {
+                if (manual)
+                    ShowMessageDialog("检查更新失败", result.Error);
+                else
+                    SetStatus("检查更新失败：" + result.Error);
+                return;
+            }
+
+            if (result.UpToDate || result.Update == null)
+            {
+                SetStatus($"当前已是最新版本 v{current}");
+                if (manual)
+                    ShowMessageDialog("已是最新版本", $"当前版本 v{current} 已是最新版本。");
+                return;
+            }
+
+            ShowUpdateDialog(result.Update, current);
+        }
+        catch (Exception ex)
+        {
+            if (manual)
+                ShowMessageDialog("检查更新失败", ex.Message);
+        }
+        finally
+        {
+            _checkingUpdate = false;
+            if (!_running && !_validating)
+                UpdateStatusBar();
+        }
+    }
+
+    private void ShowUpdateDialog(UpdateInfo info, string currentVersion)
+    {
+        OpenModal(card =>
+        {
+            card.AddView(BuildModalHeader($"发现新版本 v{info.Version}",
+                $"当前 v{currentVersion} → 最新 v{info.Version}", iconRes: Resource.Drawable.ic_refresh));
+
+            var notesView = new TextView(this);
+            notesView.SetTextSize(ComplexUnitType.Sp, 12.5f);
+            notesView.SetTextColor(Palette.Text2);
+            notesView.SetLineSpacing(0, 1.5f);
+            notesView.Text = string.IsNullOrWhiteSpace(info.Notes) ? "本次更新包含问题修复与体验改进。" : info.Notes.Trim();
+            var scroll = new ScrollView(this);
+            scroll.AddView(notesView);
+            var maxHeight = UiKit.Dp(200);
+            scroll.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, maxHeight);
+            card.AddView(scroll);
+
+            if (info.Apk != null && info.Apk.Size > 0)
+            {
+                var size = UiKit.Text(this, $"安装包 {info.Apk.Name} · {info.Apk.Size / 1024d / 1024d:F1} MB", 10.5f, Palette.Text3, mono: true);
+                size.SetPadding(0, UiKit.Dp(8), 0, 0);
+                card.AddView(size);
+            }
+
+            var later = new AuroraButton(this, "稍后", 0, ButtonKind.Secondary);
+            later.Click += (_, _) => CloseModal();
+            var update = new AuroraButton(this, "立即更新", Resource.Drawable.ic_refresh, ButtonKind.Primary);
+            update.Click += (_, _) =>
+            {
+                CloseModal();
+                _ = DownloadAndInstallAsync(info);
+            };
+            card.AddView(BuildModalFooter(later, update));
+        });
+    }
+
+    private async Task DownloadAndInstallAsync(UpdateInfo info)
+    {
+        if (info.Apk == null)
+        {
+            ShowMessageDialog("无法更新", "该版本没有可下载的 APK。");
+            return;
+        }
+
+        _downloadCts?.Cancel();
+        _downloadCts?.Dispose();
+        _downloadCts = new CancellationTokenSource();
+        var token = _downloadCts.Token;
+        var destination = Path.Combine(CacheDir!.AbsolutePath, "updates", "checkinhub-update.apk");
+
+        ProgressBar? progressBar = null;
+        TextView? status = null;
+        TextView? percentView = null;
+        var modalClosed = false;
+
+        void UpdateProgress(int percent, string? text = null)
+        {
+            if (modalClosed || IsDestroyed)
+                return;
+            progressBar!.Progress = percent;
+            if (percentView != null)
+                percentView.Text = $"{percent}%";
+            if (text != null && status != null)
+                status.Text = text;
+        }
+
+        OpenModal(card =>
+        {
+            card.AddView(BuildModalHeader("正在下载更新", $"v{info.Version} · 请保持网络连接", iconRes: Resource.Drawable.ic_refresh));
+            status = UiKit.Text(this, "正在连接下载服务器…", 11.5f, Palette.Text2);
+            status.SetLineSpacing(0, 1.4f);
+            card.AddView(status);
+
+            progressBar = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal);
+            progressBar.Max = 100;
+            progressBar.Progress = 0;
+            progressBar.ProgressTintList = ColorStateList.ValueOf(Palette.Accent);
+            progressBar.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(20));
+            var barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8))
+            {
+                TopMargin = UiKit.Dp(12),
+            };
+            card.AddView(progressBar, barLp);
+
+            percentView = UiKit.Text(this, "0%", 10.5f, Palette.Text3, mono: true);
+            percentView.SetPadding(0, UiKit.Dp(6), 0, 0);
+            card.AddView(percentView);
+
+            var cancel = new AuroraButton(this, "取消", 0, ButtonKind.Secondary);
+            cancel.Click += (_, _) => CloseModal();
+            card.AddView(BuildModalFooter(cancel));
+        }, () =>
+        {
+            modalClosed = true;
+            _downloadCts?.Cancel();
+        });
+
+        try
+        {
+            SetStatus($"正在下载更新 v{info.Version}…");
+            var progress = new Progress<UpdateDownloadProgress>(p =>
+            {
+                var downloadedMb = p.Received / 1024d / 1024d;
+                var detail = p.Total > 0
+                    ? $"正在下载更新… {downloadedMb:F1} / {p.Total / 1024d / 1024d:F1} MB"
+                    : $"正在下载更新… {downloadedMb:F1} MB";
+                RunOnUiThread(() => UpdateProgress(p.Percent,
+                    p.Percent >= 100 ? "下载完成，正在校验安装包…" : detail));
+            });
+            await AutoUpdater.DownloadAsync(info.Apk, destination, progress, token);
+            if (IsDestroyed || token.IsCancellationRequested)
+                return;
+
+            if (!AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version))
+            {
+                TryDeleteFile(destination);
+                modalClosed = true;
+                CloseModal();
+                ShowMessageDialog("无法安装更新", verifyError, "重新下载", () => _ = DownloadAndInstallAsync(info));
+                return;
+            }
+
+            modalClosed = true;
+            CloseModal();
+            SetStatus($"更新 v{info.Version} 下载完成，准备安装");
+            StartInstall(destination);
+        }
+        catch (System.OperationCanceledException)
+        {
+            TryDeleteFile(destination + ".part");
+            SetStatus("已取消下载更新");
+        }
+        catch (Exception ex)
+        {
+            TryDeleteFile(destination + ".part");
+            modalClosed = true;
+            CloseModal();
+            SetStatus("下载更新失败：" + ex.Message);
+            ShowMessageDialog("下载失败", ex.Message, "重试", () => _ = DownloadAndInstallAsync(info));
+        }
+    }
+
+    private void StartInstall(string apkPath)
+    {
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O &&
+            PackageManager != null && !PackageManager.CanRequestPackageInstalls())
+        {
+            _pendingInstallPath = apkPath;
+            ShowMessageDialog("需要允许安装应用",
+                "请在系统设置中允许 CheckinHub 安装未知应用，返回应用后将继续安装。",
+                "去设置", () =>
+                {
+                    try
+                    {
+                        var intent = new Intent(global::Android.Provider.Settings.ActionManageUnknownAppSources,
+                            global::Android.Net.Uri.Parse("package:" + PackageName));
+                        intent.AddFlags(ActivityFlags.NewTask);
+                        StartActivity(intent);
+                    }
+                    catch (Exception)
+                    {
+                        try
+                        {
+                            StartActivity(new Intent(global::Android.Provider.Settings.ActionSecuritySettings));
+                        }
+                        catch
+                        {
+                            // 打不开系统设置时由下方提示引导
+                        }
+                    }
+                });
+            return;
+        }
+
+        InstallApk(apkPath);
+    }
+
+    private void ResumePendingInstall()
+    {
+        if (string.IsNullOrEmpty(_pendingInstallPath))
+            return;
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O &&
+            PackageManager != null && !PackageManager.CanRequestPackageInstalls())
+            return;
+        var path = _pendingInstallPath;
+        _pendingInstallPath = null;
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            InstallApk(path!);
+    }
+
+    private void InstallApk(string apkPath)
+    {
+        try
+        {
+            if (!File.Exists(apkPath))
+            {
+                ShowMessageDialog("无法启动安装", "更新包文件不存在，请重新下载更新。");
+                return;
+            }
+
+            var uri = ApkFileProvider.UriFor(Path.GetFileName(apkPath));
+            var intent = new Intent(Intent.ActionView);
+            intent.SetDataAndType(uri, "application/vnd.android.package-archive");
+            intent.ClipData = ClipData.NewRawUri("checkinhub-update.apk", uri);
+            intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.NewTask);
+            StartActivity(intent);
+            SetStatus("已打开系统安装界面，请按提示完成更新");
+        }
+        catch (Exception ex)
+        {
+            ShowMessageDialog("无法启动安装", ex.Message);
+        }
+    }
+
+    private void ShowMessageDialog(string title, string message, string? actionLabel = null, Action? onAction = null)
+    {
+        OpenModal(card =>
+        {
+            card.AddView(BuildModalHeader(title, null, iconRes: Resource.Drawable.ic_info_circle));
+            var text = UiKit.Text(this, message, 12.5f, Palette.Text2);
+            text.SetLineSpacing(0, 1.5f);
+            card.AddView(text);
+
+            var buttons = new List<View>();
+            if (actionLabel != null && onAction != null)
+            {
+                var action = new AuroraButton(this, actionLabel, 0, ButtonKind.Primary);
+                action.Click += (_, _) =>
+                {
+                    CloseModal();
+                    onAction();
+                };
+                buttons.Add(action);
+            }
+
+            var close = new AuroraButton(this, "取消", 0, ButtonKind.Secondary);
+            close.Click += (_, _) => CloseModal();
+            buttons.Insert(0, close);
+            card.AddView(BuildModalFooter(buttons.ToArray()));
+        });
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // 忽略清理失败
+        }
+    }
+}
