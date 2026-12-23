@@ -1,0 +1,121 @@
+namespace CheckinHub.Core.Models;
+
+/// <summary>游戏内实时数据的获取结果状态。</summary>
+public enum InfoState
+{
+    Ok,
+    /// <summary>部分数据获取失败（例如便笺被风控，但活动日历可用）。</summary>
+    Partial,
+    AuthExpired,
+    VerificationRequired,
+    Unsupported,
+    Error,
+}
+
+/// <summary>一条资源数据（体力 / 货币 / 次数等）。</summary>
+public sealed class ResourceStat
+{
+    public string Label { get; set; } = string.Empty;
+
+    public int Current { get; set; }
+
+    public int Max { get; set; }
+
+    /// <summary>是否为主资源（卡片大号显示）。</summary>
+    public bool IsPrimary { get; set; }
+
+    /// <summary>接口只给当前值、没有天然上限时使用的显示文本（如后备开拓力）。</summary>
+    public string Text { get; set; } = string.Empty;
+
+    public string Detail { get; set; } = string.Empty;
+
+    /// <summary>距离回满的剩余秒数（0 表示已满或接口未提供）。</summary>
+    public int RecoverSeconds { get; set; }
+}
+
+/// <summary>一项日常 / 周常 / 活动进度。</summary>
+public sealed class ProgressStat
+{
+    public string Label { get; set; } = string.Empty;
+
+    public int Current { get; set; }
+
+    public int Max { get; set; }
+
+    public string Detail { get; set; } = string.Empty;
+
+    /// <summary>周期标签：每日 / 每周 / 定期 / 活动 / 角色卡池 等。</summary>
+    public string Period { get; set; } = string.Empty;
+
+    public bool Completed { get; set; }
+
+    public bool Claimed { get; set; }
+
+    /// <summary>活动 / 卡池开始时间（Unix 秒，0 表示未提供）。</summary>
+    public long StartTimestamp { get; set; }
+
+    /// <summary>活动 / 卡池结束时间（Unix 秒，0 表示未提供）。</summary>
+    public long EndTimestamp { get; set; }
+}
+
+/// <summary>某个角色（或账号级功能）的一次游戏内数据快照。</summary>
+public sealed class GameInfoSnapshot
+{
+    public string AccountId { get; set; } = string.Empty;
+
+    public Community Community { get; set; }
+
+    public string AccountName { get; set; } = string.Empty;
+
+    public string Game { get; set; } = string.Empty;
+
+    /// <summary>游戏内部标识，用于选择图标（米游社 game_biz / 库街区 gameId / 森空岛 appCode 等）。</summary>
+    public string GameKey { get; set; } = string.Empty;
+
+    public string RoleName { get; set; } = string.Empty;
+
+    public string Uid { get; set; } = string.Empty;
+
+    public string Server { get; set; } = string.Empty;
+
+    public DateTimeOffset FetchedAt { get; set; } = DateTimeOffset.Now;
+
+    public InfoState State { get; set; } = InfoState.Ok;
+
+    public string Error { get; set; } = string.Empty;
+
+    public List<ResourceStat> Resources { get; set; } = new();
+
+    public List<ProgressStat> Activities { get; set; } = new();
+
+    public List<ProgressStat> Events { get; set; } = new();
+
+    public bool HasData => Resources.Count > 0 || Activities.Count > 0 || Events.Count > 0;
+}
+
+/// <summary>游戏内数据提供方：由各社区适配器按平台实现。</summary>
+public interface IGameInfoProvider
+{
+    Task<IReadOnlyList<GameInfoSnapshot>> QueryGameInfoAsync(AccountRecord account, CancellationToken cancellationToken);
+}
+
+public static class InfoText
+{
+    /// <summary>把秒数格式化为「X 天 Y 小时」「X 小时 Y 分」「Y 分钟」等简短中文。</summary>
+    public static string Duration(long seconds)
+    {
+        if (seconds <= 0)
+            return "0 分钟";
+        var minutes = seconds / 60;
+        if (minutes < 1)
+            return "不足 1 分钟";
+        var days = minutes / 1440;
+        var hours = minutes % 1440 / 60;
+        var mins = minutes % 60;
+        if (days > 0)
+            return hours > 0 ? $"{days} 天 {hours} 小时" : $"{days} 天";
+        if (hours > 0)
+            return mins > 0 ? $"{hours} 小时 {mins} 分" : $"{hours} 小时";
+        return $"{mins} 分钟";
+    }
+}

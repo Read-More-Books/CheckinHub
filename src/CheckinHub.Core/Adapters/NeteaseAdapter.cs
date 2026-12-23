@@ -30,7 +30,7 @@ public sealed record NeteaseSignedLogin(string Body, IReadOnlyDictionary<string,
 ///   网页会话过期（code 873）时调用 /v1/web/base/login 轮换 JSESSIONID 并写回账号 Cookie。
 ///   请求头 GL-CheckSum = SHA1(原始 JSON body + GL-XSRF-TOKEN) 小写 hex。
 /// </summary>
-public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter
+public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameInfoProvider
 {
     /// <summary>
     /// App 层注入的签名登录交换：在 WebView2 里加载 ds.163.com 的 sig WASM 组件，按真实前端的
@@ -743,6 +743,195 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
         return results;
     }
+
+    // ---------------- 游戏内实时数据（网易大神福利任务） ----------------
+
+    public async Task<IReadOnlyList<GameInfoSnapshot>> QueryGameInfoAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<GameInfoSnapshot>();
+        var cookies = ParseCookieHeader(account.Secret("cookies"));
+        if (cookies.Count == 0)
+        {
+            snapshots.Add(InfoFailure(account, "阴阳师", "", InfoState.AuthExpired, "缺少网易登录会话（cookies），请重新登录"));
+            return snapshots;
+        }
+
+        var xsrf = cookies.TryGetValue("GL-XSRF-TOKEN", out var xsrfValue) ? xsrfValue : string.Empty;
+        if (xsrf.Length == 0)
+        {
+            snapshots.Add(InfoFailure(account, "阴阳师", "", InfoState.AuthExpired, "登录会话缺少 GL-XSRF-TOKEN，请重新登录"));
+            return snapshots;
+        }
+
+        var deviceId = account.Meta.TryGetValue("deviceId", out var metaDeviceId) && !string.IsNullOrWhiteSpace(metaDeviceId)
+            ? metaDeviceId
+            : Guid.NewGuid().ToString();
+        var session = new WebSession(account, cookies, deviceId);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+
+        try
+        {
+            var (rolesResp, rolesRoot) = await WebPostWithRefreshAsync(session, RoleBindingListUrl, "{}", ct).ConfigureAwait(false);
+            var rolesCode = NodeStr(rolesRoot, "code");
+            if (rolesRoot == null || (rolesCode.Length > 0 && rolesCode != "200"))
+            {
+                var expired = rolesCode is "873" or "873.0";
+                snapshots.Add(InfoFailure(account, "阴阳师", "",
+                    expired ? InfoState.AuthExpired : InfoState.Error,
+                    expired
+                        ? "网易大神会话已过期，请重新登录"
+                        : "读取阴阳师绑定角色失败：" + (rolesRoot == null ? $"HTTP {rolesResp.StatusCode}" : DescribeVipError(rolesRoot))));
+                return snapshots;
+            }
+
+            var roles = (rolesRoot["result"] as JsonArray)?.OfType<JsonObject>()
+                .Where(r => NodeStr(r, "appKey") == OnmyojiAppKey)
+                .ToList() ?? new List<JsonObject>();
+            if (roles.Count == 0)
+            {
+                snapshots.Add(InfoFailure(account, "阴阳师", "", InfoState.Error,
+                    "未绑定阴阳师角色，请先在网易大神中绑定角色"));
+                return snapshots;
+            }
+
+            foreach (var role in roles)
+            {
+                var roleId = NodeStr(role, "roleId");
+                var server = NodeStr(role, "server");
+                var nick = NodeStr(role, "nick");
+                var serverName = FirstNonEmpty(NodeStr(role, "serverName"), server);
+                var game = FirstNonEmpty(NodeStr(role, "game"), "阴阳师");
+                if (roleId.Length == 0 || server.Length == 0)
+                {
+                    snapshots.Add(InfoFailure(account, game, nick, InfoState.Error, "阴阳师角色信息缺少 roleId / server"));
+                    continue;
+                }
+
+                var snapshot = new GameInfoSnapshot
+                {
+                    AccountId = account.Id,
+                    Community = Community,
+                    AccountName = account.DisplayName,
+                    Game = game,
+                    GameKey = "onmyoji",
+                    RoleName = nick,
+                    Uid = roleId,
+                    Server = serverName,
+                    FetchedAt = DateTimeOffset.Now,
+                };
+
+                var bagBody = "{\"appKey\":\"" + OnmyojiAppKey + "\",\"roleId\":" + JsonString(roleId)
+                              + ",\"server\":" + JsonString(server) + "}";
+                var (bagResp, bagRoot) = await WebPostWithRefreshAsync(session, RewardBagListUrl, bagBody, ct).ConfigureAwait(false);
+                var bagCode = NodeStr(bagRoot, "code");
+                if (bagRoot == null || (bagCode.Length > 0 && bagCode != "200"))
+                {
+                    var expired = bagCode is "873" or "873.0";
+                    snapshot.State = expired ? InfoState.AuthExpired : InfoState.Error;
+                    snapshot.Error = expired
+                        ? "网易大神会话已过期，请重新登录"
+                        : "读取阴阳师福利列表失败：" + (bagRoot == null ? $"HTTP {bagResp.StatusCode}" : DescribeVipError(bagRoot));
+                    snapshots.Add(snapshot);
+                    continue;
+                }
+
+                var bags = (bagRoot["result"]?["rewardBags"] as JsonArray)?.OfType<JsonObject>().ToList();
+                if (bags == null || bags.Count == 0)
+                {
+                    snapshot.State = InfoState.Error;
+                    snapshot.Error = "阴阳师福利列表为空，请稍后在网易大神中确认角色绑定";
+                    snapshots.Add(snapshot);
+                    continue;
+                }
+
+                var index = 0;
+                foreach (var bag in bags)
+                {
+                    index++;
+                    var title = NodeStr(bag, "title").Trim();
+                    if (title.Length == 0)
+                        title = "福利任务";
+                    var periodRaw = NodeStr(bag, "rewardBagPeriodLimitType");
+                    var period = periodRaw switch
+                    {
+                        "DAY" => "每日",
+                        "WEEK" => "每周",
+                        "MONTH" => "每月",
+                        "ONCE" => "长期",
+                        _ => "福利",
+                    };
+                    var completed = IsTrue(bag["completed"]);
+                    var applied = IsTrue(bag["hasApplay"]) || IsTrue(bag["hasApply"]);
+                    var tasks = bag["taskResults"] as JsonArray;
+                    var firstTask = tasks?.OfType<JsonObject>().FirstOrDefault();
+                    var desc = firstTask == null ? string.Empty : NodeStr(firstTask, "desc").Trim();
+                    var actual = firstTask == null ? 0 : ReadIntValue(firstTask["actual"]);
+                    var target = firstTask == null ? 0 : ReadIntValue(firstTask["target"]);
+                    var stateText = applied ? "已领取" : completed ? "已完成 · 待领取" : "进行中";
+
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = desc.Length > 0 ? desc : title,
+                        Current = firstTask == null ? (completed || applied ? 1 : 0) : actual,
+                        Max = firstTask == null ? 1 : Math.Max(target, 0),
+                        Period = period,
+                        Completed = completed || applied,
+                        Claimed = applied,
+                        Detail = desc.Length > 0 && desc != title ? $"{title} · {stateText}" : stateText,
+                    });
+                }
+
+                snapshot.Activities = snapshot.Activities
+                    .Select((activity, order) => (activity, order))
+                    .OrderBy(x => PeriodOrder(x.activity.Period))
+                    .ThenBy(x => x.order)
+                    .Select(x => x.activity)
+                    .ToList();
+                snapshot.State = InfoState.Ok;
+                snapshot.Error = string.Empty;
+                snapshots.Add(snapshot);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            snapshots.Add(InfoFailure(account, "阴阳师", "", InfoState.Error, "读取网易大神福利数据超时，请稍后重试"));
+        }
+
+        return snapshots;
+    }
+
+    private static int PeriodOrder(string period) => period switch
+    {
+        "每日" => 0,
+        "每周" => 1,
+        "每月" => 2,
+        "长期" => 3,
+        _ => 4,
+    };
+
+    private static int ReadIntValue(JsonNode? node)
+    {
+        var text = Scalar(node);
+        return int.TryParse(text, out var value) ? value : 0;
+    }
+
+    private static GameInfoSnapshot InfoFailure(
+        AccountRecord account, string game, string role, InfoState state, string error)
+        => new()
+        {
+            AccountId = account.Id,
+            Community = Community.Netease,
+            AccountName = account.DisplayName,
+            Game = string.IsNullOrWhiteSpace(game) ? "阴阳师" : game,
+            GameKey = "onmyoji",
+            RoleName = role,
+            Uid = account.Identity,
+            FetchedAt = DateTimeOffset.Now,
+            State = state,
+            Error = error,
+        };
 
     private static readonly HashSet<string> StopRewardCodes = new(StringComparer.Ordinal)
     {

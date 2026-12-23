@@ -141,6 +141,14 @@ public readonly record struct PulseStats(int Total, int Success, int Already, in
     public int Settled => Success + Already;
 }
 
+/// <summary>日签卡单日状态：无记录为空、有记录但存在失败/停止为未完成、全部成功为完成。</summary>
+public enum DaySignState
+{
+    Empty,
+    Incomplete,
+    Complete,
+}
+
 /// <summary>Pulse Deck：进度环 + 统计 + 7 日节奏 + 完成印章。</summary>
 public sealed class PulseDeckView : View
 {
@@ -158,10 +166,11 @@ public sealed class PulseDeckView : View
     private float _stampT;
     private float _stampAlpha;
     private bool _motionEnabled = true;
+    private DaySignState[] _dayStates = new DaySignState[7];
 
     public PulseDeckView(Context context) : base(context)
     {
-        LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(132));
+        LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(128));
     }
 
     public bool MotionEnabled
@@ -185,10 +194,14 @@ public sealed class PulseDeckView : View
         }
     }
 
-    public void Update(PulseStats stats, bool running, bool animate = true)
+    public void Update(PulseStats stats, bool running, bool animate = true, IReadOnlyList<DaySignState>? dayStates = null)
     {
         _stats = stats;
         _running = running;
+        _dayStates = dayStates != null && dayStates.Count == 7
+            ? dayStates.ToArray()
+            : new DaySignState[7];
+        UpdateDayDescription();
         _targetRatio = stats.Total == 0 ? 0f : Math.Clamp((float)stats.Settled / stats.Total, 0f, 1f);
         _ratioAnimator?.Cancel();
         if (!animate || !_motionEnabled)
@@ -217,6 +230,28 @@ public sealed class PulseDeckView : View
             StartOrbit();
         else
             StopOrbit();
+        Invalidate();
+    }
+
+    private void UpdateDayDescription()
+    {
+        var today = DateTime.Today;
+        var parts = new List<string>(7);
+        for (var i = 0; i < 7; i++)
+        {
+            var date = today.AddDays(i - 6);
+            var label = i == 6 && _running
+                ? "签到中"
+                : _dayStates[i] switch
+                {
+                    DaySignState.Complete => "完成",
+                    DaySignState.Incomplete => "未完成",
+                    _ => "无记录",
+                };
+            parts.Add($"{date.Month}/{date.Day} {label}");
+        }
+
+        ContentDescription = "近七日签到：" + string.Join("，", parts);
     }
 
     public void PlayStamp()
@@ -319,11 +354,11 @@ public sealed class PulseDeckView : View
             return;
 
         var card = new RectF(0, 0, w, h);
-        using (var bg = new GradientDrawable(GradientDrawable.Orientation.TlBr,
-                   new[] { Palette.PulseCardStart.ToArgb(), Palette.PulseCardEnd.ToArgb() }))
+        using (var bg = new GradientDrawable())
         {
+            bg.SetColor(Palette.Surface);
             bg.SetCornerRadius(UiKit.Dpf(16));
-            bg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(77) : Palette.LineTint(41));
+            bg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(77) : Palette.Line);
             bg.SetBounds(0, 0, (int)w, (int)h);
             bg.Draw(canvas);
         }
@@ -332,7 +367,7 @@ public sealed class PulseDeckView : View
         {
             canvas.Save();
             using var clip = new Path();
-            clip.AddRoundRect(card, UiKit.Dpf(12), UiKit.Dpf(12), Path.Direction.Cw!);
+            clip.AddRoundRect(card, UiKit.Dpf(16), UiKit.Dpf(16), Path.Direction.Cw!);
             canvas.ClipPath(clip);
             float sweep = (w + UiKit.Dpf(80)) * ((_orbit % 360f) / 360f) - UiKit.Dpf(80);
             using var shimmer = new LinearGradient(sweep, 0, sweep + UiKit.Dpf(80), 0,
@@ -344,165 +379,273 @@ public sealed class PulseDeckView : View
             canvas.Restore();
         }
 
-        // Pulse ring
-        float ringSize = UiKit.Dpf(56);
-        float ringLeft = UiKit.Dpf(14);
-        float ringTop = UiKit.Dpf(12);
-        float cx = ringLeft + ringSize / 2f;
-        float cy = ringTop + ringSize / 2f;
-        float trackR = ringSize * 26f / 64f;
-        float outerR = ringSize * 30.5f / 64f;
+        float pad = UiKit.Dpf(14);
+        float ringLeft = pad;
+        float ringTop = UiKit.Dpf(13);
+        float cx = ringLeft + UiKit.Dpf(30);
+        float cy = ringTop + UiKit.Dpf(30);
+        float trackR = UiKit.Dpf(26);
 
+        // 60dp 进度环
         _paint.SetStyle(Paint.Style.Stroke);
         _paint.StrokeCap = Paint.Cap.Round;
-        _paint.StrokeWidth = UiKit.Dpf(5);
+        _paint.StrokeWidth = UiKit.Dpf(4);
         _paint.SetShader(null);
         _paint.Color = Palette.InkAlpha(20);
         canvas.DrawCircle(cx, cy, trackR, _paint);
 
-        // dashed outer ring
-        _paint.StrokeWidth = UiKit.Dpf(1.4f);
-        _paint.Color = _running ? Palette.AccentTint(115) : Palette.LineTint(56);
+        _paint.StrokeWidth = UiKit.Dpf(1.2f);
+        _paint.Color = _running ? Palette.AccentTint(115) : Palette.LineTint(48);
         _paint.SetPathEffect(new DashPathEffect(new[] { UiKit.Dpf(2f), UiKit.Dpf(5f) }, 0));
         canvas.Save();
         canvas.Rotate(_orbit, cx, cy);
-        canvas.DrawCircle(cx, cy, outerR, _paint);
+        canvas.DrawCircle(cx, cy, trackR + UiKit.Dpf(5), _paint);
         canvas.Restore();
         _paint.SetPathEffect(null);
 
         if (_ratio > 0.001f)
         {
             var arcRect = new RectF(cx - trackR, cy - trackR, cx + trackR, cy + trackR);
-            _paint.StrokeWidth = UiKit.Dpf(8);
-            _paint.Color = Palette.AccentTint(70);
-            canvas.DrawArc(arcRect, -90, 360 * _ratio, false, _paint);
-            _paint.StrokeWidth = UiKit.Dpf(5);
-            using var shader = new LinearGradient(cx - trackR, cy - trackR, cx + trackR, cy + trackR,
-                new[] { Palette.Accent2.ToArgb(), Palette.Accent.ToArgb(), Palette.Sky.ToArgb() },
-                new[] { 0f, 0.55f, 1f }, Shader.TileMode.Clamp!);
-            _paint.SetShader(shader);
-            canvas.DrawArc(arcRect, -90, 360 * _ratio, false, _paint);
+            _paint.StrokeWidth = UiKit.Dpf(4);
+            _paint.Color = Palette.Accent;
             _paint.SetShader(null);
+            canvas.DrawArc(arcRect, -90, 360 * _ratio, false, _paint);
         }
 
-        // center number + caption
         var count = (int)Math.Round(_displayedCount);
-        DrawCenteredText(canvas, count.ToString(), cx, cy - UiKit.Dpf(1), 16f, Palette.Text, true, true);
-        DrawCenteredText(canvas, "已落定", cx, cy + UiKit.Dpf(13), 8.5f, Palette.Text3, false, false);
+        DrawCenteredText(canvas, count.ToString(), cx, cy + UiKit.Dpf(1), 16f, Palette.Text, true, true);
+        DrawCenteredText(canvas, "/" + _stats.Total, cx, cy + UiKit.Dpf(12), 8.5f, Palette.Text3, false, true);
 
-        // info
-        float infoX = UiKit.Dpf(82);
-        float sparkWidth = UiKit.Dpf(46);
-        float infoRight = w - UiKit.Dpf(14) - sparkWidth - UiKit.Dpf(6);
-        _textPaint.SetTypeface(UiKit.Sans(false));
-        _textPaint.TextSize = UiKit.Dpf(9.5f);
-        _textPaint.Color = Palette.Text3;
-        _textPaint.LetterSpacing = 0.1f;
-        canvas.DrawText("TODAY'S PULSE", infoX, UiKit.Dpf(24), _textPaint);
-        _textPaint.LetterSpacing = 0f;
+        // 右侧七格日签
+        float cellW = UiKit.Dpf(10);
+        float cellH = UiKit.Dpf(18);
+        float gap = UiKit.Dpf(2);
+        float stampsWidth = 7 * cellW + 6 * gap;
+        float stampsLeft = w - pad - stampsWidth;
+        float stampsTop = ringTop + UiKit.Dpf(2);
+        for (var i = 0; i < 7; i++)
+        {
+            float x = stampsLeft + i * (cellW + gap);
+            var rect = new RectF(x, stampsTop, x + cellW, stampsTop + cellH);
+            var isToday = i == 6;
+            var state = _dayStates[i];
+            Color fill;
+            Color stroke;
+            var showCheck = false;
+            var showDash = false;
+            var showDot = false;
 
+            if (isToday && _running)
+            {
+                // 今日正在签到：不提前显示完成，用强调描边 + 圆点表示进行中。
+                fill = Palette.Surface;
+                stroke = Palette.Accent;
+                showDot = true;
+            }
+            else if (state == DaySignState.Complete)
+            {
+                if (isToday)
+                {
+                    fill = Palette.Accent;
+                    stroke = Palette.Accent;
+                }
+                else
+                {
+                    fill = Palette.AccentSoft;
+                    stroke = Palette.Accent;
+                }
+
+                showCheck = true;
+            }
+            else if (state == DaySignState.Incomplete)
+            {
+                fill = Palette.WarningSoft;
+                stroke = Palette.Warning;
+                showDash = true;
+            }
+            else if (isToday)
+            {
+                // 今天尚无记录：空态 + 强调描边与圆点，只标记“今天”，不伪造完成。
+                fill = Palette.Surface;
+                stroke = Palette.Accent;
+                showDot = true;
+            }
+            else
+            {
+                fill = Palette.Surface2;
+                stroke = Palette.LineStrong;
+            }
+
+            _fillRound(canvas, rect, UiKit.Dpf(4.5f), fill, stroke, Math.Max(1f, UiKit.Dpf(1)));
+            if (showCheck)
+            {
+                using var check = new Paint(PaintFlags.AntiAlias);
+                check.Color = (isToday && state == DaySignState.Complete) ? Palette.AccentInk : Palette.Accent;
+                check.SetStyle(Paint.Style.Stroke);
+                check.StrokeWidth = UiKit.Dpf(1.6f);
+                check.StrokeCap = Paint.Cap.Round;
+                check.StrokeJoin = Paint.Join.Round;
+                using var path = new Path();
+                float mx = rect.Left + cellW * 0.24f;
+                float my = rect.Top + cellH * 0.54f;
+                path.MoveTo(mx, my);
+                path.LineTo(rect.Left + cellW * 0.43f, my + cellH * 0.16f);
+                path.LineTo(rect.Left + cellW * 0.77f, rect.Top + cellH * 0.33f);
+                canvas.DrawPath(path, check);
+            }
+            else if (showDash)
+            {
+                using var dash = new Paint(PaintFlags.AntiAlias);
+                dash.Color = Palette.Warning;
+                dash.SetStyle(Paint.Style.Stroke);
+                dash.StrokeWidth = UiKit.Dpf(1.6f);
+                dash.StrokeCap = Paint.Cap.Round;
+                canvas.DrawLine(rect.Left + cellW * 0.28f, rect.CenterY(), rect.Right - cellW * 0.28f, rect.CenterY(), dash);
+            }
+            else if (showDot)
+            {
+                using var dot = new Paint(PaintFlags.AntiAlias);
+                dot.Color = Palette.Accent;
+                dot.Alpha = _running && _motionEnabled
+                    ? (int)(150 + 105 * (0.5f + 0.5f * (float)Math.Sin(_orbit / 30f)))
+                    : 255;
+                canvas.DrawCircle(rect.CenterX(), rect.CenterY(), UiKit.Dpf(1.5f), dot);
+            }
+        }
+
+        // 标题 / 日期 / 副标题
+        float textX = ringLeft + UiKit.Dpf(60) + UiKit.Dpf(11);
+        float maxTextRight = stampsLeft - UiKit.Dpf(8);
+        string title = _stats.Total == 0 ? "准备第一张日签" : (_running ? "签到进行中" : "今日日签");
         _textPaint.SetTypeface(UiKit.Sans(true));
-        _textPaint.TextSize = UiKit.Dpf(14.5f);
+        _textPaint.TextSize = UiKit.Dpf(15f);
         _textPaint.Color = Palette.Text;
-        canvas.DrawText(_running ? "签到进行中" : "今日签到", infoX, UiKit.Dpf(43), _textPaint);
+        _textPaint.TextAlign = Paint.Align.Left;
+        _textPaint.LetterSpacing = 0f;
+        canvas.DrawText(title, textX, ringTop + UiKit.Dpf(17), _textPaint);
+
+        var now = DateTimeOffset.Now;
+        var dateText = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}";
+        var titleW = _textPaint.MeasureText(title);
+        _textPaint.SetTypeface(UiKit.Mono(false));
+        _textPaint.TextSize = UiKit.Dpf(9f);
+        _textPaint.Color = Palette.Text3;
+        var dateX = textX + titleW + UiKit.Dpf(7);
+        if (dateX + _textPaint.MeasureText(dateText) <= maxTextRight)
+            canvas.DrawText(dateText, dateX, ringTop + UiKit.Dpf(16), _textPaint);
 
         var desc = BuildDescription();
         _textPaint.SetTypeface(UiKit.Sans(false));
-        _textPaint.TextSize = UiKit.Dpf(10.5f);
+        _textPaint.TextSize = UiKit.Dpf(11f);
         _textPaint.Color = Palette.Text2;
-        var descMax = Math.Max(UiKit.Dpf(40), infoRight - infoX);
         canvas.Save();
-        canvas.ClipRect(infoX, UiKit.Dpf(48), infoX + descMax, UiKit.Dpf(66));
-        canvas.DrawText(desc, infoX, UiKit.Dpf(59), _textPaint);
+        canvas.ClipRect(textX, ringTop + UiKit.Dpf(22), maxTextRight, ringTop + UiKit.Dpf(44));
+        canvas.DrawText(desc, textX, ringTop + UiKit.Dpf(39), _textPaint);
         canvas.Restore();
 
-        // 7-day rhythm bars
-        float sparkLeft = w - UiKit.Dpf(14) - sparkWidth;
-        float[] heights = { 0.36f, 0.58f, 0.44f, 0.78f, 0.63f, 0.92f, 0.70f };
-        float barW = UiKit.Dpf(4);
-        float gap = UiKit.Dpf(3);
-        float baseLine = UiKit.Dpf(54);
-        float maxBar = UiKit.Dpf(28);
-        for (var i = 0; i < heights.Length; i++)
+        // 底部四态统计条
+        float lineY = h - UiKit.Dpf(38);
+        _paint.SetStyle(Paint.Style.Stroke);
+        _paint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1));
+        _paint.Color = Palette.Line;
+        _paint.SetPathEffect(null);
+        _paint.SetShader(null);
+        canvas.DrawLine(pad, lineY, w - pad, lineY, _paint);
+
+        float innerW = w - pad * 2;
+        float statW = innerW / 4f;
+        float statCy = lineY + (h - lineY) / 2f;
+        for (var i = 1; i < 4; i++)
         {
-            float scale = 0.82f + 0.18f * (float)Math.Sin((_running && _motionEnabled ? _orbit / 60.0 : i * 0.7));
-            float bh = maxBar * heights[i] * scale;
-            float bx = sparkLeft + i * (barW + gap);
-            using var barPaint = new Paint(PaintFlags.AntiAlias);
-            barPaint.Color = i == 5 ? Palette.Sky : Palette.Accent;
-            barPaint.Alpha = i == 5 ? 220 : 180;
-            canvas.DrawRoundRect(new RectF(bx, baseLine - bh, bx + barW, baseLine), UiKit.Dpf(2), UiKit.Dpf(2), barPaint);
+            float sx = pad + statW * i;
+            _paint.Color = Palette.Line;
+            canvas.DrawLine(sx, lineY + UiKit.Dpf(9), sx, h - UiKit.Dpf(9), _paint);
         }
 
-        // stats row
-        float statY = h - UiKit.Dpf(10) - UiKit.Dpf(23);
-        float statLeft = UiKit.Dpf(14);
-        DrawStat(canvas, ref statLeft, statY, "成功", _stats.Success, Palette.Success);
-        DrawStat(canvas, ref statLeft, statY, "已签到", _stats.Already, Palette.Info);
-        DrawStat(canvas, ref statLeft, statY, "失败", _stats.Failed, Palette.Danger);
-        DrawStat(canvas, ref statLeft, statY, "未签到", _stats.None, Palette.Text4);
+        DrawStatItem(canvas, pad + statW * 0.5f, statCy, Palette.Success, "成功", _stats.Success);
+        DrawStatItem(canvas, pad + statW * 1.5f, statCy, Palette.Info, "已签到", _stats.Already);
+        DrawStatItem(canvas, pad + statW * 2.5f, statCy, Palette.Danger, "失败", _stats.Failed);
+        DrawStatItem(canvas, pad + statW * 3.5f, statCy, Palette.Text4, "未签到", _stats.None);
 
         if (_stampT > 0f || _stampAlpha > 0f)
             DrawStamp(canvas, cx, cy);
+    }
+
+    private void _fillRound(Canvas canvas, RectF rect, float radius, Color fill, Color? stroke, float strokeWidth)
+    {
+        _paint.SetStyle(Paint.Style.Fill);
+        _paint.SetShader(null);
+        _paint.SetPathEffect(null);
+        _paint.Color = fill;
+        canvas.DrawRoundRect(rect, radius, radius, _paint);
+        if (stroke.HasValue)
+        {
+            _paint.SetStyle(Paint.Style.Stroke);
+            _paint.StrokeWidth = strokeWidth;
+            _paint.Color = stroke.Value;
+            canvas.DrawRoundRect(rect, radius, radius, _paint);
+        }
     }
 
     private string BuildDescription()
     {
         var total = _stats.Total;
         if (total == 0)
-            return "还没有账号，添加后开始今天的签到";
+            return "添加账号，开始每日签到。";
         if (_running)
-            return $"{_stats.Settled + _stats.Failed}/{total} 个已处理 · {_stats.Settled} 个已落定";
+            return "正在签到，请稍候…";
         if (_stats.Failed > 0)
-            return $"{_stats.Settled}/{total} 个账号已落定 · {_stats.Failed} 个需处理";
+            return $"{_stats.Settled}/{total} 已落定 · {_stats.Failed} 个需处理";
+        if (_stats.Settled >= total)
+            return $"{total}/{total} 已落定 · 全部完成";
         if (_stats.Settled == 0)
             return $"还有 {total} 个账号待签到";
-        if (_stats.Settled >= total)
-            return $"{total} 个账号全部落定";
-        return $"{_stats.Settled} 个账号已落定 · 还有 {total - _stats.Settled} 个待处理";
+        return $"{_stats.Settled}/{total} 已落定 · 还有 {total - _stats.Settled} 个待处理";
     }
 
-    private void DrawStat(Canvas canvas, ref float left, float top, string label, int value, Color dotColor)
+    private void DrawStatItem(Canvas canvas, float centerX, float cy, Color dotColor, string label, int value)
     {
+        var valueText = value.ToString();
         _textPaint.SetTypeface(UiKit.Sans(false));
         _textPaint.TextSize = UiKit.Dpf(10f);
-        var labelWidth = _textPaint.MeasureText(label);
+        var labelW = _textPaint.MeasureText(label);
         _textPaint.SetTypeface(UiKit.Mono(true));
-        _textPaint.TextSize = UiKit.Dpf(10.5f);
-        var valueText = value.ToString();
-        var valueWidth = _textPaint.MeasureText(valueText);
-        float pillW = UiKit.Dpf(8) + UiKit.Dpf(6) + UiKit.Dpf(4) + labelWidth + UiKit.Dpf(4) + valueWidth + UiKit.Dpf(8);
-        float pillH = UiKit.Dpf(23);
-        if (left + pillW > Width - UiKit.Dpf(10))
-            pillW = Math.Max(UiKit.Dpf(40), Width - UiKit.Dpf(10) - left);
-        using (var pill = new GradientDrawable())
-        {
-            pill.SetCornerRadius(pillH / 2f);
-            pill.SetColor(Palette.InkAlpha(8));
-            pill.SetStroke(Math.Max(1, UiKit.Dp(1)), Palette.Line);
-            pill.SetBounds((int)left, (int)top, (int)(left + pillW), (int)(top + pillH));
-            pill.Draw(canvas);
-        }
+        _textPaint.TextSize = UiKit.Dpf(11.5f);
+        var valueW = _textPaint.MeasureText(valueText);
+        float dotD = UiKit.Dpf(6);
+        float gap = UiKit.Dpf(4);
+        float totalW = dotD + gap + labelW + gap + valueW;
+        float x = centerX - totalW / 2f;
 
         using (var dot = new Paint(PaintFlags.AntiAlias))
         {
             dot.Color = dotColor;
-            dot.SetShadowLayer(UiKit.Dpf(3), 0, 0, Palette.Alpha(dotColor, 0.6f));
-            canvas.DrawCircle(left + UiKit.Dpf(12), top + pillH / 2f, UiKit.Dpf(3f), dot);
+            canvas.DrawCircle(x + dotD / 2f, cy, dotD / 2f, dot);
         }
 
+        float baseline = cy + UiKit.Dpf(3.5f);
         _textPaint.SetTypeface(UiKit.Sans(false));
         _textPaint.TextSize = UiKit.Dpf(10f);
-        _textPaint.Color = Palette.Text2;
-        float textX = left + UiKit.Dpf(18);
-        float baseline = top + pillH / 2f + UiKit.Dpf(3.4f);
-        canvas.DrawText(label, textX, baseline, _textPaint);
+        _textPaint.Color = Palette.Text3;
+        _textPaint.TextAlign = Paint.Align.Left;
+        canvas.DrawText(label, x + dotD + gap, baseline, _textPaint);
+
         _textPaint.SetTypeface(UiKit.Mono(true));
-        _textPaint.TextSize = UiKit.Dpf(10.5f);
+        _textPaint.TextSize = UiKit.Dpf(11.5f);
         _textPaint.Color = Palette.Text;
-        canvas.DrawText(valueText, textX + labelWidth + UiKit.Dpf(4), baseline, _textPaint);
-        left += pillW + UiKit.Dpf(5);
+        canvas.DrawText(valueText, x + dotD + gap + labelW + gap, baseline, _textPaint);
     }
+
+    private static string WeekName(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "周一",
+        DayOfWeek.Tuesday => "周二",
+        DayOfWeek.Wednesday => "周三",
+        DayOfWeek.Thursday => "周四",
+        DayOfWeek.Friday => "周五",
+        DayOfWeek.Saturday => "周六",
+        _ => "周日",
+    };
 
     private void DrawStamp(Canvas canvas, float cx, float cy)
     {

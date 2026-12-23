@@ -1,0 +1,1013 @@
+using Android.Content;
+using Android.Graphics;
+using Android.Graphics.Drawables;
+using Android.Net;
+using Android.OS;
+using Android.Text;
+using Android.Text.Style;
+using Android.Views;
+using Android.Widget;
+using CheckinHub.Android.Platform;
+using CheckinHub.Android.Ui;
+using CheckinHub.Core.Adapters;
+using CheckinHub.Core.Models;
+using CheckinHub.Core.Services;
+using CheckinHub.Core.Storage;
+using Color = Android.Graphics.Color;
+using Orientation = Android.Widget.Orientation;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    private enum ShellLayout
+    {
+        Compact,
+        Rail,
+        Expanded,
+    }
+
+    private ShellLayout _layoutMode = ShellLayout.Compact;
+    private LinearLayout _shellRow = null!;
+    private LinearLayout _sidebar = null!;
+    private LinearLayout _rail = null!;
+    private LinearLayout _drawer = null!;
+    private FrameLayout _drawerScrim = null!;
+    private View? _edgeSwipe;
+    private FrameLayout _appbar = null!;
+    private LinearLayout _appbarTitleRow = null!;
+    private LinearLayout _appbarSubRow = null!;
+    private TextView _appbarSub = null!;
+    private View _appbarDot = null!;
+    private View? _menuDot;
+    private IndeterminateLineView _busyLine = null!;
+    private LinearLayout _dock = null!;
+    private LinearLayout _slowStrip = null!;
+    private TextView _slowLabel = null!;
+    private TextView? _sidebarStatusText;
+    private TextView? _drawerStatusText;
+    private View? _sidebarStatusDot;
+    private View? _drawerStatusDot;
+    private LaunchView _launchView = null!;
+    private bool _drawerOpen;
+    private int _drawerWidth;
+    private float _edgeDownX;
+    private float _edgeDownY;
+    private string? _validationNotice;
+    private string? _singleValidationAccountId;
+    private bool _validationRetry;
+    private CancellationTokenSource? _validationCts;
+    private int _validationGeneration;
+
+    private static ShellLayout LayoutForWidth(int widthDp)
+    {
+        if (widthDp < 600)
+            return ShellLayout.Compact;
+        return widthDp < 840 ? ShellLayout.Rail : ShellLayout.Expanded;
+    }
+
+    private ShellLayout ResolveShellLayout()
+    {
+        var widthDp = Resources?.Configuration?.ScreenWidthDp ?? 0;
+        if (widthDp <= 0 && Resources?.DisplayMetrics != null)
+            widthDp = (int)(Resources.DisplayMetrics.WidthPixels / Math.Max(1f, UiKit.Density));
+        return LayoutForWidth(widthDp);
+    }
+
+    // ---------------- 启动：S0–S3 ----------------
+
+    private async Task BootAsync()
+    {
+        _launchView = new LaunchView(this);
+        _launchView.SetMotion(_motionEnabled && UiKit.MotionEnabled);
+        _root.AddView(_launchView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        _launchView.SetCaption("正在整理今日日签");
+        _launchView.ShowBrand();
+
+        var localLoad = Task.Run(() => _store.Load());
+        var motion = _motionEnabled && UiKit.MotionEnabled;
+        await Task.Delay(motion ? 420 : 160);
+
+        // S2：仅当本地读取超过品牌帧仍未就绪时才出现同构骨架，不人为拖延。
+        if (!localLoad.IsCompleted)
+        {
+            _launchView.ShowSkeleton();
+            await localLoad;
+        }
+
+        try
+        {
+            _profile = localLoad.IsCompletedSuccessfully ? localLoad.Result : await localLoad;
+        }
+        catch
+        {
+            _profile = new AppProfile();
+        }
+
+        if (_profile.Accounts.Count == 0)
+            _launchView.SetCaption("准备第一张日签");
+
+        InitServicesAfterProfile();
+        BuildShell();
+        RebuildNav();
+        RenderPage(animate: false);
+        _root.BringChildToFront(_launchView);
+        UpdateStatusBar();
+
+        // S3：遮罩淡出 + 内容上浮，动效关闭时直接切换。
+        if (motion)
+        {
+            _pageHost.Alpha = 0f;
+            _pageHost.TranslationY = UiKit.Dpf(6);
+            _launchView.Animate()?.Alpha(0f).SetDuration(240)
+                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+            await Task.Delay(240);
+        }
+
+        _launchView.StopAnimators();
+        _root.RemoveView(_launchView);
+        if (motion)
+        {
+            _pageHost.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(260)
+                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+        }
+        else
+        {
+            _pageHost.Alpha = 1f;
+            _pageHost.TranslationY = 0f;
+        }
+
+        _ = OnStartupAsync();
+    }
+
+    private void InitServicesAfterProfile()
+    {
+        _deviceIds = new AndroidSklandDeviceIdProvider(_dataDirectory);
+        _neteaseExchange = new NeteaseAndroidExchange(this);
+        NeteaseAdapter.SignedLoginExchange = _neteaseExchange.ExchangeAsync;
+        NeteaseAdapter.SignedQrExchange = _neteaseExchange.ExchangeQrAsync;
+        var miHoYoAdapter = new MiHoYoAdapter(() => _profile.Settings.DeviceId)
+        {
+            CaptchaSolver = SolveMiHoYoCaptchaAsync,
+        };
+        _registry = new AdapterRegistry(new ICommunityAdapter[]
+        {
+            miHoYoAdapter,
+            new KuroAdapter(),
+            new SklandAdapter(_deviceIds),
+            new NeteaseAdapter(),
+        });
+        _checkinService = new CheckinService(_registry);
+        _infoService = new GameInfoService(_registry);
+        _history = new HistoryStore(_dataDirectory);
+        _todayCheckins = new TodayCheckinStore(_dataDirectory);
+    }
+
+    // ---------------- 外壳 ----------------
+
+    private void BuildShell()
+    {
+        var launch = _root.FindViewWithTag("launch") as LaunchView ?? _launchView;
+        _root.RemoveAllViews();
+        _root.SetBackgroundColor(Palette.Bg);
+
+        _aurora = new AuroraBackgroundView(this) { MotionEnabled = _motionEnabled };
+        _root.AddView(_aurora, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        _shellRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _root.AddView(_shellRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        _sidebar = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _sidebar.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(232), ViewGroup.LayoutParams.MatchParent);
+        _sidebar.Background = UiKit.RoundRect(Palette.Bg2, 0, Palette.Line, 1);
+        _shellRow.AddView(_sidebar);
+
+        _rail = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _rail.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(76), ViewGroup.LayoutParams.MatchParent);
+        _rail.Background = UiKit.RoundRect(Palette.Bg2, 0, Palette.Line, 1);
+        _shellRow.AddView(_rail);
+
+        _mainColumn = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _shellRow.AddView(_mainColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f));
+
+        BuildAppbar();
+        _mainColumn.AddView(_appbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(56)));
+
+        _slowStrip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _slowStrip.SetGravity(GravityFlags.CenterVertical);
+        _slowStrip.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
+        _slowStrip.Background = UiKit.RoundRect(Palette.WarningSoft, 12,
+            Palette.Alpha(Palette.Warning, 0.22f), 1);
+        _slowStrip.Elevation = UiKit.Dpf(6);
+        _slowStrip.Clickable = true;
+        _slowStrip.Visibility = ViewStates.Gone;
+        var slowIcon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 14, Palette.Warning);
+        slowIcon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(7) };
+        _slowStrip.AddView(slowIcon);
+        _slowLabel = UiKit.Text(this, string.Empty, 10.5f, Palette.Text2);
+        _slowLabel.SetLineSpacing(0, 1.35f);
+        _slowStrip.AddView(_slowLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var slowRetry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
+        slowRetry.SetPadding(UiKit.Dp(8), UiKit.Dp(4), UiKit.Dp(3), UiKit.Dp(4));
+        slowRetry.Clickable = true;
+        slowRetry.Click += (_, _) =>
+        {
+            UiKit.Haptic(slowRetry);
+            RetryValidation();
+        };
+        _slowStrip.AddView(slowRetry);
+        // 慢网提示条改为悬浮覆盖层，不占布局高度、不推挤页面。
+        _root.AddView(_slowStrip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            Gravity = GravityFlags.Top,
+            TopMargin = UiKit.Dp(60),
+            LeftMargin = UiKit.Dp(12),
+            RightMargin = UiKit.Dp(12),
+        });
+
+        _pageHost = new FrameLayout(this);
+        _mainColumn.AddView(_pageHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+
+        _dock = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _dock.SetBackgroundColor(Palette.DockBg);
+        _dock.Clickable = true;
+        _dock.Visibility = ViewStates.Gone;
+        _mainColumn.AddView(_dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        // 抽屉与遮罩（Compact）
+        _drawerScrim = new FrameLayout(this);
+        _drawerScrim.SetBackgroundColor(Palette.Scrim);
+        _drawerScrim.Visibility = ViewStates.Gone;
+        _drawerScrim.Clickable = true;
+        _drawerScrim.Click += (_, _) => CloseDrawer();
+        _root.AddView(_drawerScrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        _drawer = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _drawerWidth = Math.Min(UiKit.Dp(300), (int)(Resources!.DisplayMetrics!.WidthPixels * 0.86f));
+        var drawerBg = new GradientDrawable();
+        drawerBg.SetColor(Palette.Surface);
+        var corner = UiKit.Dpf(18);
+        drawerBg.SetCornerRadii(new float[] { 0, 0, corner, corner, corner, corner, 0, 0 });
+        drawerBg.SetStroke(Math.Max(1, UiKit.Dp(1)), Palette.Line);
+        _drawer.Background = drawerBg;
+        _drawer.Elevation = UiKit.Dpf(12);
+        _drawer.Clickable = true;
+        _drawer.TranslationX = -_drawerWidth - UiKit.Dpf(4);
+        _root.AddView(_drawer, new FrameLayout.LayoutParams(_drawerWidth, ViewGroup.LayoutParams.MatchParent)
+        {
+            Gravity = GravityFlags.Left,
+        });
+
+        if (_layoutMode == ShellLayout.Compact)
+        {
+            _edgeSwipe = new View(this);
+            _edgeSwipe.SetBackgroundColor(Color.Transparent);
+            _edgeSwipe.Clickable = true;
+            _edgeSwipe.Touch += OnEdgeSwipeTouch;
+            _root.AddView(_edgeSwipe, new FrameLayout.LayoutParams(UiKit.Dp(20), ViewGroup.LayoutParams.MatchParent)
+            {
+                Gravity = GravityFlags.Left,
+            });
+        }
+
+        // 启动层保持在最上层（BootAsync 中再 BringChildToFront）
+        if (launch == null && _launchView != null)
+            launch = _launchView;
+        if (launch != null && launch.Parent == null)
+            _root.AddView(launch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        // 弹窗遮罩与 Toast（启动层之下）
+        _modalOverlay = new FrameLayout(this);
+        _modalOverlay.SetBackgroundColor(Palette.OverlayDim);
+        _modalOverlay.Visibility = ViewStates.Gone;
+        _modalOverlay.Click += (_, _) => CloseModal();
+        _root.AddView(_modalOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        UpdateShellForLayout();
+    }
+
+    private void OnEdgeSwipeTouch(object? sender, View.TouchEventArgs e)
+    {
+        var ev = e.Event;
+        if (ev == null)
+            return;
+        switch (ev.ActionMasked)
+        {
+            case MotionEventActions.Down:
+                _edgeDownX = ev.RawX;
+                _edgeDownY = ev.RawY;
+                e.Handled = true;
+                break;
+            case MotionEventActions.Move:
+                if (_layoutMode == ShellLayout.Compact && !_drawerOpen)
+                {
+                    var dx = ev.RawX - _edgeDownX;
+                    var dy = ev.RawY - _edgeDownY;
+                    if (dx > UiKit.Dpf(24) && Math.Abs(dx) > Math.Abs(dy))
+                        OpenDrawer();
+                }
+                e.Handled = true;
+                break;
+            case MotionEventActions.Up:
+            case MotionEventActions.Cancel:
+                e.Handled = true;
+                break;
+            default:
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void BuildAppbar()
+    {
+        _appbar = new FrameLayout(this);
+        _appbar.SetBackgroundColor(Palette.Bg);
+        _appbar.Visibility = _layoutMode == ShellLayout.Compact ? ViewStates.Visible : ViewStates.Gone;
+
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(UiKit.Dp(4), 0, UiKit.Dp(8), 0);
+
+        var menu = new FrameLayout(this);
+        menu.Clickable = true;
+        menu.Focusable = true;
+        menu.ContentDescription = "打开导航";
+        menu.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 12), Palette.InkAlpha(20), 12);
+        var menuIcon = new ImageView(this);
+        menuIcon.SetImageResource(Resource.Drawable.ic_menu);
+        menuIcon.SetColorFilter(Palette.Text2, PorterDuff.Mode.SrcIn);
+        menu.AddView(menuIcon, new FrameLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) { Gravity = GravityFlags.Center });
+        _menuDot = new View(this);
+        _menuDot.Background = UiKit.RoundRect(Palette.Warning, 999);
+        _menuDot.Visibility = ViewStates.Gone;
+        menu.AddView(_menuDot, new FrameLayout.LayoutParams(UiKit.Dp(7), UiKit.Dp(7))
+        {
+            Gravity = GravityFlags.Top | GravityFlags.Right,
+            TopMargin = UiKit.Dp(9),
+            RightMargin = UiKit.Dp(9),
+        });
+        menu.Click += (_, _) =>
+        {
+            UiKit.Haptic(menu);
+            OpenDrawer();
+        };
+        row.AddView(menu, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)));
+
+        var titles = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        titles.SetGravity(GravityFlags.CenterVertical);
+        titles.SetPadding(UiKit.Dp(3), 0, 0, 0);
+
+        _appbarTitleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _appbarTitleRow.SetGravity(GravityFlags.CenterVertical);
+        titles.AddView(_appbarTitleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        _appbarSubRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _appbarSubRow.SetGravity(GravityFlags.CenterVertical);
+        _appbarSubRow.SetPadding(0, UiKit.Dp(2), 0, 0);
+        _appbarDot = new View(this);
+        _appbarDot.Background = UiKit.RoundRect(Palette.Accent, 999);
+        _appbarSubRow.AddView(_appbarDot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)) { RightMargin = UiKit.Dp(5) });
+        _appbarSub = UiKit.Text(this, string.Empty, 10.5f, Palette.Text3);
+        _appbarSub.Ellipsize = TextUtils.TruncateAt.End;
+        _appbarSub.SetSingleLine(true);
+        _appbarSubRow.AddView(_appbarSub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        titles.AddView(_appbarSubRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        row.AddView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f));
+        _appbar.AddView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(56)));
+
+        var appbarLine = new View(this);
+        appbarLine.SetBackgroundColor(Palette.Line);
+        _appbar.AddView(appbarLine, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, UiKit.Dp(1)))
+        {
+            Gravity = GravityFlags.Bottom,
+        });
+
+        _busyLine = new IndeterminateLineView(this);
+        _busyLine.LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(2))
+        {
+            Gravity = GravityFlags.Bottom,
+        };
+        _appbar.AddView(_busyLine);
+    }
+
+    private void UpdateShellForLayout()
+    {
+        var compact = _layoutMode == ShellLayout.Compact;
+        if (_sidebar != null)
+            _sidebar.Visibility = _layoutMode == ShellLayout.Expanded ? ViewStates.Visible : ViewStates.Gone;
+        if (_rail != null)
+            _rail.Visibility = _layoutMode == ShellLayout.Rail ? ViewStates.Visible : ViewStates.Gone;
+        if (_appbar != null)
+            _appbar.Visibility = compact ? ViewStates.Visible : ViewStates.Gone;
+        if (!compact)
+            CloseDrawerImmediate();
+        if (_edgeSwipe != null)
+            _edgeSwipe.Visibility = compact && !_drawerOpen ? ViewStates.Visible : ViewStates.Gone;
+        UpdateSlowStripLayout();
+    }
+
+    private void UpdateSlowStripLayout()
+    {
+        if (_slowStrip?.LayoutParameters is not FrameLayout.LayoutParams lp)
+            return;
+        var compact = _layoutMode == ShellLayout.Compact;
+        lp.TopMargin = UiKit.Dp(compact ? 60 : 78);
+        lp.LeftMargin = UiKit.Dp(compact ? 12 : 24);
+        lp.RightMargin = UiKit.Dp(compact ? 12 : 24);
+        _slowStrip.LayoutParameters = lp;
+    }
+
+    // ---------------- 导航内容 ----------------
+
+    private void RebuildNav()
+    {
+        if (_sidebar == null || _profile == null)
+            return;
+        PopulateSidebar();
+        PopulateRail();
+        PopulateDrawer();
+        UpdateShellForLayout();
+        UpdateAppbar();
+        UpdateSidebarStatus();
+        UpdateDock();
+    }
+
+    private void PopulateSidebar()
+    {
+        _sidebar.RemoveAllViews();
+        _sidebar.AddView(BuildBrandHeader(compact: false));
+
+        var nav = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        nav.SetPadding(UiKit.Dp(10), 0, UiKit.Dp(10), 0);
+        nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavLabel("社区"));
+        foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
+            nav.AddView(BuildNavItem(page, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavLabel("工作台"));
+        nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Sidebar));
+        _sidebar.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+
+        var divider = UiKit.Divider(this);
+        _sidebar.AddView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, UiKit.Dp(1))));
+
+        var foot = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        foot.SetPadding(UiKit.Dp(14), UiKit.Dp(10), UiKit.Dp(14), UiKit.Dp(12));
+        var lockLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        lockLine.SetGravity(GravityFlags.CenterVertical);
+        var lockIcon = UiKit.Icon(this, Resource.Drawable.ic_lock, 13, Palette.Accent);
+        lockLine.AddView(lockIcon);
+        var lockText = UiKit.Text(this, "凭据仅保存在本机", 10.5f, Palette.Text3);
+        lockText.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        lockLine.AddView(lockText);
+        foot.AddView(lockLine);
+
+        var statusLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        statusLine.SetGravity(GravityFlags.CenterVertical);
+        statusLine.SetPadding(0, UiKit.Dp(5), 0, 0);
+        _sidebarStatusDot = new View(this);
+        _sidebarStatusDot.Background = UiKit.RoundRect(Palette.Accent, 999);
+        statusLine.AddView(_sidebarStatusDot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)) { RightMargin = UiKit.Dp(6) });
+        _sidebarStatusText = UiKit.Text(this, string.Empty, 10.5f, Palette.Text3);
+        _sidebarStatusText.Ellipsize = TextUtils.TruncateAt.End;
+        _sidebarStatusText.SetSingleLine(true);
+        statusLine.AddView(_sidebarStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        foot.AddView(statusLine);
+
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · Aurora Daymark", 9.5f, Palette.Text4, mono: true);
+        ver.SetPadding(0, UiKit.Dp(5), 0, 0);
+        foot.AddView(ver);
+        _sidebar.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+    }
+
+    private void PopulateRail()
+    {
+        _rail.RemoveAllViews();
+        _rail.SetGravity(GravityFlags.CenterHorizontal);
+        _rail.SetPadding(UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(10));
+
+        var brand = new FrameLayout(this);
+        brand.Clickable = true;
+        brand.Focusable = true;
+        brand.ContentDescription = "CheckinHub 总览";
+        brand.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
+        var logo = new ImageView(this);
+        logo.SetImageResource(Resource.Drawable.app_icon);
+        brand.AddView(logo, new FrameLayout.LayoutParams(UiKit.Dp(30), UiKit.Dp(30)) { Gravity = GravityFlags.Center });
+        brand.Click += (_, _) =>
+        {
+            UiKit.Haptic(brand);
+            if (_page != AppPage.Overview)
+                SelectPage(AppPage.Overview);
+        };
+        _rail.AddView(brand, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { BottomMargin = UiKit.Dp(10) });
+
+        var nav = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        nav.SetGravity(GravityFlags.CenterHorizontal);
+        nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Rail));
+        nav.AddView(BuildRailDivider());
+        foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
+            nav.AddView(BuildNavItem(page, SideNavVariant.Rail));
+        nav.AddView(BuildRailDivider());
+        nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Rail));
+        nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Rail));
+        _rail.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, 0, 1f));
+
+        var foot = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        foot.SetGravity(GravityFlags.CenterHorizontal);
+        foot.SetPadding(0, UiKit.Dp(8), 0, 0);
+        foot.AddView(UiKit.Icon(this, Resource.Drawable.ic_lock, 15, Palette.Accent));
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()}", 8.5f, Palette.Text4, mono: true);
+        ver.SetPadding(0, UiKit.Dp(4), 0, 0);
+        foot.AddView(ver);
+        _rail.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+    }
+
+    private View BuildRailDivider()
+    {
+        var divider = new View(this);
+        divider.SetBackgroundColor(Palette.Line);
+        var lp = new LinearLayout.LayoutParams(UiKit.Dp(34), Math.Max(1, UiKit.Dp(1)))
+        {
+            TopMargin = UiKit.Dp(6),
+            BottomMargin = UiKit.Dp(6),
+        };
+        divider.LayoutParameters = lp;
+        return divider;
+    }
+
+    private void PopulateDrawer()
+    {
+        _drawer.RemoveAllViews();
+        _drawer.SetPadding(UiKit.Dp(12), UiKit.Dp(18), UiKit.Dp(12), UiKit.Dp(12));
+
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(8), UiKit.Dp(14));
+        var logo = new ImageView(this);
+        logo.SetImageResource(Resource.Drawable.app_icon);
+        head.AddView(logo, new LinearLayout.LayoutParams(UiKit.Dp(32), UiKit.Dp(32)) { RightMargin = UiKit.Dp(10) });
+        var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var word = UiKit.Text(this, string.Empty, 17f, Palette.Text, bold: true);
+        var span = new SpannableString("CheckinHub");
+        span.SetSpan(new ForegroundColorSpan(Palette.Accent), 7, 10, SpanTypes.ExclusiveExclusive);
+        word.TextFormatted = span;
+        col.AddView(word);
+        var now = DateTimeOffset.Now;
+        var sub = UiKit.Text(this, $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)} · {_profile.Accounts.Count} 个账号", 10.5f, Palette.Text3);
+        sub.SetPadding(0, UiKit.Dp(2), 0, 0);
+        col.AddView(sub);
+        head.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        _drawer.AddView(head);
+
+        var nav = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Drawer));
+        nav.AddView(BuildNavLabel("社区"));
+        foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
+            nav.AddView(BuildNavItem(page, SideNavVariant.Drawer));
+        nav.AddView(BuildNavLabel("工作台"));
+        nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Drawer));
+        nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Drawer));
+        _drawer.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+
+        _drawer.AddView(UiKit.Divider(this));
+        var foot = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        foot.SetPadding(UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(4));
+        var lockLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        lockLine.SetGravity(GravityFlags.CenterVertical);
+        lockLine.AddView(UiKit.Icon(this, Resource.Drawable.ic_lock, 13, Palette.Accent));
+        var lockText = UiKit.Text(this, "凭据仅保存在本机", 10.5f, Palette.Text3);
+        lockText.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        lockLine.AddView(lockText);
+        foot.AddView(lockLine);
+
+        var statusLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        statusLine.SetGravity(GravityFlags.CenterVertical);
+        statusLine.SetPadding(0, UiKit.Dp(5), 0, 0);
+        _drawerStatusDot = new View(this);
+        _drawerStatusDot.Background = UiKit.RoundRect(Palette.Accent, 999);
+        statusLine.AddView(_drawerStatusDot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)) { RightMargin = UiKit.Dp(6) });
+        _drawerStatusText = UiKit.Text(this, string.Empty, 10.5f, Palette.Text3);
+        _drawerStatusText.Ellipsize = TextUtils.TruncateAt.End;
+        _drawerStatusText.SetSingleLine(true);
+        statusLine.AddView(_drawerStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        foot.AddView(statusLine);
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · Aurora Daymark", 9.5f, Palette.Text4, mono: true);
+        ver.SetPadding(0, UiKit.Dp(5), 0, 0);
+        foot.AddView(ver);
+        _drawer.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+    }
+
+    private View BuildBrandHeader(bool compact)
+    {
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.SetPadding(UiKit.Dp(8), UiKit.Dp(6), UiKit.Dp(8), UiKit.Dp(14));
+        var logo = new ImageView(this);
+        logo.SetImageResource(Resource.Drawable.app_icon);
+        head.AddView(logo, new LinearLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28)) { RightMargin = UiKit.Dp(9) });
+        var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var word = UiKit.Text(this, string.Empty, 16f, Palette.Text, bold: true);
+        var span = new SpannableString("CheckinHub");
+        span.SetSpan(new ForegroundColorSpan(Palette.Accent), 7, 10, SpanTypes.ExclusiveExclusive);
+        word.TextFormatted = span;
+        col.AddView(word);
+        var sub = UiKit.Text(this, "多社区签到 · Android", 10f, Palette.Text3);
+        sub.SetPadding(0, UiKit.Dp(2), 0, 0);
+        col.AddView(sub);
+        head.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        return head;
+    }
+
+    private View BuildNavLabel(string text)
+    {
+        var label = UiKit.Text(this, text, 10f, Palette.Text4, bold: true);
+        label.LetterSpacing = 0.08f;
+        label.SetPadding(UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(4));
+        return label;
+    }
+
+    private View BuildNavItem(AppPage page, SideNavVariant variant)
+    {
+        var community = CommunityForPage(page);
+        int count;
+        string title;
+        int vectorIcon;
+        if (community.HasValue)
+        {
+            count = _profile.Accounts.Count(a => a.Community == community.Value);
+            title = community.Value.DisplayName();
+            vectorIcon = 0;
+        }
+        else if (page == AppPage.Overview)
+        {
+            count = _profile.Accounts.Count;
+            title = "总览";
+            vectorIcon = Resource.Drawable.ic_overview;
+        }
+        else if (page == AppPage.Records)
+        {
+            count = 0;
+            title = "签到记录";
+            vectorIcon = Resource.Drawable.ic_history;
+        }
+        else
+        {
+            count = 0;
+            title = "设置";
+            vectorIcon = Resource.Drawable.ic_settings;
+        }
+
+        var item = new SideNavItemView(this, title, count, page == _page, _motionEnabled, variant, community, vectorIcon);
+        item.Click += (_, _) =>
+        {
+            UiKit.Haptic(item);
+            if (_drawerOpen)
+                CloseDrawerImmediate();
+            if (_page != page)
+                SelectPage(page);
+        };
+        return item;
+    }
+
+    // ---------------- 抽屉交互 ----------------
+
+    private void OpenDrawer()
+    {
+        if (_layoutMode != ShellLayout.Compact || _drawerOpen || _drawer == null)
+            return;
+        _drawerOpen = true;
+        if (_edgeSwipe != null)
+            _edgeSwipe.Visibility = ViewStates.Gone;
+        _drawerScrim.Visibility = ViewStates.Visible;
+        _drawer.TranslationX = -_drawerWidth - UiKit.Dpf(4);
+        if (_motionEnabled && UiKit.MotionEnabled)
+        {
+            _drawerScrim.Alpha = 0f;
+            _drawerScrim.Animate()?.Alpha(1f).SetDuration(200)
+                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+            _drawer.Animate()?.TranslationX(0f).SetDuration(280)
+                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+        }
+        else
+        {
+            _drawerScrim.Alpha = 1f;
+            _drawer.TranslationX = 0f;
+        }
+    }
+
+    private void CloseDrawer()
+    {
+        if (!_drawerOpen || _drawer == null)
+            return;
+        _drawerOpen = false;
+        if (_motionEnabled && UiKit.MotionEnabled)
+        {
+            _drawerScrim.Animate()?.Alpha(0f).SetDuration(200)
+                .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
+            _drawer.Animate()?.TranslationX(-_drawerWidth - UiKit.Dpf(4)).SetDuration(200)
+                .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
+            _drawer.PostDelayed(() =>
+            {
+                if (!_drawerOpen && _drawerScrim != null)
+                {
+                    _drawerScrim.Visibility = ViewStates.Gone;
+                    _drawerScrim.Alpha = 1f;
+                }
+            }, 210);
+        }
+        else
+        {
+            _drawerScrim.Visibility = ViewStates.Gone;
+            _drawerScrim.Alpha = 1f;
+            _drawer.TranslationX = -_drawerWidth - UiKit.Dpf(4);
+        }
+        if (_edgeSwipe != null && _layoutMode == ShellLayout.Compact)
+            _edgeSwipe.Visibility = ViewStates.Visible;
+    }
+
+    private void CloseDrawerImmediate()
+    {
+        _drawerOpen = false;
+        if (_drawer != null)
+        {
+            _drawer.Animate()?.Cancel();
+            _drawer.TranslationX = -_drawerWidth - UiKit.Dpf(4);
+        }
+        if (_drawerScrim != null)
+        {
+            _drawerScrim.Animate()?.Cancel();
+            _drawerScrim.Visibility = ViewStates.Gone;
+            _drawerScrim.Alpha = 1f;
+        }
+        if (_edgeSwipe != null)
+            _edgeSwipe.Visibility = _layoutMode == ShellLayout.Compact ? ViewStates.Visible : ViewStates.Gone;
+    }
+
+    // ---------------- 顶栏 / 状态 / 提示条 / 底栏 ----------------
+
+    private string PageTitle()
+    {
+        if (_page == AppPage.Overview) return "总览";
+        if (_page == AppPage.Records) return "签到记录";
+        if (_page == AppPage.Settings) return "设置";
+        return _pageCommunity?.DisplayName() ?? "总览";
+    }
+
+    private string ShortStatusText()
+    {
+        if (_running)
+            return "正在签到…";
+        if (_validationNotice == "timeout")
+            return "校验超时 · 点击重试";
+        if (_validationNotice == "slow")
+            return "网络较慢，仍在校验…";
+        if (_validationNotice == "offline")
+            return "离线 · 本地数据";
+        if (_validating)
+            return "正在校验登录状态…";
+        return _lastValidationAt.HasValue
+            ? $"就绪 · 上次校验 {_lastValidationAt.Value.LocalDateTime:HH:mm}"
+            : "就绪";
+    }
+
+    private Color StatusColor()
+    {
+        if (_validationNotice is "timeout" or "offline")
+            return Palette.Danger;
+        if (_validationNotice == "slow")
+            return Palette.Warning;
+        return Palette.Accent;
+    }
+
+    private string BuildSubtitle()
+    {
+        var busyOrNotice = _validating || _running || _validationNotice != null;
+        if (_page == AppPage.Records)
+            return busyOrNotice ? ShortStatusText() : "最近 90 天 · 仅保存在本机";
+        if (_page == AppPage.Settings)
+            return busyOrNotice ? ShortStatusText() : "签到、外观与更新";
+        if (_page == AppPage.Overview)
+        {
+            if (_profile.Accounts.Count == 0)
+                return "还没有账号 · 添加第一个社区";
+            return $"{_profile.Accounts.Count} 个账号 · {ShortStatusText()}";
+        }
+        if (_pageCommunity.HasValue)
+        {
+            var count = _profile.Accounts.Count(a => a.Community == _pageCommunity.Value);
+            return $"{count} 个账号 · {ShortStatusText()}";
+        }
+        return ShortStatusText();
+    }
+
+    private void UpdateAppbar()
+    {
+        if (_appbar == null)
+            return;
+        _appbar.Visibility = _layoutMode == ShellLayout.Compact ? ViewStates.Visible : ViewStates.Gone;
+        _appbarTitleRow.RemoveAllViews();
+        var community = CommunityForPage(_page);
+        if (community.HasValue)
+        {
+            var icon = new CommunityIconView(this, community.Value, 22);
+            icon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) { RightMargin = UiKit.Dp(7) };
+            _appbarTitleRow.AddView(icon);
+        }
+        _appbarTitleRow.AddView(UiKit.Text(this, PageTitle(), 17f, Palette.Text, bold: true));
+        _appbarSub.Text = BuildSubtitle();
+        _appbarDot.Background = UiKit.RoundRect(StatusColor(), 999);
+
+        if (_menuDot != null)
+        {
+            var warn = _profile.Accounts.Any(a =>
+                          {
+                              var session = GetSession(a);
+                              return session.Phase is SessionPhase.Expired or SessionPhase.Failed;
+                          })
+                      || _validationNotice is "timeout" or "offline";
+            _menuDot.Visibility = warn ? ViewStates.Visible : ViewStates.Gone;
+        }
+
+        var busy = _validating || _running;
+        _busyLine.SetState(busy && _layoutMode == ShellLayout.Compact, _motionEnabled && UiKit.MotionEnabled);
+    }
+
+    private void UpdateSidebarStatus()
+    {
+        var text = ShortStatusText();
+        var color = StatusColor();
+        if (_sidebarStatusText != null)
+            _sidebarStatusText.Text = text;
+        if (_drawerStatusText != null)
+            _drawerStatusText.Text = text;
+        if (_sidebarStatusDot != null)
+            _sidebarStatusDot.Background = UiKit.RoundRect(color, 999);
+        if (_drawerStatusDot != null)
+            _drawerStatusDot.Background = UiKit.RoundRect(color, 999);
+    }
+
+    private void UpdateSlowStrip()
+    {
+        if (_slowStrip == null || _slowLabel == null)
+            return;
+        UpdateSlowStripLayout();
+        var text = _validationNotice switch
+        {
+            "slow" => "网络较慢，正在后台校验登录状态；你可以先查看本地数据。",
+            "timeout" => "校验超时，当前显示上次缓存的状态。",
+            "offline" => "当前离线，已显示本地数据。",
+            _ => null,
+        };
+        if (text == null)
+        {
+            _slowStrip.Visibility = ViewStates.Gone;
+            return;
+        }
+
+        _slowLabel.Text = text;
+        _slowStrip.Visibility = ViewStates.Visible;
+    }
+
+    private void UpdateDock()
+    {
+        if (_dock == null || _mainColumn == null)
+            return;
+        var community = _pageCommunity;
+        var isScope = _page == AppPage.Overview || community.HasValue;
+        var scopeCount = community.HasValue
+            ? _profile.Accounts.Count(a => a.Community == community.Value)
+            : _profile.Accounts.Count;
+        var show = _layoutMode == ShellLayout.Compact && isScope && scopeCount > 0
+                   && _modalOverlay.Visibility != ViewStates.Visible;
+
+        _dock.Visibility = show ? ViewStates.Visible : ViewStates.Gone;
+        _dock.RemoveAllViews();
+        if (!show)
+            return;
+
+        var divider = new View(this);
+        divider.SetBackgroundColor(Palette.Line);
+        _dock.AddView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, UiKit.Dp(1))));
+
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(UiKit.Dp(16), UiKit.Dp(9), UiKit.Dp(16), UiKit.Dp(11));
+
+        View secondary;
+        if (_running)
+            secondary = BuildDockIconButton(Resource.Drawable.ic_stop, Palette.Danger, StopCheckin, "停止签到");
+        else if (_page == AppPage.Overview)
+            secondary = BuildDockIconButton(Resource.Drawable.ic_refresh, Palette.Text, () => _ = ValidateAllAsync(), "刷新登录状态");
+        else
+            secondary = BuildDockIconButton(Resource.Drawable.ic_plus, Palette.Text,
+                () => ShowAddMethodDialog(community!.Value, null), "添加账号");
+        secondary.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { RightMargin = UiKit.Dp(8) };
+        row.AddView(secondary);
+
+        string label;
+        int icon;
+        Action onClick;
+        if (_page == AppPage.Overview)
+        {
+            var allDone = AreAllSelectedGamesCompletedToday();
+            label = allDone ? "重新签到" : "全部签到";
+            icon = Resource.Drawable.ic_checkin_all;
+            onClick = () => _ = CheckinAllAsync();
+        }
+        else
+        {
+            label = "签到本社区";
+            icon = Resource.Drawable.ic_checkin;
+            onClick = () => { if (community.HasValue) _ = CheckinCommunityAsync(community.Value); };
+        }
+
+        var primary = new AuroraButton(this, label, icon, ButtonKind.Primary);
+        primary.LayoutParameters = new LinearLayout.LayoutParams(0, UiKit.Dp(48), 1f);
+        if (_running)
+        {
+            primary.SetLoading(true, "签到中…");
+        }
+        else
+        {
+            primary.Click += (_, _) => onClick();
+        }
+
+        row.AddView(primary);
+        _dock.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+    }
+
+    private View BuildDockIconButton(int iconRes, Color tint, Action onClick, string description)
+    {
+        var box = new FrameLayout(this);
+        box.Clickable = true;
+        box.Focusable = true;
+        box.ContentDescription = description;
+        box.Background = UiKit.Ripple(UiKit.RoundRect(Palette.Surface, 12, Palette.LineStrong, 1), Palette.InkAlpha(24), 12);
+        var icon = UiKit.Icon(this, iconRes, 22, tint);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) { Gravity = GravityFlags.Center });
+        box.Click += (_, _) =>
+        {
+            UiKit.Haptic(box);
+            onClick();
+        };
+        return box;
+    }
+
+    // ---------------- 校验慢网 / 离线 ----------------
+
+    private bool IsNetworkAvailable()
+    {
+        try
+        {
+            var manager = GetSystemService(ConnectivityService) as ConnectivityManager;
+            if (manager == null)
+                return true;
+#pragma warning disable CA1422
+            var info = manager.ActiveNetworkInfo;
+            return info != null && info.IsConnected;
+#pragma warning restore CA1422
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private void RetryValidation()
+    {
+        if (_running)
+            return;
+        if (_validating)
+        {
+            _validationRetry = true;
+            _validationCts?.Cancel();
+            return;
+        }
+        _validationNotice = null;
+        UpdateStatusBar();
+        if (_singleValidationAccountId != null)
+        {
+            var target = _profile.Accounts.FirstOrDefault(a => a.Id == _singleValidationAccountId);
+            if (target != null)
+            {
+                _ = ValidateSelectedAccountAsync(target);
+                return;
+            }
+        }
+        _ = ValidateAllAsync();
+    }
+
+    private void ApplyShellTheme()
+    {
+        // 主题重建前先更新窗口底色，避免深色用户重启闪白。
+        var light = ResolveLightTheme(_themeMode);
+        var bg = light ? Color.ParseColor("#F4F8F6") : Color.ParseColor("#060C10");
+        Window?.SetBackgroundDrawable(new ColorDrawable(bg));
+        Window?.SetStatusBarColor(bg);
+        Window?.SetNavigationBarColor(bg);
+    }
+}

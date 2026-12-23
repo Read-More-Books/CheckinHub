@@ -19,17 +19,13 @@ public partial class MainActivity
 {
     // ---------------- 弹窗标题 / 通用块 ----------------
 
-    private LinearLayout BuildModalHeader(string title, string? subtitle, int? gameKey = null, int? iconRes = null, Color? iconColor = null)
+    private LinearLayout BuildModalHeader(string title, string? subtitle, int? iconRes = null, Color? iconColor = null)
     {
         var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         header.SetGravity(GravityFlags.CenterVertical);
         header.SetPadding(0, 0, 0, UiKit.Dp(12));
 
-        if (gameKey.HasValue)
-        {
-            header.AddView(new GameIconView(this, GameCatalog.RepresentativeKey((Community)gameKey.Value), 32));
-        }
-        else if (iconRes.HasValue)
+        if (iconRes.HasValue)
         {
             var box = new FrameLayout(this);
             box.Background = UiKit.RoundRect(Palette.AccentSoft, 10, Palette.Alpha(Palette.Accent, 0.22f), 1);
@@ -40,7 +36,7 @@ public partial class MainActivity
         }
 
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        col.SetPadding(gameKey.HasValue || iconRes.HasValue ? UiKit.Dp(10) : 0, 0, 0, 0);
+        col.SetPadding(iconRes.HasValue ? UiKit.Dp(10) : 0, 0, 0, 0);
         col.AddView(UiKit.Text(this, title, 17f, Palette.Text, bold: true));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
@@ -59,7 +55,7 @@ public partial class MainActivity
         var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         header.SetGravity(GravityFlags.CenterVertical);
         header.SetPadding(0, 0, 0, UiKit.Dp(12));
-        header.AddView(new GameIconView(this, GameCatalog.RepresentativeKey(community), 32));
+        header.AddView(new CommunityIconView(this, community, 32));
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(10), 0, 0, 0);
         col.AddView(UiKit.Text(this, title, 17f, Palette.Text, bold: true));
@@ -110,7 +106,7 @@ public partial class MainActivity
                 row.SetPadding(UiKit.Dp(6), UiKit.Dp(10), UiKit.Dp(6), UiKit.Dp(10));
                 row.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 9), Palette.InkAlpha(20), 9);
                 row.Clickable = true;
-                row.AddView(new GameIconView(this, GameCatalog.RepresentativeKey(community), 28));
+                row.AddView(new CommunityIconView(this, community, 28));
                 var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
                 col.SetPadding(UiKit.Dp(10), 0, 0, 0);
                 col.AddView(UiKit.Text(this, community.DisplayName(), 12.5f, Palette.Text, bold: true));
@@ -979,7 +975,7 @@ public partial class MainActivity
                 allowEmail
                     ? "网易大神 · 手机号或邮箱 + 验证码，凭据只保存在本机"
                     : $"{community.DisplayName()} · 手机号 + 短信验证码，凭据只保存在本机",
-                iconRes: Resource.Drawable.ic_phone));
+                community));
 
             if (needsCaptcha)
             {
@@ -1187,7 +1183,7 @@ public partial class MainActivity
 
                 web = null;
             }
-        });
+        }, maxWidthDp: allowEmail ? 520 : 420);
     }
 
     // ---------------- 网易大神：隐藏 WebView 后台驱动官方 URS 登录 ----------------
@@ -1490,7 +1486,7 @@ public partial class MainActivity
         OpenModal(card =>
         {
             card.AddView(BuildModalHeader("手机号 / 邮箱登录", "网易大神 · 后台自动登录，异常时切换官方登录页",
-                iconRes: Resource.Drawable.ic_phone));
+                Community.Netease));
             card.AddView(UiKit.Divider(this));
 
             fallbackBanner = UiKit.Text(this, string.Empty, 11f, Palette.Danger);
@@ -1894,7 +1890,7 @@ public partial class MainActivity
             }
 
             driver = null;
-        });
+        }, maxWidthDp: 520);
 
         driver = new NeteaseUrsDriver(this);
         _ = PrepareDriverAsync();
@@ -2061,7 +2057,9 @@ public partial class MainActivity
             view.AddJavascriptInterface(bridge, "__chNative");
             host.AddView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-            card.AddView(host, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(340)));
+            var visibleCaptcha = GetVisibleContentHeight();
+            var hostHeight = Math.Min(UiKit.Dp(340), Math.Max(UiKit.Dp(150), visibleCaptcha - UiKit.Dp(210)));
+            card.AddView(host, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, hostHeight));
 
             status = UiKit.Text(this, "正在加载安全验证组件…", 11f, Palette.Text2);
             status.SetLineSpacing(0, 1.4f);
@@ -2072,12 +2070,27 @@ public partial class MainActivity
             cancel.Click += (_, _) => Finish(null);
             card.AddView(BuildModalFooter(cancel));
 
-            var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            FrameLayout.LayoutParams lp;
+            if (_layoutMode == ShellLayout.Compact)
             {
-                Gravity = GravityFlags.Center,
-                LeftMargin = UiKit.Dp(16),
-                RightMargin = UiKit.Dp(16),
-            };
+                lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    Gravity = GravityFlags.Center,
+                    LeftMargin = UiKit.Dp(16),
+                    RightMargin = UiKit.Dp(16),
+                };
+            }
+            else
+            {
+                var screenWidth = Resources?.DisplayMetrics == null
+                    ? UiKit.Dp(420 + 48)
+                    : Resources.DisplayMetrics.WidthPixels;
+                var width = Math.Min(UiKit.Dp(420), Math.Max(UiKit.Dp(280), screenWidth - UiKit.Dp(48)));
+                lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WrapContent)
+                {
+                    Gravity = GravityFlags.Center,
+                };
+            }
             layer.AddView(card, lp);
             _root.AddView(layer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));

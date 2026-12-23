@@ -1,0 +1,69 @@
+using CheckinHub.Android.Ui;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    /// <summary>
+    /// 按签到记录按天聚合最近七日（含今天）的完成情况，返回顺序：最旧 → 今天。
+    /// 无记录 = Empty；有失败 / 停止 / 空运行 = Incomplete；记录均成功 = Complete。
+    /// </summary>
+    private IReadOnlyList<DaySignState> ComputeSevenDayStates()
+    {
+        var states = new DaySignState[7];
+        if (_history == null)
+            return states;
+
+        var today = DateTime.Today;
+        var start = today.AddDays(-6);
+        var runsByDay = new Dictionary<DateTime, List<CheckinRun>>();
+        foreach (var run in _history.Runs)
+        {
+            var day = run.StartedAt.LocalDateTime.Date;
+            if (day < start || day > today)
+                continue;
+            if (!runsByDay.TryGetValue(day, out var list))
+            {
+                list = new List<CheckinRun>();
+                runsByDay[day] = list;
+            }
+
+            list.Add(run);
+        }
+
+        for (var i = 0; i < 7; i++)
+        {
+            var day = start.AddDays(i);
+            states[i] = EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
+        }
+
+        return states;
+    }
+
+    private static DaySignState EvaluateDayRuns(List<CheckinRun>? runs)
+    {
+        if (runs == null || runs.Count == 0)
+            return DaySignState.Empty;
+
+        // 按运行时间顺序聚合：同一账号当天后续重试的成功会覆盖先前失败；
+        // 当天最后一次运行如果被停止，则当天记为未完成。
+        var accountFailed = new Dictionary<string, bool>();
+        var hasOutcome = false;
+        var lastStopped = false;
+        foreach (var run in runs.OrderBy(r => r.StartedAt))
+        {
+            lastStopped = run.Stopped;
+            if (run.Outcomes.Count == 0)
+                continue;
+            hasOutcome = true;
+            foreach (var group in run.Outcomes.GroupBy(o => o.AccountId))
+                accountFailed[group.Key] = group.Any(o => !o.Success);
+        }
+
+        if (!hasOutcome || lastStopped)
+            return DaySignState.Incomplete;
+        return accountFailed.Values.Any(failed => failed)
+            ? DaySignState.Incomplete
+            : DaySignState.Complete;
+    }
+}

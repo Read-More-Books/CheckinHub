@@ -24,11 +24,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.0" : name!;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.5" : name!;
         }
         catch
         {
-            return "1.0.0";
+            return "1.0.5";
         }
     }
 
@@ -127,6 +127,11 @@ public partial class MainActivity
         if (info.Apk == null)
         {
             ShowMessageDialog("无法更新", "该版本没有可下载的 APK。");
+            return;
+        }
+        if (ReminderPrefs.UpdateWifiOnly(this) && !ReminderPermissions.IsWifiConnected(this))
+        {
+            ShowMessageDialog("需要 Wi-Fi", "已开启「仅 Wi-Fi 下载更新」，请连接 Wi-Fi 后再更新。");
             return;
         }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
@@ -15,11 +16,16 @@ namespace CheckinHub.Core.Adapters;
 ///       最后 POST /encourage/signIn/v2（gameId/serverId/roleId/userId/reqMonth=MM），
 ///       奖励从 /encourage/signIn/queryRecordV2 当日记录读取。
 /// </summary>
-public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
+public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameInfoProvider, IBattleRecordProvider
 {
     private const string Base = "https://api.kurobbs.com";
 
     private const string AndroidUa = "okhttp/3.11.0";
+
+    private const string InfoVersion = "3.5.0";
+    private const string InfoIosUa =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)  KuroGameBox/3.5.0";
+    private const long EnergyStepMs = 6 * 60 * 1000;
 
     private const string BrowserUa =
         "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 " +
@@ -731,6 +737,663 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter
         if (failed > 0)
             parts.Add($"{failed} 个失败");
         return string.Join("，", parts);
+    }
+
+    // ---------------- 游戏内实时数据（鸣潮 / 战双） ----------------
+
+    public async Task<IReadOnlyList<GameInfoSnapshot>> QueryGameInfoAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<GameInfoSnapshot>();
+        var wuwaRoles = account.Roles.Where(IsWuwaRole).ToList();
+        var pgrRoles = account.Roles.Where(IsPgrRole).ToList();
+        if (wuwaRoles.Count == 0 && pgrRoles.Count == 0)
+            return snapshots;
+
+        // 库街区 wiki 活动 / 卡池日历不需要登录，即使账号 token 过期也能展示。
+        var wikiEvents = new List<ProgressStat>();
+        if (wuwaRoles.Count > 0)
+        {
+            try
+            {
+                wikiEvents = await QueryWuwaEventsAsync(account, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                wikiEvents = new List<ProgressStat>();
+            }
+        }
+
+        foreach (var role in wuwaRoles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = new GameInfoSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? "鸣潮" : role.Game,
+                GameKey = string.IsNullOrWhiteSpace(role.GameKey) ? "3" : role.GameKey,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+
+            var (state, error) = await FillWuwaInfoAsync(account, role, snapshot, cancellationToken).ConfigureAwait(false);
+            snapshot.State = state;
+            snapshot.Error = error;
+            if (wikiEvents.Count > 0)
+            {
+                snapshot.Events.AddRange(wikiEvents);
+                if (snapshot.State != InfoState.Ok)
+                    snapshot.State = InfoState.Partial;
+            }
+
+            snapshots.Add(snapshot);
+        }
+
+        foreach (var role in pgrRoles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = new GameInfoSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? "战双帕弥什" : role.Game,
+                GameKey = string.IsNullOrWhiteSpace(role.GameKey) ? "2" : role.GameKey,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+
+            var (state, error) = await FillPgrInfoAsync(account, role, snapshot, cancellationToken).ConfigureAwait(false);
+            snapshot.State = state;
+            snapshot.Error = error;
+            snapshots.Add(snapshot);
+        }
+
+        return snapshots;
+    }
+
+    // ---------------- 终局战绩（逆境深塔 / 冥歌海墟） ----------------
+
+    public async Task<IReadOnlyList<BattleRecordSnapshot>> QueryBattleRecordsAsync(
+        AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<BattleRecordSnapshot>();
+        var roles = account.Roles.Where(IsWuwaRole).ToList();
+        foreach (var role in roles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var info = new GameInfoSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? "鸣潮" : role.Game,
+                GameKey = string.IsNullOrWhiteSpace(role.GameKey) ? "3" : role.GameKey,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+            var (state, error) = await FillWuwaInfoAsync(account, role, info, cancellationToken).ConfigureAwait(false);
+            var snapshot = new BattleRecordSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = info.Game,
+                GameKey = info.GameKey,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+                State = state,
+                Error = error,
+            };
+
+            // 便笺中 Period=周期 的塔类进度即本期战绩；weeklyRougeData（Period=每周）不重复计入。
+            foreach (var act in info.Activities.Where(a => a.Period == "周期" &&
+                        (a.Label.Contains("深塔", StringComparison.Ordinal) || a.Label.Contains("海墟", StringComparison.Ordinal))))
+            {
+                snapshot.Modes.Add(new EndgameMode
+                {
+                    Key = act.Label.Contains("深塔", StringComparison.Ordinal) ? "tower" : "slash_tower",
+                    Name = act.Label,
+                    PeriodName = "当前周期",
+                    Detail = "当前周期星数进度",
+                    Stars = act.Current,
+                    MaxStars = act.Max,
+                    HasData = act.Max > 0,
+                    EmptyText = "本期暂无记录",
+                });
+            }
+
+            if (state == InfoState.Ok && snapshot.Modes.Count == 0)
+            {
+                snapshot.Modes.Add(new EndgameMode { Key = "tower", Name = "逆境深塔", PeriodName = "当前周期", HasData = false, EmptyText = "本期暂无记录" });
+                snapshot.Modes.Add(new EndgameMode { Key = "slash_tower", Name = "冥歌海墟", PeriodName = "当前周期", HasData = false, EmptyText = "本期暂无记录" });
+            }
+
+            snapshots.Add(snapshot);
+        }
+
+        return snapshots;
+    }
+
+    private static bool IsWuwaRole(RoleInfo role)
+    {
+        if (role.GameKey == "3") return true;
+        if (role.GameKey == "2") return false;
+        return (role.Game ?? string.Empty).Contains("鸣潮", StringComparison.Ordinal);
+    }
+
+    private static bool IsPgrRole(RoleInfo role)
+    {
+        if (role.GameKey == "2") return true;
+        if (role.GameKey == "3") return false;
+        return (role.Game ?? string.Empty).Contains("战双", StringComparison.Ordinal);
+    }
+
+    private async Task<(InfoState State, string Error)> FillWuwaInfoAsync(
+        AccountRecord account, RoleInfo role, GameInfoSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(account.Secret("token")))
+            return (InfoState.AuthExpired, "缺少库街区 Token，请重新登录");
+
+        var did = account.MetaValue("kuroDid");
+        if (string.IsNullOrWhiteSpace(did))
+        {
+            did = Guid.NewGuid().ToString().ToUpperInvariant();
+            account.Meta["kuroDid"] = did;
+        }
+
+        var deviceCode = DeviceCodeOf(account);
+        var token = account.Secret("token");
+        var serverId = string.IsNullOrWhiteSpace(role.Region) ? "76402e5b20be2c39f095a152090afddc" : role.Region;
+        var roleId = role.Uid;
+        if (string.IsNullOrWhiteSpace(roleId))
+            return (InfoState.Error, "角色信息不完整，请先校验登录态刷新角色");
+
+        // 数据令牌（b-at）：部分接口要求带 did + b-at；失败时不阻塞后续请求。
+        var bat = string.Empty;
+        try
+        {
+            var tokenHeaders = InfoBaseHeaders(deviceCode, token, did, string.Empty);
+            var tokenResponse = await HttpUtil.SendAsync(
+                HttpMethod.Post,
+                Base + "/aki/roleBox/requestToken",
+                tokenHeaders,
+                formBody: $"serverId={Uri.EscapeDataString(serverId)}&roleId={Uri.EscapeDataString(roleId)}",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (tokenResponse.Code is 0 or 200)
+                bat = Str(tokenResponse.Json?["data"], "accessToken");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 使用空 b-at 继续尝试
+        }
+
+        // 完整便笺布局：refresh 用 type=1&sizeType=2（可拿到活跃度/周本/深塔等），getData 仅作兜底。
+        var fullForm = $"sizeType=2&type=1&gameId=3&serverId={Uri.EscapeDataString(serverId)}&roleId={Uri.EscapeDataString(roleId)}";
+        var getForm = $"type=2&sizeType=1&gameId=3&serverId={Uri.EscapeDataString(serverId)}&roleId={Uri.EscapeDataString(roleId)}";
+        var variants = new List<Dictionary<string, string>>();
+        if (IsH5Account(account))
+        {
+            var h5 = H5Headers(account);
+            h5["did"] = did;
+            h5["b-at"] = bat;
+            variants.Add(h5);
+        }
+
+        variants.Add(InfoBaseHeaders(deviceCode, token, did, bat));
+        if (!IsH5Account(account))
+        {
+            var h5 = H5Headers(account);
+            h5["did"] = did;
+            h5["b-at"] = bat;
+            variants.Add(h5);
+        }
+
+        ApiResponse? refreshedResponse = null;
+        ApiResponse? fallbackResponse = null;
+        var lastCode = -1;
+        var lastMessage = string.Empty;
+        foreach (var headers in variants)
+        {
+            try
+            {
+                var response = await HttpUtil.SendAsync(
+                    HttpMethod.Post, Base + "/gamer/widget/game3/refresh", headers,
+                    formBody: fullForm, cancellationToken: cancellationToken).ConfigureAwait(false);
+                lastCode = response.Code;
+                lastMessage = response.Message;
+                var responseData = UnwrapData(response);
+                if (response.Code is 0 or 200 && responseData?["energyData"] != null)
+                {
+                    refreshedResponse = response;
+                    break;
+                }
+
+                if (response.Code == 220)
+                    break;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // refresh 失败时退回 getData
+            }
+        }
+
+        if (refreshedResponse == null)
+        {
+            foreach (var headers in variants)
+            {
+                var response = await HttpUtil.SendAsync(
+                    HttpMethod.Post, Base + "/gamer/widget/game3/getData", headers,
+                    formBody: getForm, cancellationToken: cancellationToken).ConfigureAwait(false);
+                lastCode = response.Code;
+                lastMessage = response.Message;
+                if (response.Code is 0 or 200 && UnwrapData(response) != null)
+                {
+                    fallbackResponse = response;
+                    break;
+                }
+
+                if (response.Code == 220)
+                    break;
+            }
+        }
+
+        var dataResponse = refreshedResponse ?? fallbackResponse;
+        if (dataResponse == null)
+        {
+            if (lastCode == 220)
+                return (InfoState.AuthExpired, "库街区登录已过期，请在库街区社区页重新登录");
+            var detail = string.IsNullOrWhiteSpace(lastMessage) ? $"code {lastCode}" : $"{lastMessage}（code {lastCode}）";
+            return (InfoState.Error, "读取鸣潮便笺失败：" + detail);
+        }
+
+        var data = UnwrapData(dataResponse);
+        ParseWuwaWidget(data, snapshot);
+        if (snapshot.Resources.Count == 0 && snapshot.Activities.Count == 0)
+            return (InfoState.Error, "鸣潮便笺未返回可识别字段");
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private async Task<(InfoState State, string Error)> FillPgrInfoAsync(
+        AccountRecord account, RoleInfo role, GameInfoSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(account.Secret("token")))
+            return (InfoState.AuthExpired, "缺少库街区 Token，请重新登录");
+
+        var did = account.MetaValue("kuroDid");
+        if (string.IsNullOrWhiteSpace(did))
+        {
+            did = Guid.NewGuid().ToString().ToUpperInvariant();
+            account.Meta["kuroDid"] = did;
+        }
+
+        var deviceCode = DeviceCodeOf(account);
+        var token = account.Secret("token");
+        var serverId = role.Region;
+        var roleId = role.Uid;
+        if (string.IsNullOrWhiteSpace(roleId) || string.IsNullOrWhiteSpace(serverId))
+            return (InfoState.Error, "角色信息不完整，请先校验登录态刷新角色");
+
+        var form = $"gameId=2&type=2&serverId={Uri.EscapeDataString(serverId)}&roleId={Uri.EscapeDataString(roleId)}";
+        var variants = new List<Dictionary<string, string>>();
+        if (IsH5Account(account))
+        {
+            var h5 = H5Headers(account);
+            h5["did"] = did;
+            variants.Add(h5);
+        }
+
+        // 战双小组件参考实现使用 App 请求头（source=android, version=2.2.1），再兜底 iOS 3.5.0。
+        variants.Add(AuthHeaders(account));
+        variants.Add(InfoBaseHeaders(deviceCode, token, did, string.Empty));
+
+        ApiResponse? dataResponse = null;
+        var lastCode = -1;
+        var lastMessage = string.Empty;
+        foreach (var headers in variants)
+        {
+            var response = await HttpUtil.SendAsync(
+                HttpMethod.Post, Base + "/gamer/widget/game2/getData", headers,
+                formBody: form, cancellationToken: cancellationToken).ConfigureAwait(false);
+            lastCode = response.Code;
+            lastMessage = response.Message;
+            if (response.Code is 0 or 200 && UnwrapData(response) != null)
+            {
+                dataResponse = response;
+                break;
+            }
+
+            if (response.Code == 220)
+                break;
+        }
+
+        if (dataResponse == null)
+        {
+            if (lastCode == 220)
+                return (InfoState.AuthExpired, "库街区登录已过期，请在库街区社区页重新登录");
+            var detail = string.IsNullOrWhiteSpace(lastMessage) ? $"code {lastCode}" : $"{lastMessage}（code {lastCode}）";
+            return (InfoState.Error, "读取战双便笺失败：" + detail);
+        }
+
+        var data = UnwrapData(dataResponse);
+        var action = data?["actionData"];
+        if (action == null)
+            return (InfoState.Error, "战双便笺未返回可识别字段");
+
+        var current = ReadInt(action["cur"]);
+        var total = ReadInt(action["total"]);
+        if (total <= 0)
+        {
+            var value = Str(action, "value");
+            var slash = value.IndexOf('/');
+            if (slash > 0 && int.TryParse(value[..slash].Trim(), out var curParsed) &&
+                int.TryParse(value[(slash + 1)..].Trim(), out var totalParsed) && totalParsed > 0)
+            {
+                current = curParsed;
+                total = totalParsed;
+            }
+        }
+
+        if (total <= 0)
+            return (InfoState.Error, "战双便笺未返回血清数据");
+
+        var localNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var serverNow = (long)ReadInt(data["serverTime"]);
+        var refreshAt = (long)ReadInt(action["refreshTimeStamp"]);
+        if (serverNow > 0)
+        {
+            // 库街区服务器时间偶有偏差，与本地相差超过 10 分钟时按本地时间校正。
+            var diff = localNow - serverNow;
+            if (diff >= 600 || diff <= -600)
+            {
+                serverNow = localNow;
+                refreshAt += diff;
+            }
+        }
+        else
+        {
+            serverNow = localNow;
+        }
+
+        var recoverSeconds = current >= total ? 0 : (int)Math.Max(0, refreshAt - serverNow);
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "血清",
+            Current = Math.Max(0, current),
+            Max = total,
+            RecoverSeconds = recoverSeconds,
+            IsPrimary = true,
+        });
+
+        snapshot.State = InfoState.Ok;
+        snapshot.Error = string.Empty;
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private static Dictionary<string, string> InfoBaseHeaders(string deviceCode, string token, string did, string bat)
+        => new()
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Content-Type"] = "application/x-www-form-urlencoded; charset=utf-8",
+            ["User-Agent"] = InfoIosUa,
+            ["source"] = "ios",
+            ["version"] = InfoVersion,
+            ["devCode"] = deviceCode,
+            ["did"] = did,
+            ["b-at"] = bat,
+            ["token"] = token,
+        };
+
+    private static JsonNode? UnwrapData(ApiResponse response)
+    {
+        var data = response.Json?["data"];
+        if (data is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+        {
+            try
+            {
+                return JsonNode.Parse(text);
+            }
+            catch
+            {
+                return data;
+            }
+        }
+
+        return data;
+    }
+
+    private static bool NeedsWuwaRefresh(JsonNode? data)
+    {
+        var energy = data?["energyData"];
+        if (energy == null)
+            return false;
+        var cur = ReadInt(energy["cur"]);
+        var total = ReadInt(energy["total"]);
+        var refresh = (long)ReadInt(energy["refreshTimeStamp"]);
+        if (total <= 0 || refresh <= 0)
+            return true;
+        var snapAtMs = refresh * 1000 - (long)(total - cur) * EnergyStepMs;
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - snapAtMs > 5 * 60 * 1000;
+    }
+
+    private static void ParseWuwaWidget(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data == null)
+            return;
+
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var nowSec = nowMs / 1000;
+
+        if (data["energyData"] is JsonObject energy)
+        {
+            var cur = ReadInt(energy["cur"]);
+            var total = ReadInt(energy["total"]);
+            var name = Str(energy, "name");
+            var refresh = (long)ReadInt(energy["refreshTimeStamp"]);
+            if (total > 0)
+            {
+                var live = cur;
+                var recoverSeconds = 0;
+                if (refresh > 0)
+                {
+                    var snapAtMs = refresh * 1000 - (long)(total - cur) * EnergyStepMs;
+                    if (snapAtMs > 0 && nowMs > snapAtMs)
+                        live = (int)Math.Min(total, cur + (nowMs - snapAtMs) / EnergyStepMs);
+                    if (live < total)
+                        recoverSeconds = (int)Math.Max(0, refresh - nowSec);
+                }
+
+                snapshot.Resources.Add(new ResourceStat
+                {
+                    Label = string.IsNullOrWhiteSpace(name) ? "结晶波片" : name,
+                    Current = live,
+                    Max = total,
+                    RecoverSeconds = recoverSeconds,
+                    IsPrimary = true,
+                });
+            }
+        }
+
+        if (data["storeEnergyData"] is JsonObject store)
+        {
+            var total = ReadInt(store["total"]);
+            if (total > 0)
+            {
+                var name = Str(store, "name");
+                snapshot.Resources.Add(new ResourceStat
+                {
+                    Label = string.IsNullOrWhiteSpace(name) ? "结晶波片存储" : name,
+                    Current = ReadInt(store["cur"]),
+                    Max = total,
+                });
+            }
+        }
+
+        void AddProgress(string key, string defaultLabel, string period)
+        {
+            if (data[key] is not JsonObject node)
+                return;
+            var total = ReadInt(node["total"]);
+            if (total <= 0)
+                return;
+            var cur = ReadInt(node["cur"]);
+            var name = Str(node, "name");
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = string.IsNullOrWhiteSpace(name) ? defaultLabel : name,
+                Current = cur,
+                Max = total,
+                Period = period,
+                Completed = cur >= total,
+            });
+        }
+
+        AddProgress("livenessData", "日活跃度", "每日");
+        AddProgress("weeklyData", "周本", "每周");
+        AddProgress("weeklyRougeData", "冥歌海墟", "每周");
+        AddProgress("weeklyFrameData", "周常挑战", "每周");
+        AddProgress("towerData", "逆境深塔", "周期");
+        AddProgress("slashTowerData", "冥歌海墟", "周期");
+
+        if (data["battlePassData"] is JsonArray bp && bp.Count > 0)
+        {
+            var level = ReadInt(bp[0]?["cur"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "通行证等级",
+                Period = "长期",
+                Detail = $"等级 {level}",
+            });
+            if (bp.Count > 1 && bp[1] is JsonObject exp)
+            {
+                var expTotal = ReadInt(exp["total"]);
+                if (expTotal > 0)
+                {
+                    var expCur = ReadInt(exp["cur"]);
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = "通行证经验",
+                        Current = expCur,
+                        Max = expTotal,
+                        Period = "长期",
+                        Completed = expCur >= expTotal,
+                    });
+                }
+            }
+        }
+    }
+
+    private async Task<List<ProgressStat>> QueryWuwaEventsAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var events = new List<ProgressStat>();
+        var headers = new Dictionary<string, string>
+        {
+            ["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8",
+            ["User-Agent"] = InfoIosUa,
+            ["source"] = "h5",
+            ["version"] = InfoVersion,
+            ["devCode"] = DeviceCodeOf(account),
+            ["wiki_type"] = "9",
+        };
+        var response = await HttpUtil.SendAsync(
+            HttpMethod.Post, Base + "/wiki/core/homepage/getPage", headers,
+            formBody: string.Empty, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (response.Code is not (0 or 200))
+            return events;
+
+        if (response.Json?["data"]?["contentJson"]?["sideModules"] is not JsonArray modules)
+            return events;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var module in modules)
+        {
+            if (module is not JsonObject mod)
+                continue;
+            var title = Str(mod, "title");
+            var type = Str(mod, "type");
+            if (type == "events-side" && mod["content"] is JsonObject content && content["tabs"] is JsonArray tabs)
+            {
+                var period = title.Contains("角色", StringComparison.Ordinal) ? "角色卡池"
+                    : title.Contains("武器", StringComparison.Ordinal) ? "武器卡池" : title;
+                foreach (var tab in tabs)
+                {
+                    if (tab is not JsonObject tabObj)
+                        continue;
+                    var name = Str(tabObj, "name");
+                    var range = tabObj["countDown"]?["dateRange"] as JsonArray;
+                    var start = ParseKuroTime(range?.ElementAtOrDefault(0)?.ToString());
+                    var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
+                    if (name.Length == 0 || end <= now)
+                        continue;
+                    events.Add(new ProgressStat
+                    {
+                        Label = name,
+                        Period = period,
+                        Detail = start > now ? "即将开始" : "进行中",
+                        StartTimestamp = start,
+                        EndTimestamp = end,
+                    });
+                }
+            }
+            else if (type == "hot-content-side" && mod["content"] is JsonArray items)
+            {
+                foreach (var item in items)
+                {
+                    if (item is not JsonObject obj)
+                        continue;
+                    var name = Str(obj, "title").Trim();
+                    var range = obj["countDown"]?["dateRange"] as JsonArray;
+                    var start = ParseKuroTime(range?.ElementAtOrDefault(0)?.ToString());
+                    var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
+                    if (name.Length == 0 || end <= now)
+                        continue;
+                    events.Add(new ProgressStat
+                    {
+                        Label = name,
+                        Period = "活动",
+                        Detail = start > now ? "即将开始" : "进行中",
+                        StartTimestamp = start,
+                        EndTimestamp = end,
+                    });
+                }
+            }
+        }
+
+        return events
+            .OrderBy(e => e.EndTimestamp)
+            .Take(8)
+            .ToList();
+    }
+
+    private static long ParseKuroTime(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return 0;
+        if (DateTime.TryParseExact(text.Trim(), "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var local))
+            return new DateTimeOffset(local, TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+        return 0;
     }
 
     // ---------------- 账号信息 ----------------

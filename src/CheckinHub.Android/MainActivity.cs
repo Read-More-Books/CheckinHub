@@ -3,6 +3,7 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Content.PM;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.OS;
 using Android.Text;
 using Android.Text.Style;
@@ -50,7 +51,8 @@ public sealed record SessionState(SessionPhase Phase, string Text);
     Exported = true,
     Theme = "@style/AppTheme",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode,
-    WindowSoftInputMode = SoftInput.AdjustResize)]
+    WindowSoftInputMode = SoftInput.AdjustResize,
+    LaunchMode = LaunchMode.SingleTop)]
 public partial class MainActivity : Activity
 {
     private static readonly AppPage[] NavOrder =
@@ -59,12 +61,13 @@ public partial class MainActivity : Activity
     };
 
     private ProfileStore _store = null!;
-    private AppProfile _profile = null!;
+    private AppProfile _profile = new();
     private AdapterRegistry _registry = null!;
     private CheckinService _checkinService = null!;
     private AndroidSklandDeviceIdProvider _deviceIds = null!;
     private NeteaseAndroidExchange _neteaseExchange = null!;
     private HistoryStore _history = null!;
+    private TodayCheckinStore _todayCheckins = null!;
     private ISharedPreferences _prefs = null!;
 
     private readonly Dictionary<string, SessionState> _sessionState = new();
@@ -91,25 +94,19 @@ public partial class MainActivity : Activity
     private FrameLayout _root = null!;
     private AuroraBackgroundView _aurora = null!;
     private LinearLayout _mainColumn = null!;
-    private HorizontalScrollView _navScroll = null!;
-    private LinearLayout _navRow = null!;
     private FrameLayout _pageHost = null!;
-    private TextView _statusLabel = null!;
-    private TextView _statusRight = null!;
     private FrameLayout _modalOverlay = null!;
     private LinearLayout? _modalCard;
+    private MaxHeightScrollView? _modalScroll;
+    private LinearLayout? _modalContent;
+    private bool _modalIsSheet;
     private Action? _onModalClose;
     private int _modalGeneration;
     private View? _toast;
 
     private PageScrollView? _pageScroll;
     private PulseDeckView? _pulseView;
-    private readonly Dictionary<AppPage, NavItemView> _navItems = new();
-    private FrameLayout _navHolder = null!;
-    private View _navIndicator = null!;
-    private AppPage _lastNavPage = AppPage.Overview;
-    private bool _indicatorInitialized;
-    private string _themeMode = "system";
+    private string _themeMode = "light";
     private string _roleLayout = "a";
     private bool _hapticsEnabled = true;
     private bool _autoUpdateEnabled = true;
@@ -122,9 +119,12 @@ public partial class MainActivity : Activity
         base.OnCreate(savedInstanceState);
         UiKit.Init(this);
         _prefs = GetSharedPreferences("checkinhub", FileCreationMode.Private)!;
-        _themeMode = _prefs.GetString("theme", "system") ?? "system";
+        _themeMode = _prefs.GetString("theme", "light") ?? "light";
         _roleLayout = _prefs.GetString("role_layout", "a") == "b" ? "b" : "a";
-        Palette.SetTheme(ResolveLightTheme(_themeMode));
+        SyncApplicationNightMode(_themeMode);
+        var lightTheme = ResolveLightTheme(_themeMode);
+        SetTheme(lightTheme ? Resource.Style.AppTheme_Light : Resource.Style.AppTheme_Dark);
+        Palette.SetTheme(lightTheme);
         _motionEnabled = _prefs.GetBoolean("motion", true);
         _hapticsEnabled = _prefs.GetBoolean("haptics", true);
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
@@ -133,41 +133,33 @@ public partial class MainActivity : Activity
         UiKit.HapticsEnabled = _hapticsEnabled;
         if (Enum.TryParse<AppPage>(_prefs.GetString("page", null), out var savedPage))
             _page = savedPage;
-        _lastNavPage = _page;
 
+        _layoutMode = ResolveShellLayout();
+        Window?.SetBackgroundDrawable(new ColorDrawable(Palette.Bg));
         Window?.SetStatusBarColor(Palette.Bg);
         Window?.SetNavigationBarColor(Palette.Bg);
 
         _dataDirectory = Path.Combine(FilesDir!.AbsolutePath, "data");
         _store = new ProfileStore(_dataDirectory, new AndroidSecretProtector());
-        _profile = _store.Load();
-        _deviceIds = new AndroidSklandDeviceIdProvider(_dataDirectory);
-        _neteaseExchange = new NeteaseAndroidExchange(this);
-        NeteaseAdapter.SignedLoginExchange = _neteaseExchange.ExchangeAsync;
-        NeteaseAdapter.SignedQrExchange = _neteaseExchange.ExchangeQrAsync;
-        var miHoYoAdapter = new MiHoYoAdapter(() => _profile.Settings.DeviceId)
-        {
-            CaptchaSolver = SolveMiHoYoCaptchaAsync,
-        };
-        _registry = new AdapterRegistry(new ICommunityAdapter[]
-        {
-            miHoYoAdapter,
-            new KuroAdapter(),
-            new SklandAdapter(_deviceIds),
-            new NeteaseAdapter(),
-        });
-        _checkinService = new CheckinService(_registry);
-        _history = new HistoryStore(_dataDirectory);
 
-        BuildShell();
+        // S0/S1 启动帧：先铺底显示品牌首屏，再在后台读取本地数据（S2 骨架按需出现）。
+        _root = new FrameLayout(this);
+        _root.SetBackgroundColor(Palette.Bg);
         SetContentView(_root);
         ApplySystemBars();
         _root.SetOnApplyWindowInsetsListener(new InsetsListener(this));
-        RebuildNav();
-        RenderPage(animate: _motionEnabled);
-        UpdateStatusBar();
+        _root.LayoutChange += (_, _) =>
+        {
+            if (_modalScroll == null)
+                return;
+            _root.Post(() =>
+            {
+                UpdateModalMaxHeight();
+                EnsureFocusedVisibleInModal();
+            });
+        };
 
-        _root.Post(() => _ = OnStartupAsync());
+        _root.Post(() => _ = BootAsync());
     }
 
     private bool ResolveLightTheme(string mode)
@@ -178,6 +170,32 @@ public partial class MainActivity : Activity
             return false;
         var nightMask = Resources?.Configuration?.UiMode & UiMode.NightMask;
         return nightMask == UiMode.NightYes;
+    }
+
+    /// <summary>
+    /// 让系统冷启动/闪屏与保存的主题一致：API 31+ 持久化应用级 night 模式，
+    /// 配合 values / values-night 的 AppTheme 拆分，深色用户不再先闪浅色。
+    /// </summary>
+    private void SyncApplicationNightMode(string mode)
+    {
+        if (Build.VERSION.SdkInt < BuildVersionCodes.S)
+            return;
+        try
+        {
+            var manager = GetSystemService(UiModeService) as global::Android.App.UiModeManager;
+            if (manager == null)
+                return;
+            var night = mode == "dark"
+                ? (int)global::Android.App.UiNightMode.Yes
+                : mode == "light"
+                    ? (int)global::Android.App.UiNightMode.No
+                    : (int)global::Android.App.UiNightMode.Auto;
+            manager.SetApplicationNightMode(night);
+        }
+        catch
+        {
+            // 个别 ROM 不支持应用级 night 模式时退回代码内 SetTheme / 窗口底色
+        }
     }
 
     private void ApplySystemBars()
@@ -201,6 +219,11 @@ public partial class MainActivity : Activity
     public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
+        if (LayoutForWidth(newConfig.ScreenWidthDp) != _layoutMode)
+        {
+            Recreate();
+            return;
+        }
         if (_themeMode == "system" && ResolveLightTheme("system") != Palette.IsLight)
             Recreate();
     }
@@ -211,11 +234,18 @@ public partial class MainActivity : Activity
         UiKit.MotionEnabled = _motionEnabled;
         UiKit.HapticsEnabled = _hapticsEnabled;
         ResumePendingInstall();
+        MaybeAutoRefreshInfo();
     }
 
     protected override void OnDestroy()
     {
         _downloadCts?.Cancel();
+        _infoCts?.Cancel();
+        _infoGeneration++;
+        _validationCts?.Cancel();
+        _validationGeneration++;
+        if (_launchView != null)
+            _launchView.StopAnimators();
         base.OnDestroy();
     }
 
@@ -224,113 +254,78 @@ public partial class MainActivity : Activity
         await Task.Delay(80);
         if (_autoUpdateEnabled)
             _ = CheckForUpdatesAsync(manual: false);
-        if (_profile.Accounts.Count > 0)
-        {
-            SetStatus("正在恢复上次的登录状态…");
-            await ValidateAllAsync(silent: true);
-            if (_profile.Settings.AutoCheckinOnStartup && _profile.Accounts.Count > 0)
-                await RunCheckinAsync(_profile.Accounts.ToList(), "全部社区", null);
-        }
-        else
+        if (_profile.Accounts.Count == 0)
         {
             SetStatus("就绪 · 还没有账号，可在社区页添加");
+            UpdateStatusBar();
+            RenderPage();
+            return;
         }
+
+        // 启动时先读本地「今日已完成」记录；全部已确认完成则跳过登录校验与签到请求。
+        var snapshot = _todayCheckins.LoadToday();
+        var pending = _profile.Accounts
+            .Where(account => !IsAccountCompletedToday(account, snapshot))
+            .ToList();
+        if (pending.Count == 0)
+        {
+            if (AutoRefreshOnOpenEnabled())
+                await LoadGameInfoAsync(force: false, silent: true);
+            SetStatus($"今日签到已完成（{_profile.Accounts.Count} 个账号）· 已跳过 · {DateTime.Now:HH:mm:ss}");
+            UpdateStatusBar();
+            RenderPage();
+            return;
+        }
+
+        SetStatus("正在恢复上次的登录状态…");
+        UpdateStatusBar();
+        await ValidateAccountsAsync(pending, silent: true);
+        if (_validationNotice is "timeout" or "offline")
+        {
+            SetStatus(_validationNotice == "offline"
+                ? "当前离线 · 已显示本地数据，已跳过自动签到"
+                : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
+            UpdateStatusBar();
+            RenderPage();
+            return;
+        }
+
+        if (AutoRefreshOnOpenEnabled())
+            await LoadGameInfoAsync(force: false, silent: true);
+        if (_profile.Settings.AutoCheckinOnStartup)
+        {
+            var refreshed = _todayCheckins.LoadToday();
+            var due = pending.Where(account => !IsAccountCompletedToday(account, refreshed)).ToList();
+            if (due.Count > 0)
+                await RunCheckinAsync(due, "启动自动签到", null);
+            else
+            {
+                SetStatus($"今日签到已完成 · {DateTime.Now:HH:mm:ss}");
+                UpdateStatusBar();
+                RenderPage();
+            }
+        }
+    }
+
+    private bool IsAccountCompletedToday(
+        AccountRecord account,
+        Dictionary<string, TodayAccountRecord>? snapshot = null)
+    {
+        snapshot ??= _todayCheckins.LoadToday();
+        snapshot.TryGetValue(account.Id, out var record);
+        return TodayCheckinStore.IsAccountCompleteToday(account, record, out _, out _);
+    }
+
+    private bool AreAllSelectedGamesCompletedToday()
+    {
+        if (_profile.Accounts.Count == 0)
+            return false;
+        var snapshot = _todayCheckins.LoadToday();
+        return _profile.Accounts.All(account => IsAccountCompletedToday(account, snapshot));
     }
 
     // ---------------- 外壳 ----------------
-
-    private void BuildShell()
-    {
-        _root = new FrameLayout(this);
-        _root.SetBackgroundColor(Palette.Bg);
-
-        _aurora = new AuroraBackgroundView(this) { MotionEnabled = _motionEnabled };
-        _root.AddView(_aurora, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-
-        _mainColumn = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _root.AddView(_mainColumn, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-
-        // 品牌顶栏
-        var topBar = new LinearLayout(this)
-        {
-            Orientation = Orientation.Horizontal,
-        };
-        topBar.SetGravity(GravityFlags.CenterVertical);
-        topBar.SetPadding(UiKit.Dp(16), UiKit.Dp(4), UiKit.Dp(16), UiKit.Dp(2));
-        var logo = new ImageView(this);
-        logo.SetImageResource(Resource.Drawable.app_icon);
-        logo.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28));
-        topBar.AddView(logo);
-
-        var brand = UiKit.Text(this, string.Empty, 16f, Palette.Text, bold: true);
-        var brandSpan = new SpannableString("CheckinHub");
-        brandSpan.SetSpan(new ForegroundColorSpan(Palette.Accent), 7, 10, SpanTypes.ExclusiveExclusive);
-        brand.TextFormatted = brandSpan;
-        brand.SetPadding(UiKit.Dp(9), 0, 0, 0);
-        topBar.AddView(brand);
-
-        var tagline = UiKit.Text(this, "多社区签到 · Aurora", 11f, Palette.Text3);
-        tagline.SetPadding(UiKit.Dp(8), UiKit.Dp(3), 0, 0);
-        topBar.AddView(tagline);
-
-        var spacer = new View(this);
-        topBar.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        var now = DateTimeOffset.Now;
-        var date = UiKit.Text(this, $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}", 11f, Palette.Text4, mono: true);
-        topBar.AddView(date);
-        _mainColumn.AddView(topBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(48)));
-
-        // 导航条（移动端的侧栏替代：横向滑动胶囊 + 左侧亮条 + 底部滑动指示器 + 数量）
-        _navScroll = new HorizontalScrollView(this)
-        {
-            HorizontalScrollBarEnabled = false,
-            FillViewport = false,
-        };
-        _navHolder = new FrameLayout(this);
-        _navRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        _navRow.SetPadding(UiKit.Dp(10), UiKit.Dp(2), UiKit.Dp(10), UiKit.Dp(4));
-        _navHolder.AddView(_navRow, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.MatchParent));
-        _navIndicator = new View(this);
-        _navIndicator.Background = UiKit.Gradient(Palette.Accent2, Palette.Accent, 999);
-        var indLp = new FrameLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(3))
-        {
-            Gravity = GravityFlags.Bottom | GravityFlags.Left,
-            LeftMargin = 0,
-            BottomMargin = UiKit.Dp(1),
-        };
-        _navHolder.AddView(_navIndicator, indLp);
-        _navIndicator.Alpha = 0f;
-        _navScroll.AddView(_navHolder, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.MatchParent));
-        _mainColumn.AddView(_navScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(50)));
-
-        // 页面容器
-        _pageHost = new FrameLayout(this);
-        _mainColumn.AddView(_pageHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
-
-        // 状态栏
-        var statusBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        statusBar.SetGravity(GravityFlags.CenterVertical);
-        statusBar.SetPadding(UiKit.Dp(16), 0, UiKit.Dp(16), 0);
-        statusBar.SetBackgroundColor(Palette.StatusBarBg);
-        var statusIcon = UiKit.Icon(this, Resource.Drawable.ic_check_circle, 13, Palette.Accent);
-        statusBar.AddView(statusIcon);
-        _statusLabel = UiKit.Text(this, _statusText, 11.5f, Palette.Text3);
-        _statusLabel.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(8), 0);
-        _statusLabel.Ellipsize = TextUtils.TruncateAt.End;
-        statusBar.AddView(_statusLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        _statusRight = UiKit.Text(this, string.Empty, 10.5f, Palette.Text4, mono: true);
-        statusBar.AddView(_statusRight);
-        _mainColumn.AddView(statusBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(30)));
-
-        // 弹窗遮罩层与 Toast
-        _modalOverlay = new FrameLayout(this);
-        _modalOverlay.SetBackgroundColor(Palette.OverlayDim);
-        _modalOverlay.Visibility = ViewStates.Gone;
-        _modalOverlay.Click += (_, _) => CloseModal();
-        _root.AddView(_modalOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-    }
+    // 自适应壳层（侧栏 / 轨道 / 抽屉 / 顶栏 / 底栏 / 启动）见 MainActivity.Shell.cs。
 
     private static string WeekName(DayOfWeek day) => day switch
     {
@@ -342,116 +337,6 @@ public partial class MainActivity : Activity
         DayOfWeek.Saturday => "周六",
         _ => "周日",
     };
-
-    private void RebuildNav()
-    {
-        var animateIndicator = _indicatorInitialized && _lastNavPage != _page;
-        _lastNavPage = _page;
-        _navRow.RemoveAllViews();
-        _navItems.Clear();
-        foreach (var page in NavOrder)
-        {
-            if (page == AppPage.MiHoYo)
-                AddNavLabel("社区");
-            else if (page == AppPage.Records)
-                AddNavLabel("工作台");
-
-            var item = BuildNavItem(page);
-            _navItems[page] = item;
-            _navRow.AddView(item);
-        }
-
-        if (_navItems.TryGetValue(_page, out var active))
-        {
-            active.Post(() =>
-            {
-                var target = Math.Max(0, active.Left - UiKit.Dp(18));
-                _navScroll.SmoothScrollTo(target, 0);
-                PositionNavIndicator(active, animateIndicator && _motionEnabled);
-            });
-        }
-    }
-
-    private void PositionNavIndicator(NavItemView active, bool animate)
-    {
-        if (active.Width <= 0)
-        {
-            active.Post(() => PositionNavIndicator(active, false));
-            return;
-        }
-
-        var targetX = active.Left + active.Width / 2f - UiKit.Dpf(10);
-        _navIndicator.Alpha = 1f;
-        if (!_indicatorInitialized || !animate || !_motionEnabled)
-        {
-            _navIndicator.TranslationX = targetX;
-            _indicatorInitialized = true;
-            return;
-        }
-
-        var from = _navIndicator.TranslationX;
-        var animator = global::Android.Animation.ValueAnimator.OfFloat(from, targetX);
-        animator.SetDuration(320);
-        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.05f));
-        animator.Update += (_, e) =>
-        {
-            _navIndicator.TranslationX = (float)(e.Animation?.AnimatedValue ?? targetX);
-        };
-        animator.Start();
-        _indicatorInitialized = true;
-    }
-
-    private void AddNavLabel(string text)
-    {
-        var label = UiKit.Text(this, text, 10f, Palette.Text4);
-        label.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(4), 0);
-        label.Gravity = GravityFlags.CenterVertical;
-        _navRow.AddView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(40)));
-    }
-
-    private NavItemView BuildNavItem(AppPage page)
-    {
-        var active = page == _page;
-        var community = CommunityForPage(page);
-        int count;
-        string title;
-        if (community.HasValue)
-        {
-            count = _profile.Accounts.Count(a => a.Community == community.Value);
-            title = community.Value.DisplayName();
-        }
-        else if (page == AppPage.Overview)
-        {
-            count = _profile.Accounts.Count;
-            title = "总览";
-        }
-        else if (page == AppPage.Records)
-        {
-            count = -1;
-            title = "签到记录";
-        }
-        else
-        {
-            count = -1;
-            title = "设置";
-        }
-
-        var item = new NavItemView(this, page, title, count, active, _motionEnabled);
-        if (community.HasValue)
-            item.SetGameIcon(GameCatalog.RepresentativeKey(community.Value));
-        else
-            item.SetVectorIcon(page == AppPage.Overview ? Resource.Drawable.ic_overview
-                : page == AppPage.Records ? Resource.Drawable.ic_history
-                : Resource.Drawable.ic_settings);
-
-        item.Click += (_, _) =>
-        {
-            UiKit.Haptic(item);
-            if (_page != page)
-                SelectPage(page);
-        };
-        return item;
-    }
 
     private static Community? CommunityForPage(AppPage page) => page switch
     {
@@ -479,22 +364,27 @@ public partial class MainActivity : Activity
         _prefs.Edit()!.PutString("page", _page.ToString())!.Apply();
         if (page == AppPage.Skland)
             _deviceIds.WarmUp();
+        CloseDrawerImmediate();
         RebuildNav();
         RenderPage(animate: _motionEnabled);
+        if (page == AppPage.Overview)
+            MaybeAutoRefreshInfo();
     }
 
     private void SetStatus(string text)
     {
         _statusText = text;
-        _statusLabel.Text = text;
+        if (_appbar != null)
+            UpdateStatusBar();
     }
 
     private void UpdateStatusBar()
     {
-        _statusLabel.Text = _statusText;
-        _statusRight.Text = _lastValidationAt.HasValue
-            ? $"上次校验 {_lastValidationAt.Value.LocalDateTime:HH:mm}"
-            : string.Empty;
+        if (_appbar == null)
+            return;
+        UpdateAppbar();
+        UpdateSidebarStatus();
+        UpdateSlowStrip();
     }
 
     private void ShowToast(string text)
@@ -514,10 +404,11 @@ public partial class MainActivity : Activity
         toast.Elevation = UiKit.Dpf(8);
         toast.Alpha = 0f;
         toast.TranslationY = UiKit.Dpf(12);
+        var dockShowing = _dock != null && _dock.Visibility == ViewStates.Visible;
         var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
             Gravity = GravityFlags.Bottom | GravityFlags.CenterHorizontal,
-            BottomMargin = UiKit.Dp(48),
+            BottomMargin = UiKit.Dp(dockShowing ? 86 : 40),
             LeftMargin = UiKit.Dp(16),
             RightMargin = UiKit.Dp(16),
         };
@@ -561,39 +452,122 @@ public partial class MainActivity : Activity
 
     // ---------------- 弹窗框架 ----------------
 
-    private void OpenModal(Action<LinearLayout> builder, Action? onClose = null)
+    private void OpenModal(Action<LinearLayout> builder, Action? onClose = null, int maxWidthDp = 420)
     {
         UiKit.HideSoftKeyboard(this);
+        var sheet = _layoutMode == ShellLayout.Compact;
+        _modalIsSheet = sheet;
         _modalCard = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _modalCard.Background = UiKit.Gradient(Palette.ModalStart, Palette.ModalEnd, 16,
-            Palette.AccentTint(107), 1);
-        _modalCard.SetPadding(UiKit.Dp(18), UiKit.Dp(16), UiKit.Dp(18), UiKit.Dp(16));
+        var cardBg = new GradientDrawable();
+        cardBg.SetColor(Palette.Surface);
+        var radius = UiKit.Dpf(20);
+        if (sheet)
+        {
+            // Compact 底部弹层：仅上方圆角，贴底显示；内容统一放进内部滚动容器。
+            cardBg.SetCornerRadii(new float[] { radius, radius, radius, radius, 0, 0, 0, 0 });
+        }
+        else
+        {
+            cardBg.SetCornerRadius(radius);
+        }
+
+        cardBg.SetStroke(Math.Max(1, UiKit.Dp(1)), Palette.AccentTint(72));
+        _modalCard.Background = cardBg;
         _modalCard.Clickable = true;
         _modalCard.Elevation = UiKit.Dpf(16);
-        builder(_modalCard);
+
+        if (sheet)
+        {
+            var grabber = new View(this);
+            grabber.Background = UiKit.RoundRect(Palette.LineStrong, 999);
+            var grabLp = new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(4))
+            {
+                Gravity = GravityFlags.CenterHorizontal,
+                BottomMargin = UiKit.Dp(12),
+            };
+            _modalCard.AddView(grabber, grabLp);
+        }
+
+        _modalScroll = new MaxHeightScrollView(this)
+        {
+            VerticalScrollBarEnabled = false,
+            FillViewport = false,
+        };
+        _modalContent = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        if (sheet)
+            _modalContent.SetPadding(UiKit.Dp(16), 0, UiKit.Dp(16), UiKit.Dp(18));
+        else
+            _modalContent.SetPadding(UiKit.Dp(18), UiKit.Dp(16), UiKit.Dp(18), UiKit.Dp(16));
+        _modalScroll.AddView(_modalContent, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        _modalCard.AddView(_modalScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        builder(_modalContent);
         _onModalClose = onClose;
         _modalGeneration++;
         _modalOverlay.RemoveAllViews();
         _modalOverlay.Alpha = 1f;
-        var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+
+        FrameLayout.LayoutParams lp;
+        if (sheet)
         {
-            Gravity = GravityFlags.Center,
-            LeftMargin = UiKit.Dp(16),
-            RightMargin = UiKit.Dp(16),
-        };
+            lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                Gravity = GravityFlags.Bottom,
+            };
+        }
+        else
+        {
+            var maxWidth = UiKit.Dp(maxWidthDp);
+            var screenWidth = Resources?.DisplayMetrics == null
+                ? maxWidth + UiKit.Dp(48)
+                : Resources.DisplayMetrics.WidthPixels;
+            var width = Math.Min(maxWidth, Math.Max(UiKit.Dp(280), screenWidth - UiKit.Dp(48)));
+            lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WrapContent)
+            {
+                Gravity = GravityFlags.Center,
+            };
+        }
+
         _modalOverlay.AddView(_modalCard, lp);
         _modalOverlay.Visibility = ViewStates.Visible;
+        UpdateDock();
+        UpdateModalMaxHeight();
+        _root.Post(() =>
+        {
+            UpdateModalMaxHeight();
+            EnsureFocusedVisibleInModal();
+        });
         if (_motionEnabled && UiKit.MotionEnabled)
         {
             _modalOverlay.Alpha = 0f;
             _modalCard.Alpha = 0f;
-            _modalCard.TranslationY = UiKit.Dpf(14);
-            _modalCard.ScaleX = 0.92f;
-            _modalCard.ScaleY = 0.92f;
+            if (sheet)
+            {
+                _modalCard.TranslationY = UiKit.Dpf(26);
+                _modalCard.ScaleX = 1f;
+                _modalCard.ScaleY = 1f;
+            }
+            else
+            {
+                _modalCard.TranslationY = UiKit.Dpf(14);
+                _modalCard.ScaleX = 0.92f;
+                _modalCard.ScaleY = 0.92f;
+            }
+
             _modalOverlay.Animate()?.Alpha(1f).SetDuration(180)
                 .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
-            _modalCard.Animate()?.Alpha(1f).TranslationY(0).ScaleX(1f).ScaleY(1f).SetDuration(280)
-                .SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.15f)).Start();
+            var cardAnim = _modalCard.Animate()?.Alpha(1f).TranslationY(0).SetDuration(280);
+            if (sheet)
+            {
+                cardAnim?.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+            }
+            else
+            {
+                cardAnim?.ScaleX(1f).ScaleY(1f)
+                    .SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.15f)).Start();
+            }
         }
         else
         {
@@ -612,6 +586,8 @@ public partial class MainActivity : Activity
         var generation = ++_modalGeneration;
         var card = _modalCard;
         _modalCard = null;
+        _modalScroll = null;
+        _modalContent = null;
         var callback = _onModalClose;
         _onModalClose = null;
         callback?.Invoke();
@@ -619,8 +595,17 @@ public partial class MainActivity : Activity
         {
             _modalOverlay.Animate()?.Alpha(0f).SetDuration(160)
                 .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
-            card.Animate()?.Alpha(0f).ScaleX(0.96f).ScaleY(0.96f).SetDuration(160)
-                .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
+            if (_modalIsSheet)
+            {
+                card.Animate()?.Alpha(0f).TranslationY(UiKit.Dpf(24)).SetDuration(160)
+                    .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
+            }
+            else
+            {
+                card.Animate()?.Alpha(0f).ScaleX(0.96f).ScaleY(0.96f).SetDuration(160)
+                    .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
+            }
+
             _modalOverlay.PostDelayed(() =>
             {
                 if (generation == _modalGeneration && _modalCard == null)
@@ -628,6 +613,7 @@ public partial class MainActivity : Activity
                     _modalOverlay.Visibility = ViewStates.Gone;
                     _modalOverlay.RemoveAllViews();
                     _modalOverlay.Alpha = 1f;
+                    UpdateDock();
                 }
             }, 170);
         }
@@ -635,6 +621,7 @@ public partial class MainActivity : Activity
         {
             _modalOverlay.Visibility = ViewStates.Gone;
             _modalOverlay.RemoveAllViews();
+            UpdateDock();
         }
     }
 
@@ -645,7 +632,97 @@ public partial class MainActivity : Activity
         _modalOverlay.RemoveAllViews();
         _modalOverlay.Alpha = 1f;
         _modalCard = null;
+        _modalScroll = null;
+        _modalContent = null;
+        _modalIsSheet = false;
         _onModalClose = null;
+        UpdateDock();
+    }
+
+    /// <summary>弹层最大高度：不超过可视区（已扣除系统栏 / 安全区 / 软键盘），内容在内部滚动。</summary>
+    private int GetVisibleContentHeight()
+    {
+        if (_root != null)
+        {
+            var height = _root.Height - _root.PaddingTop - _root.PaddingBottom;
+            if (height > 0)
+                return height;
+            var metrics = Resources?.DisplayMetrics;
+            return metrics == null
+                ? UiKit.Dp(480)
+                : Math.Max(UiKit.Dp(160), metrics.HeightPixels - _root.PaddingTop - _root.PaddingBottom);
+        }
+
+        var fallback = Resources?.DisplayMetrics;
+        return fallback == null ? UiKit.Dp(480) : fallback.HeightPixels;
+    }
+
+    private void UpdateModalMaxHeight()
+    {
+        if (_modalScroll == null)
+            return;
+        var visible = GetVisibleContentHeight();
+        var gap = UiKit.Dp(_modalIsSheet ? 24 : 32);
+        var grabber = _modalIsSheet ? UiKit.Dp(16) : 0;
+        var max = Math.Max(UiKit.Dp(160), visible - gap - grabber);
+        if (_modalScroll.MaxHeight != max)
+        {
+            _modalScroll.MaxHeight = max;
+            _modalScroll.RequestLayout();
+        }
+    }
+
+    private void OnRootInsetsChanged()
+    {
+        if (_root == null)
+            return;
+        _root.Post(() =>
+        {
+            UpdateModalMaxHeight();
+            _root.Post(EnsureFocusedVisibleInModal);
+        });
+    }
+
+    /// <summary>软键盘弹出 / 弹层高度变化后，把当前聚焦的输入框滚回可见区。</summary>
+    private void EnsureFocusedVisibleInModal()
+    {
+        if (_modalScroll == null)
+            return;
+        var focused = CurrentFocus;
+        if (focused == null || !IsDescendantOf(focused, _modalScroll))
+            return;
+        var viewport = _modalScroll.Height;
+        if (viewport <= 0)
+            return;
+        var rect = new Rect();
+        focused.GetDrawingRect(rect);
+        _modalScroll.OffsetDescendantRectToMyCoords(focused, rect);
+        var margin = UiKit.Dp(12);
+        var targetY = _modalScroll.ScrollY;
+        if (rect.Bottom > targetY + viewport - margin)
+            targetY = rect.Bottom - viewport + margin;
+        else if (rect.Top < targetY + margin)
+            targetY = rect.Top - margin;
+        targetY = Math.Max(0, targetY);
+        if (targetY == _modalScroll.ScrollY)
+            return;
+        if (_motionEnabled && UiKit.MotionEnabled)
+            _modalScroll.SmoothScrollTo(0, targetY);
+        else
+            _modalScroll.ScrollTo(0, targetY);
+    }
+
+    private static bool IsDescendantOf(View view, ViewGroup ancestor)
+    {
+        var parent = view.Parent as View;
+        while (parent != null)
+        {
+            if (ReferenceEquals(parent, ancestor))
+                return true;
+            parent = parent.Parent as View;
+        }
+
+        return false;
     }
 
     public override void OnBackPressed()
@@ -653,6 +730,12 @@ public partial class MainActivity : Activity
         if (_modalOverlay.Visibility == ViewStates.Visible)
         {
             CloseModal();
+            return;
+        }
+
+        if (_drawerOpen)
+        {
+            CloseDrawer();
             return;
         }
 
@@ -676,16 +759,23 @@ public partial class MainActivity : Activity
     {
         UiKit.MotionEnabled = _motionEnabled;
         UiKit.HapticsEnabled = _hapticsEnabled;
-        _aurora.MotionEnabled = _motionEnabled;
+        if (_aurora != null)
+            _aurora.MotionEnabled = _motionEnabled;
         if (_pulseView != null)
             _pulseView.MotionEnabled = _motionEnabled;
+        if (_launchView != null)
+            _launchView.SetMotion(_motionEnabled);
         PersistPrefs();
+        if (_appbar != null)
+            UpdateStatusBar();
     }
 
     private void ApplyThemeMode(string mode)
     {
         _themeMode = mode;
         _prefs.Edit()!.PutString("theme", mode)!.PutString("page", _page.ToString())!.Apply();
+        SyncApplicationNightMode(mode);
+        ApplyShellTheme();
         Recreate();
     }
 
@@ -703,7 +793,23 @@ public partial class MainActivity : Activity
                 int top = insets.SystemWindowInsetTop;
                 int bottom = insets.SystemWindowInsetBottom;
 #pragma warning restore CA1422
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+                {
+                    try
+                    {
+#pragma warning disable CA1416
+                        var ime = insets.GetInsets(WindowInsets.Type.Ime());
+#pragma warning restore CA1416
+                        bottom = Math.Max(bottom, ime.Bottom);
+                    }
+                    catch
+                    {
+                        // IME insets 不可用时退回系统栏 inset
+                    }
+                }
+
                 v.SetPadding(0, top, 0, bottom);
+                _activity.OnRootInsetsChanged();
             }
 
             return insets;
@@ -727,113 +833,4 @@ public sealed class PageScrollView : ScrollView
     }
 }
 
-/// <summary>导航项：图标/官方游戏图标 + 文案 + 数量，选中时极光柔光底 + 3px 左亮条。</summary>
-public sealed class NavItemView : LinearLayout
-{
-    private readonly View _bar;
-    private readonly ImageView? _vector;
-    private readonly GameIconView? _game;
-    private readonly TextView _label;
-    private readonly bool _active;
 
-    public NavItemView(Context context, AppPage page, string title, int count, bool active, bool motion)
-        : base(context)
-    {
-        _active = active;
-        Orientation = Orientation.Horizontal;
-        SetGravity(GravityFlags.CenterVertical);
-        Clickable = true;
-        Focusable = true;
-        SetPadding(UiKit.Dp(8), 0, UiKit.Dp(12), 0);
-        LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(42))
-        {
-            RightMargin = UiKit.Dp(4),
-        };
-
-        _bar = new View(context);
-        _bar.SetBackgroundColor(Palette.Accent);
-        _bar.Visibility = active ? ViewStates.Visible : ViewStates.Invisible;
-        var barLp = new LinearLayout.LayoutParams(UiKit.Dp(3), UiKit.Dp(20)) { RightMargin = UiKit.Dp(7) };
-        AddView(_bar, barLp);
-
-        _vector = new ImageView(context);
-        _vector.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20));
-        AddView(_vector);
-
-        _game = new GameIconView(context) { LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) };
-        _game.Visibility = ViewStates.Gone;
-        AddView(_game);
-
-        _label = UiKit.Text(context, title, 13f, active ? Palette.NavActiveText : Palette.Text2, bold: active);
-        _label.SetPadding(UiKit.Dp(7), 0, 0, 0);
-        AddView(_label);
-
-        if (count >= 0)
-        {
-            var badge = UiKit.Text(context, count.ToString(), 11f, active ? Palette.Accent : Palette.Text3, mono: true);
-            badge.SetPadding(UiKit.Dp(6), UiKit.Dp(1), UiKit.Dp(6), UiKit.Dp(1));
-            badge.Background = UiKit.RoundRect(active ? Palette.AccentTint(33) : Palette.InkAlpha(13), 999,
-                active ? Palette.AccentTint(56) : Palette.InkAlpha(13), 1);
-            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-            {
-                LeftMargin = UiKit.Dp(6),
-            };
-            AddView(badge, lp);
-        }
-
-        if (active)
-        {
-            Background = UiKit.Ripple(UiKit.Gradient(Palette.AccentTint(46), Palette.AccentTint(9), 9,
-                Palette.AccentTint(64), 1), Palette.AccentSoft, 9);
-        }
-        else
-        {
-            Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 9), Palette.InkAlpha(18), 9);
-        }
-
-    }
-
-    public override bool DispatchTouchEvent(MotionEvent? e)
-    {
-        if (e != null && !_active && UiKit.MotionEnabled)
-        {
-            switch (e.ActionMasked)
-            {
-                case MotionEventActions.Down:
-                    Animate()?.ScaleX(0.96f).ScaleY(0.96f).SetDuration(90).Start();
-                    break;
-                case MotionEventActions.Up:
-                case MotionEventActions.Cancel:
-                    Animate()?.ScaleX(1f).ScaleY(1f).SetDuration(180)
-                        .SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f)).Start();
-                    break;
-            }
-        }
-
-        return base.DispatchTouchEvent(e);
-    }
-
-    public void SetVectorIcon(int resId)
-    {
-        if (_vector != null)
-        {
-            _vector.SetImageResource(resId);
-            _vector.SetColorFilter(_active ? Palette.Accent : Palette.Text3, PorterDuff.Mode.SrcIn);
-            _vector.Visibility = ViewStates.Visible;
-        }
-
-        if (_game != null)
-            _game.Visibility = ViewStates.Gone;
-    }
-
-    public void SetGameIcon(string key)
-    {
-        if (_vector != null)
-            _vector.Visibility = ViewStates.Gone;
-        if (_game != null)
-        {
-            _game.SetGame(key);
-            _game.Visibility = ViewStates.Visible;
-        }
-    }
-}

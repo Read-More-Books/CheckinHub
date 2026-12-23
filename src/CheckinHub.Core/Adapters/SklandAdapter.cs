@@ -22,7 +22,7 @@ namespace CheckinHub.Core.Adapters;
 ///     版面：1 明日方舟、2 来自星尘、3 明日方舟：终末地、4 泡姆泡姆、100 纳斯特港、101 开拓芯。
 /// 签名：md5(hmac_sha256(token, path + query + body + timestamp + headerJson))，timestamp 用服务器 Date 头校准。
 /// </summary>
-public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
+public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameInfoProvider
 {
     private const string AsBase = "https://as.hypergryph.com";
     private const string ZonaiBase = "https://zonai.skland.com";
@@ -890,6 +890,552 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter
         }
 
         return string.Join("、", parts.Distinct());
+    }
+
+    // ---------------- 游戏内实时数据（明日方舟 / 终末地） ----------------
+
+    public async Task<IReadOnlyList<GameInfoSnapshot>> QueryGameInfoAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<GameInfoSnapshot>();
+        var roles = account.Roles
+            .Where(r => IsArknightsRole(r) || IsEndfieldRole(r))
+            .ToList();
+        if (roles.Count == 0)
+            return snapshots;
+
+        foreach (var role in roles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var endfield = IsEndfieldRole(role);
+            var snapshot = new GameInfoSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? (endfield ? "明日方舟：终末地" : "明日方舟") : role.Game,
+                GameKey = endfield ? "endfield" : "arknights",
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+
+            try
+            {
+                if (endfield)
+                {
+                    if (string.IsNullOrWhiteSpace(role.Uid) || string.IsNullOrWhiteSpace(role.Region))
+                    {
+                        snapshot.State = InfoState.Error;
+                        snapshot.Error = "终末地角色信息不完整（缺少 roleId/serverId），请先校验登录态";
+                    }
+                    else
+                    {
+                        var path = "/web/v1/game/endfield/card/detail"
+                                   + $"?roleId={Uri.EscapeDataString(role.Uid)}&serverId={Uri.EscapeDataString(role.Region)}";
+                        var response = await SendSignedWithRetryAsync(account, HttpMethod.Get, path, null, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        ParseEndfieldDetail(response, snapshot);
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(role.Uid))
+                    {
+                        snapshot.State = InfoState.Error;
+                        snapshot.Error = "明日方舟角色缺少 UID，请先校验登录态";
+                    }
+                    else
+                    {
+                        var path = "/api/v1/game/player/info?uid=" + Uri.EscapeDataString(role.Uid);
+                        var response = await SendSignedWithRetryAsync(account, HttpMethod.Get, path, null, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        ParseArknightsInfo(response, snapshot);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                snapshot.State = InfoState.Error;
+                snapshot.Error = "查询失败：" + ex.Message;
+            }
+
+            snapshots.Add(snapshot);
+            if (role != roles[^1])
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+        }
+
+        return snapshots;
+    }
+
+    private static bool IsArknightsRole(RoleInfo role)
+    {
+        var key = (role.GameKey ?? string.Empty).ToLowerInvariant();
+        if (key == "arknights") return true;
+        if (key == "endfield") return false;
+        var name = role.Game ?? string.Empty;
+        return name.Contains("明日方舟", StringComparison.Ordinal) && !name.Contains("终末地", StringComparison.Ordinal);
+    }
+
+    private static bool IsEndfieldRole(RoleInfo role)
+    {
+        var key = (role.GameKey ?? string.Empty).ToLowerInvariant();
+        if (key.Contains("endfield", StringComparison.Ordinal)) return true;
+        return (role.Game ?? string.Empty).Contains("终末地", StringComparison.Ordinal);
+    }
+
+    private static void ParseArknightsInfo(ApiResponse response, GameInfoSnapshot snapshot)
+    {
+        var code = ReadInt(response.Json?["code"]);
+        if (code != 0)
+        {
+            snapshot.State = IsAuthExpired(response) ? InfoState.AuthExpired : InfoState.Error;
+            snapshot.Error = IsAuthExpired(response)
+                ? "登录状态已过期，需要重新登录"
+                : $"查询失败：{Describe(response)}";
+            return;
+        }
+
+        var data = response.Json?["data"];
+        var status = data?["status"];
+        var ap = status?["ap"];
+        var current = InfoInt(ap?["current"]);
+        var max = InfoInt(ap?["max"]);
+        if (max <= 0)
+        {
+            snapshot.State = InfoState.Error;
+            snapshot.Error = "接口未返回理智数据";
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var fullAt = InfoLong(ap?["completeRecoveryTime"]);
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "理智",
+            Current = current,
+            Max = max,
+            RecoverSeconds = current >= max ? 0 : (int)Math.Max(0, fullAt - now),
+            IsPrimary = true,
+        });
+
+        AddSklandProgress(snapshot, "每日任务", data?["routine"]?["daily"], "每日");
+        AddSklandProgress(snapshot, "每周任务", data?["routine"]?["weekly"], "每周");
+        AddSklandProgress(snapshot, "剿灭作战", data?["campaign"]?["reward"], "每周");
+
+        if (data?["recruit"] is JsonArray recruit && recruit.Count > 0)
+        {
+            var completed = 0;
+            var ongoing = 0;
+            foreach (var slot in recruit)
+            {
+                if (slot == null)
+                    continue;
+                var state = InfoInt(slot["state"]);
+                var finish = InfoLong(slot["finishTs"]);
+                if (state != 2)
+                    completed++;
+                else if (finish > now)
+                    ongoing++;
+            }
+
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "公开招募",
+                Current = completed,
+                Max = recruit.Count,
+                Period = "实时",
+                Completed = completed >= recruit.Count,
+                Detail = ongoing > 0 ? $"已完成 {completed} · 进行中 {ongoing}" : $"已完成 {completed}",
+            });
+        }
+
+        // 保全派驻奖励进度（tower.reward）
+        var towerReward = data?["tower"]?["reward"];
+        if (towerReward != null)
+        {
+            var higher = towerReward["higherItem"];
+            var lower = towerReward["lowerItem"];
+            var higherCurrent = InfoInt(higher?["current"]);
+            var higherTotal = InfoInt(higher?["total"]);
+            var lowerCurrent = InfoInt(lower?["current"]);
+            var lowerTotal = InfoInt(lower?["total"]);
+            if (higherTotal > 0 && higherCurrent < higherTotal || lowerTotal > 0 && lowerCurrent < lowerTotal)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "保全派驻奖励",
+                    Current = higherCurrent,
+                    Max = higherTotal,
+                    Period = "定期",
+                    Completed = higherTotal > 0 && higherCurrent >= higherTotal,
+                    Detail = lowerTotal > 0 ? $"基础奖励 {lowerCurrent}/{lowerTotal}" : string.Empty,
+                });
+            }
+        }
+
+        // 活动关卡进度（player/info 的 activity + activityInfoMap，与森空岛 App「活动列表」同源）
+        ParseArknightsActivities(data, snapshot);
+
+        snapshot.State = InfoState.Ok;
+        snapshot.Error = string.Empty;
+    }
+
+    private static void ParseArknightsActivities(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data?["activity"] is not JsonArray activities || activities.Count == 0)
+            return;
+        var infoMap = data["activityInfoMap"] as JsonObject;
+        var added = 0;
+        // 接口按历史顺序返回，倒序取最近的 SideStory / 插曲 / 故事集之外的活动，最多 8 条。
+        for (var i = activities.Count - 1; i >= 0 && added < 8; i--)
+        {
+            if (activities[i] is not JsonObject act)
+                continue;
+            var actId = Str(act["actId"]);
+            if (actId.Length == 0)
+                continue;
+            var info = infoMap?[actId];
+            var name = Str(info["name"]);
+            var type = Str(info["type"]);
+            if (name.Length == 0 || type.Equals("MINISTORY", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var cleared = 0;
+            var total = 0;
+            if (act["zones"] is JsonArray zones)
+            {
+                foreach (var zone in zones)
+                {
+                    cleared += InfoInt(zone?["clearedStage"]);
+                    total += InfoInt(zone?["totalStage"]);
+                }
+            }
+
+            if (total <= 0)
+                continue;
+
+            var replicate = InfoBool(info["isReplicate"]);
+            var period = replicate ? "复刻活动" : type.ToUpperInvariant() switch
+            {
+                "BRANCHLINE" => "插曲",
+                _ => "活动",
+            };
+            var completed = cleared >= total;
+            snapshot.Events.Add(new ProgressStat
+            {
+                Label = name,
+                Current = cleared,
+                Max = total,
+                Period = period,
+                Completed = completed,
+                Detail = completed ? "已通关" : "进行中",
+            });
+            added++;
+        }
+    }
+
+    private static void ParseEndfieldDetail(ApiResponse response, GameInfoSnapshot snapshot)
+    {
+        var code = ReadInt(response.Json?["code"]);
+        if (code != 0)
+        {
+            snapshot.State = IsAuthExpired(response) ? InfoState.AuthExpired : InfoState.Error;
+            snapshot.Error = IsAuthExpired(response)
+                ? "登录状态已过期，需要重新登录"
+                : $"查询失败：{Describe(response)}";
+            return;
+        }
+
+        var detail = response.Json?["data"]?["detail"];
+        var dungeon = detail?["dungeon"];
+        var current = InfoInt(dungeon?["curStamina"]);
+        var max = InfoInt(dungeon?["maxStamina"]);
+        if (max <= 0)
+        {
+            snapshot.State = InfoState.Error;
+            snapshot.Error = "接口未返回理智数据";
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var fullAt = InfoLong(dungeon?["maxTs"]);
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "理智",
+            Current = current,
+            Max = max,
+            RecoverSeconds = current >= max ? 0 : (int)Math.Max(0, fullAt - now),
+            IsPrimary = true,
+        });
+
+        var daily = detail?["dailyMission"];
+        var dailyCurrent = InfoInt(daily?["dailyActivation"]);
+        var dailyMax = InfoInt(daily?["maxDailyActivation"]);
+        if (dailyMax > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每日任务",
+                Current = dailyCurrent,
+                Max = dailyMax,
+                Period = "每日",
+                Completed = dailyCurrent >= dailyMax,
+            });
+        }
+
+        var weekly = detail?["weeklyMission"];
+        var weeklyCurrent = InfoInt(weekly?["score"]);
+        var weeklyMax = InfoInt(weekly?["total"]);
+        if (weeklyMax > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每周任务",
+                Current = weeklyCurrent,
+                Max = weeklyMax,
+                Period = "每周",
+                Completed = weeklyCurrent >= weeklyMax,
+            });
+        }
+
+        var bp = detail?["bpSystem"];
+        var bpCurrent = InfoInt(bp?["curLevel"]);
+        var bpMax = InfoInt(bp?["maxLevel"]);
+        if (bpMax > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "通行证等级",
+                Current = bpCurrent,
+                Max = bpMax,
+                Period = "长期",
+                Completed = bpCurrent >= bpMax,
+            });
+        }
+
+        // 蚀像寻遗活动进度（card/detail 的 seekSuspicion，与森空岛 App 活动数据同源）
+        var seek = detail?["seekSuspicion"];
+        var seekCurrent = InfoInt(seek?["count"]);
+        var seekTotal = InfoInt(seek?["total"]);
+        if (seekTotal > 0)
+        {
+            var seekDone = seekCurrent >= seekTotal;
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "蚀像寻遗",
+                Current = seekCurrent,
+                Max = seekTotal,
+                Period = "活动",
+                Completed = seekDone,
+                Detail = seekDone ? "已完成" : "进行中",
+            });
+        }
+
+        // 战争回响：按当前时间挑进行中的赛季/轮换，展示星级进度。
+        var warEchoes = detail?["warEchoes"];
+        if (warEchoes?["seasons"] is JsonArray seasons && seasons.Count > 0)
+        {
+            var nowTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var currentTs = InfoLong(detail?["currentTs"]);
+            var reference = currentTs > 0 ? currentTs : nowTs;
+            JsonObject? activeSeason = null;
+            JsonObject? fallbackSeason = null;
+            foreach (var s in seasons.OfType<JsonObject>())
+            {
+                fallbackSeason ??= s;
+                var start = InfoLong(s["startTs"]);
+                var end = InfoLong(s["endTs"]);
+                if (start > 0 && end > 0 && start <= reference && reference <= end)
+                {
+                    activeSeason = s;
+                    break;
+                }
+            }
+
+            var season = activeSeason ?? fallbackSeason;
+            if (season != null)
+            {
+                JsonObject? week = null;
+                if (season["weeks"] is JsonArray weeks)
+                {
+                    foreach (var w in weeks.OfType<JsonObject>())
+                    {
+                        var start = InfoLong(w["startTs"]);
+                        var end = InfoLong(w["endTs"]);
+                        if (start > 0 && end > 0 && start <= reference && reference <= end)
+                        {
+                            week = w;
+                            break;
+                        }
+                    }
+                    week ??= weeks.OfType<JsonObject>().LastOrDefault();
+                }
+
+                var stars = week != null ? InfoInt(week["stars"]) : InfoInt(season["stars"]);
+                var maxStars = 0;
+                if (week?["dungeonGroups"] is JsonArray groups)
+                    maxStars = groups.Count * 3;
+                if (maxStars <= 0)
+                    maxStars = 9;
+                var seasonName = Str(season["name"]);
+                var weekName = Str(week?["name"]);
+                var rating = stars >= 9 ? "S+" : stars >= 7 ? "A" : stars >= 5 ? "B" : stars >= 3 ? "C" : stars >= 1 ? "D" : "--";
+                snapshot.Events.Add(new ProgressStat
+                {
+                    Label = "战争回响",
+                    Current = stars,
+                    Max = maxStars,
+                    Period = "活动",
+                    Completed = stars >= maxStars,
+                    Detail = string.Join(" · ", new[] { seasonName, weekName, "评级 " + rating }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                    StartTimestamp = InfoLong(week?["startTs"]),
+                    EndTimestamp = InfoLong(week?["endTs"]),
+                });
+            }
+        }
+
+        // 凶行揭明（indieHard）：按小组统计已通关关卡数。
+        var indieGroups = detail?["indieHard"]?["indieHardGroups"] as JsonArray;
+        if (indieGroups != null)
+        {
+            var addedGroups = 0;
+            foreach (var group in indieGroups.OfType<JsonObject>())
+            {
+                if (addedGroups >= 2)
+                    break;
+                var passed = 0;
+                var totalDungeons = 0;
+                if (group["dungeonGroups"] is JsonArray dungeonGroups)
+                {
+                    foreach (var dg in dungeonGroups.OfType<JsonObject>())
+                    {
+                        if (dg["dungeons"] is not JsonArray dungeons)
+                            continue;
+                        foreach (var dungeonObj in dungeons.OfType<JsonObject>())
+                        {
+                            totalDungeons++;
+                            if (InfoBool(dungeonObj["isPass"]))
+                                passed++;
+                        }
+                    }
+                }
+
+                if (totalDungeons <= 0)
+                    continue;
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "凶行揭明",
+                    Current = passed,
+                    Max = totalDungeons,
+                    Period = "活动",
+                    Completed = passed >= totalDungeons,
+                    Detail = Str(group["name"]),
+                });
+                addedGroups++;
+            }
+        }
+
+        snapshot.State = InfoState.Ok;
+        snapshot.Error = string.Empty;
+    }
+
+    private static bool InfoBool(JsonNode? node)
+    {
+        if (node == null)
+            return false;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<bool>(out var b))
+                    return b;
+                if (value.TryGetValue<int>(out var i))
+                    return i != 0;
+                if (value.TryGetValue<long>(out var l))
+                    return l != 0;
+                if (value.TryGetValue<string>(out var s))
+                    return s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1";
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的布尔值
+        }
+
+        return false;
+    }
+
+    private static void AddSklandProgress(GameInfoSnapshot snapshot, string label, JsonNode? node, string period)
+    {
+        if (node == null)
+            return;
+        var current = InfoInt(node["current"]);
+        var total = InfoInt(node["total"]);
+        if (total <= 0)
+            return;
+        snapshot.Activities.Add(new ProgressStat
+        {
+            Label = label,
+            Current = current,
+            Max = total,
+            Period = period,
+            Completed = current >= total,
+        });
+    }
+
+    private static int InfoInt(JsonNode? node)
+    {
+        if (node == null)
+            return 0;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<int>(out var i))
+                    return i;
+                if (value.TryGetValue<long>(out var l))
+                    return (int)l;
+                if (value.TryGetValue<double>(out var d))
+                    return (int)d;
+                if (value.TryGetValue<string>(out var s) && int.TryParse(s, out var parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的数字
+        }
+
+        return 0;
+    }
+
+    private static long InfoLong(JsonNode? node)
+    {
+        if (node == null)
+            return 0;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<long>(out var l))
+                    return l;
+                if (value.TryGetValue<int>(out var i))
+                    return i;
+                if (value.TryGetValue<string>(out var s) && long.TryParse(s, out var parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的时间戳
+        }
+
+        return 0;
     }
 
     // ---------------- 内部 ----------------

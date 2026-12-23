@@ -17,9 +17,12 @@ namespace CheckinHub.Core.Adapters;
 ///   · 手动导入 Cookie。
 /// 签到：米游社社区打卡（bbs signIn）+ 游戏签到福利（api-takumi luna info/sign，需 DS + x-rpc-signgame）。
 /// </summary>
-public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter
+public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameInfoProvider, IBattleRecordProvider
 {
     private const string BbsVersion = "2.106.2";
+    private const string RecordBase = "https://api-takumi-record.mihoyo.com";
+    private const string RecordSalt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
+    private const string RecordAppVersion = "2.11.1";
     private const string QrVersion = "2.90.1";
     private const string AppId = "bll8iq97cem8";
     private const string WebSalt = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK";
@@ -917,6 +920,1281 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter
 
         return outcomes;
     }
+
+    // ---------------- 游戏内实时数据（便笺 / 活动日历） ----------------
+
+    public async Task<IReadOnlyList<GameInfoSnapshot>> QueryGameInfoAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<GameInfoSnapshot>();
+        await EnsureCookieAsync(account, cancellationToken).ConfigureAwait(false);
+        var cookie = account.Secret("cookie");
+        var deviceId = EnsureDeviceId(account);
+        var deviceFp = EnsureDeviceFp(account);
+        if (string.IsNullOrWhiteSpace(cookie))
+            return snapshots;
+
+        var roles = account.Roles
+            .Where(role => ResolveInfoBiz(role) is { } biz && biz is "hk4e_cn" or "hkrpg_cn" or "nap_cn" or "bh3_cn")
+            .ToList();
+        foreach (var role in roles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var biz = ResolveInfoBiz(role)!;
+            var game = Games.FirstOrDefault(g => g.Biz == biz);
+            var snapshot = new GameInfoSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? game?.Name ?? biz : role.Game,
+                GameKey = biz,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+
+            var noteQuery = $"lang=zh-cn&role_id={Uri.EscapeDataString(role.Uid)}&server={Uri.EscapeDataString(role.Region)}";
+            var notePath = biz switch
+            {
+                "hk4e_cn" => "/game_record/app/genshin/api/dailyNote",
+                "hkrpg_cn" => "/game_record/app/hkrpg/api/note",
+                "nap_cn" => "/event/game_record_zzz/api/zzz/note",
+                _ => "/game_record/app/honkai3rd/api/note",
+            };
+
+            (InfoState State, string Error) noteResult;
+            try
+            {
+                var note = await RecordGetAsync(notePath, noteQuery, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                if (note.RetCode == 0)
+                {
+                    noteResult = biz switch
+                    {
+                        "hk4e_cn" => ParseGenshinNote(note.Json?["data"], snapshot),
+                        "hkrpg_cn" => ParseStarRailNote(note.Json?["data"], snapshot),
+                        "nap_cn" => ParseZzzNote(note.Json?["data"], snapshot),
+                        _ => ParseHonkai3Note(note.Json?["data"], snapshot),
+                    };
+                }
+                else
+                {
+                    noteResult = DescribeNoteFailure(note);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                noteResult = (InfoState.Error, "查询失败：" + ex.Message);
+            }
+
+            snapshot.State = noteResult.State;
+            snapshot.Error = noteResult.Error;
+
+            // 活动日历与便笺相互独立：便笺被风控时仍尽量展示可用的活动信息。
+            try
+            {
+                var events = biz switch
+                {
+                    "hk4e_cn" => await QueryGenshinEventsAsync(role, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false),
+                    "hkrpg_cn" => await QueryStarRailEventsAsync(role, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false),
+                    "nap_cn" => await QueryZzzEventsAsync(role, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false),
+                    _ => new List<ProgressStat>(),
+                };
+                if (events.Count > 0)
+                    snapshot.Events.AddRange(events);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // 活动日历失败不影响便笺结果
+            }
+
+            if (snapshot.State != InfoState.Ok && snapshot.Events.Count > 0)
+                snapshot.State = InfoState.Partial;
+            snapshots.Add(snapshot);
+
+            if (role != roles[^1])
+                await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        }
+
+        return snapshots;
+    }
+
+    // ---------------- 终局战绩（深渊 / 混沌回忆 / 虚构叙事 / 末日幻影 / 式舆防卫战） ----------------
+
+    public async Task<IReadOnlyList<BattleRecordSnapshot>> QueryBattleRecordsAsync(
+        AccountRecord account, CancellationToken cancellationToken)
+    {
+        var snapshots = new List<BattleRecordSnapshot>();
+        await EnsureCookieAsync(account, cancellationToken).ConfigureAwait(false);
+        var cookie = account.Secret("cookie");
+        var deviceId = EnsureDeviceId(account);
+        var deviceFp = EnsureDeviceFp(account);
+        if (string.IsNullOrWhiteSpace(cookie))
+            return snapshots;
+
+        var roles = account.Roles
+            .Where(role => ResolveInfoBiz(role) is { } biz && biz is "hk4e_cn" or "hkrpg_cn" or "nap_cn")
+            .ToList();
+        foreach (var role in roles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var biz = ResolveInfoBiz(role)!;
+            var game = Games.FirstOrDefault(g => g.Biz == biz);
+            var snapshot = new BattleRecordSnapshot
+            {
+                AccountId = account.Id,
+                Community = Community,
+                AccountName = account.DisplayName,
+                Game = string.IsNullOrWhiteSpace(role.Game) ? game?.Name ?? biz : role.Game,
+                GameKey = biz,
+                RoleName = role.Name,
+                Uid = role.Uid,
+                Server = role.Server,
+                FetchedAt = DateTimeOffset.Now,
+            };
+
+            try
+            {
+                switch (biz)
+                {
+                    case "hk4e_cn":
+                        await FillGenshinBattleAsync(role, snapshot, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "hkrpg_cn":
+                        await FillStarRailBattleAsync(role, snapshot, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "nap_cn":
+                        await FillZzzBattleAsync(role, snapshot, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                        break;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                snapshot.State = InfoState.Error;
+                snapshot.Error = "查询战绩失败：" + ex.Message;
+            }
+
+            snapshots.Add(snapshot);
+            if (role != roles[^1])
+                await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        }
+
+        return snapshots;
+    }
+
+    private static string SortedQuery(params (string Key, string Value)[] pairs)
+        => string.Join("&", pairs
+            .OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value ?? string.Empty)}"));
+
+    private static (InfoState State, string Error) DescribeBattleFailure(string modeName, ApiResponse response)
+    {
+        var code = response.RetCode;
+        if (IsAuthError(code))
+            return (InfoState.AuthExpired, "登录状态已过期，请重新登录");
+        if (code == 1034)
+            return (InfoState.VerificationRequired,
+                $"{modeName}被米游社验证系统阻挡（retcode 1034），请在米游社 App 完成「实时便笺」验证后重试");
+        if (code is 10035 or 5003 or 10041)
+            return (InfoState.VerificationRequired,
+                $"触发米游社安全验证（retcode {code}），请在米游社 App 完成「实时便笺」验证或稍后重试");
+        if (code == 10102)
+            return (InfoState.VerificationRequired,
+                $"该账号尚未开启实时便笺（retcode 10102），请在米游社 App 的「实时便笺」中开启后重试");
+        var message = string.IsNullOrWhiteSpace(response.Message) ? $"retcode {code}" : $"{response.Message}（retcode {code}）";
+        return (InfoState.Error, $"{modeName}查询失败：{message}");
+    }
+
+    private async Task FillGenshinBattleAsync(
+        RoleInfo role, BattleRecordSnapshot snapshot, string cookie, string deviceId, string deviceFp, CancellationToken ct)
+    {
+        var query = SortedQuery(
+            ("lang", "zh-cn"), ("role_id", role.Uid), ("schedule_type", "1"), ("server", role.Region));
+        var response = await RecordGetAsync("/game_record/app/genshin/api/spiralAbyss", query, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+        var mode = new EndgameMode { Key = "spiral_abyss", Name = "深境螺旋" };
+        if (response.RetCode != 0)
+        {
+            var (state, error) = DescribeBattleFailure("深境螺旋", response);
+            snapshot.State = state;
+            snapshot.Error = error;
+            mode.HasData = false;
+            mode.EmptyText = error;
+            snapshot.Modes.Add(mode);
+            return;
+        }
+
+        var data = response.Json?["data"];
+        var unlocked = data?["is_unlock"] == null || ReadBool(data["is_unlock"]);
+        var stars = ReadInt(data?["total_star"]);
+        var maxFloor = Str(data?["max_floor"]);
+        if (data == null || (!unlocked) || (stars == 0 && maxFloor.Length == 0))
+        {
+            mode.HasData = false;
+            mode.EmptyText = "本期暂无深境螺旋记录";
+        }
+        else
+        {
+            var scheduleId = ReadInt(data["schedule_id"]);
+            mode.HasData = true;
+            mode.PeriodName = scheduleId > 0 ? $"第 {scheduleId} 期" : "本期";
+            mode.Stars = stars;
+            mode.MaxStars = 36;
+            mode.Detail = maxFloor.Length > 0
+                ? $"最高 {maxFloor} · 战斗 {ReadInt(data["total_battle_times"])} 次"
+                : $"战斗 {ReadInt(data["total_battle_times"])} 次";
+            mode.StartTimestamp = ParseMiHoYoTime(data["start_time"]);
+            mode.EndTimestamp = ParseMiHoYoTime(data["end_time"]);
+        }
+
+        snapshot.Modes.Add(mode);
+        snapshot.State = InfoState.Ok;
+    }
+
+    private async Task FillStarRailBattleAsync(
+        RoleInfo role, BattleRecordSnapshot snapshot, string cookie, string deviceId, string deviceFp, CancellationToken ct)
+    {
+        var defs = new (string Path, string Key, string Name, int MaxStars)[]
+        {
+            ("challenge", "memory_of_chaos", "混沌回忆", 36),
+            ("challenge_story", "pure_fiction", "虚构叙事", 12),
+            ("challenge_boss", "apocalyptic_shadow", "末日幻影", 12),
+        };
+        var errors = new List<string>();
+        var failureState = InfoState.Ok;
+        for (var i = 0; i < defs.Length; i++)
+        {
+            var def = defs[i];
+            if (i > 0)
+                await Task.Delay(180, ct).ConfigureAwait(false);
+            var query = SortedQuery(
+                ("lang", "zh-cn"), ("need_all", "true"), ("role_id", role.Uid),
+                ("schedule_type", "1"), ("server", role.Region));
+            var response = await RecordGetAsync("/game_record/app/hkrpg/api/" + def.Path, query, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+            var mode = new EndgameMode { Key = def.Key, Name = def.Name };
+            if (response.RetCode != 0)
+            {
+                var (state, error) = DescribeBattleFailure(def.Name, response);
+                mode.HasData = false;
+                mode.EmptyText = error;
+                errors.Add(error);
+                if (failureState == InfoState.Ok || state == InfoState.AuthExpired)
+                    failureState = state;
+                snapshot.Modes.Add(mode);
+                continue;
+            }
+
+            var data = response.Json?["data"];
+            var hasData = data != null && (data["has_data"] == null || ReadBool(data["has_data"]));
+            if (!hasData)
+            {
+                mode.HasData = false;
+                mode.EmptyText = "本期暂无记录";
+                snapshot.Modes.Add(mode);
+                continue;
+            }
+
+            JsonObject? group = null;
+            if (data!["groups"] is JsonArray groups && groups.Count > 0)
+            {
+                group = groups.OfType<JsonObject>().FirstOrDefault(g => Str(g["status"]).Equals("Running", StringComparison.OrdinalIgnoreCase))
+                        ?? groups.OfType<JsonObject>().FirstOrDefault();
+            }
+
+            var scheduleId = ReadInt(group?["schedule_id"] ?? data["schedule_id"]);
+            var groupName = Str(group?["name_mi18n"]);
+            var maxFloor = Str(data["max_floor"]);
+            mode.HasData = true;
+            mode.PeriodName = groupName.Length > 0
+                ? (scheduleId > 0 ? $"{groupName} · 第 {scheduleId} 期" : groupName)
+                : (scheduleId > 0 ? $"第 {scheduleId} 期" : "本期");
+            mode.Stars = ReadInt(data["star_num"]);
+            mode.MaxStars = def.MaxStars;
+            mode.Detail = maxFloor.Length > 0 ? maxFloor : $"战斗 {ReadInt(data["battle_num"])} 次";
+            if (def.Key == "apocalyptic_shadow" && group != null)
+            {
+                var boss = Str(group["upper_boss"]?["name_mi18n"]);
+                if (boss.Length > 0)
+                    mode.Detail += " · 首领 " + boss;
+            }
+            mode.StartTimestamp = ParseMiHoYoTime(group?["begin_time"] ?? data["begin_time"]);
+            mode.EndTimestamp = ParseMiHoYoTime(group?["end_time"] ?? data["end_time"]);
+            snapshot.Modes.Add(mode);
+        }
+
+        if (errors.Count > 0)
+        {
+            snapshot.Error = errors[0];
+            snapshot.State = snapshot.Modes.Any(m => m.HasData) ? InfoState.Partial : failureState;
+        }
+        else
+        {
+            snapshot.State = InfoState.Ok;
+        }
+    }
+
+    private async Task FillZzzBattleAsync(
+        RoleInfo role, BattleRecordSnapshot snapshot, string cookie, string deviceId, string deviceFp, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        var failureState = InfoState.Ok;
+
+        // 式舆防卫战：实测必须使用 role_id/server（uid/region 会返回 -400005）。
+        var shiyuQuery = SortedQuery(
+            ("lang", "zh-cn"), ("role_id", role.Uid), ("schedule_type", "1"), ("server", role.Region));
+        var shiyuResponse = await RecordGetAsync("/event/game_record_zzz/api/zzz/hadal_info_v2", shiyuQuery, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+        var shiyuMode = new EndgameMode { Key = "shiyu_defense", Name = "式舆防卫战" };
+        if (shiyuResponse.RetCode != 0)
+        {
+            var (state, error) = DescribeBattleFailure("式舆防卫战", shiyuResponse);
+            shiyuMode.HasData = false;
+            shiyuMode.EmptyText = error;
+            errors.Add(error);
+            if (failureState == InfoState.Ok || state == InfoState.AuthExpired)
+                failureState = state;
+        }
+        else
+        {
+            var data = shiyuResponse.Json?["data"];
+            var ver = Str(data?["hadal_ver"]);
+            var info = data?[ver == "v2" ? "hadal_info_v2" : "hadal_info_v1"] as JsonObject;
+            if (info == null)
+            {
+                info = (data?["hadal_info_v2"] ?? data?["hadal_info_v1"]) as JsonObject;
+            }
+
+            var zoneId = ReadInt(info?["zone_id"] ?? info?["schedule_id"]);
+            var brief = info?["brief"] as JsonObject;
+            var floors = info?["all_floor_detail"] as JsonArray;
+            var hasData = info != null && (zoneId > 0 || brief != null || (floors?.Count ?? 0) > 0);
+            if (!hasData)
+            {
+                shiyuMode.HasData = false;
+                shiyuMode.EmptyText = "本期暂无式舆防卫战记录";
+            }
+            else
+            {
+                shiyuMode.HasData = true;
+                shiyuMode.PeriodName = zoneId > 0 ? $"第 {zoneId} 期" : "本期";
+                shiyuMode.StartTimestamp = ParseMiHoYoTime(info!["hadal_begin_time"] ?? info["start_time"]);
+                shiyuMode.EndTimestamp = ParseMiHoYoTime(info["hadal_end_time"] ?? info["end_time"]);
+                if (brief != null)
+                {
+                    var rating = Str(brief["rating"]);
+                    var score = ReadInt(brief["score"]);
+                    var maxScore = ReadInt(brief["max_score"]);
+                    shiyuMode.Score = score;
+                    shiyuMode.MaxScore = maxScore;
+                    var parts = new List<string>();
+                    if (rating.Length > 0)
+                        parts.Add("评级 " + rating);
+                    if (maxScore > 0)
+                        parts.Add($"{score}/{maxScore}");
+                    else if (score > 0)
+                        parts.Add("积分 " + score);
+                    if (ReadBool(info!["pass_fifth_floor"]))
+                        parts.Add("已过第五层");
+                    shiyuMode.Detail = parts.Count > 0 ? string.Join(" · ", parts) : "已通关";
+                }
+                else
+                {
+                    var maxLayer = ReadInt(info!["max_layer"]);
+                    var floorCount = floors?.Count ?? 0;
+                    shiyuMode.Detail = $"最高层 {maxLayer}" + (floorCount > 0 ? $" · {floorCount} 层" : string.Empty);
+                }
+            }
+        }
+        snapshot.Modes.Add(shiyuMode);
+
+        await Task.Delay(180, ct).ConfigureAwait(false);
+
+        // 危局强袭战：接口使用 uid/region。
+        var daQuery = SortedQuery(
+            ("lang", "zh-cn"), ("region", role.Region), ("schedule_type", "1"), ("uid", role.Uid));
+        var daResponse = await RecordGetAsync("/event/game_record_zzz/api/zzz/hadal_mem_detail_v2", daQuery, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+        var daMode = new EndgameMode { Key = "deadly_assault", Name = "危局强袭战" };
+        if (daResponse.RetCode != 0)
+        {
+            var (state, error) = DescribeBattleFailure("危局强袭战", daResponse);
+            daMode.HasData = false;
+            daMode.EmptyText = error;
+            errors.Add(error);
+            if (failureState == InfoState.Ok || state == InfoState.AuthExpired)
+                failureState = state;
+        }
+        else
+        {
+            var data = daResponse.Json?["data"];
+            var hasData = data != null && ReadBool(data["has_data"]);
+            if (!hasData)
+            {
+                daMode.HasData = false;
+                daMode.EmptyText = "本期暂无锡局强袭战记录";
+            }
+            else
+            {
+                var zoneId = ReadInt(data!["zone_id"]);
+                var stars = ReadInt(data["total_star"]);
+                var score = ReadInt(data["total_score"]);
+                var percent = ReadInt(data["rank_percent"]);
+                daMode.HasData = true;
+                daMode.PeriodName = zoneId > 0 ? $"第 {zoneId} 期" : "本期";
+                daMode.Stars = stars;
+                daMode.Score = score;
+                daMode.Detail = $"积分 {score} · {stars} 星" + (percent > 0 ? $" · 前 {percent / 100.0:0.0}%" : string.Empty);
+                daMode.StartTimestamp = ParseMiHoYoTime(data["start_time"]);
+                daMode.EndTimestamp = ParseMiHoYoTime(data["end_time"]);
+            }
+        }
+        snapshot.Modes.Add(daMode);
+
+        if (errors.Count > 0)
+        {
+            snapshot.Error = errors[0];
+            snapshot.State = snapshot.Modes.Any(m => m.HasData) ? InfoState.Partial : failureState;
+        }
+        else
+        {
+            snapshot.State = InfoState.Ok;
+        }
+    }
+
+    private static long ParseMiHoYoTime(JsonNode? node)
+    {
+        if (node == null)
+            return 0;
+        if (node is JsonObject obj && obj["year"] != null)
+        {
+            try
+            {
+                var dt = new DateTimeOffset(
+                    ReadInt(obj["year"]), ReadInt(obj["month"]), ReadInt(obj["day"]),
+                    ReadInt(obj["hour"]), ReadInt(obj["minute"]), ReadInt(obj["second"]),
+                    TimeSpan.FromHours(8));
+                return dt.ToUnixTimeSeconds();
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        var text = Str(node);
+        if (long.TryParse(text, out var ts))
+            return ts > 1_000_000_000_000L ? ts / 1000 : ts;
+        if (DateTime.TryParse(text, out var parsed))
+            return new DateTimeOffset(parsed, TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+        return 0;
+    }
+
+    private static string? ResolveInfoBiz(RoleInfo role)
+    {
+        var key = (role.GameKey ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(key))
+            return key;
+        var name = role.Game ?? string.Empty;
+        if (name.Contains("原神", StringComparison.Ordinal)) return "hk4e_cn";
+        if (name.Contains("星穹", StringComparison.Ordinal)) return "hkrpg_cn";
+        if (name.Contains("绝区", StringComparison.Ordinal)) return "nap_cn";
+        if (name.Contains("崩坏3", StringComparison.Ordinal) || name.Contains("崩坏三", StringComparison.Ordinal)) return "bh3_cn";
+        return null;
+    }
+
+    private static Dictionary<string, string> RecordHeaders(
+        string cookie, string body, string query, string deviceId, string deviceFp)
+        => new()
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Accept-Language"] = "zh-CN,en-US;q=0.8",
+            ["DS"] = Ds2(RecordSalt, body, query),
+            ["Cookie"] = cookie,
+            ["Origin"] = "https://act.mihoyo.com",
+            ["Referer"] = "https://act.mihoyo.com/",
+            ["User-Agent"] = MobileUserAgent,
+            ["x-rpc-app_version"] = RecordAppVersion,
+            ["x-rpc-client_type"] = "5",
+            ["x-rpc-device_id"] = deviceId,
+            ["x-rpc-device_fp"] = deviceFp,
+            ["X-Requested-With"] = "com.mihoyo.hyperion",
+        };
+
+    private static Task<ApiResponse> RecordGetAsync(
+        string path, string query, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        var url = RecordBase + path + (string.IsNullOrEmpty(query) ? string.Empty : "?" + query);
+        return HttpUtil.GetAsync(url, RecordHeaders(cookie, string.Empty, query, deviceId, deviceFp), cancellationToken);
+    }
+
+    private static Task<ApiResponse> RecordPostAsync(
+        string path, string body, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+        => HttpUtil.PostJsonAsync(RecordBase + path, body, RecordHeaders(cookie, body, string.Empty, deviceId, deviceFp), cancellationToken);
+
+    private static (InfoState State, string Error) DescribeNoteFailure(ApiResponse response)
+    {
+        var code = response.RetCode;
+        if (IsAuthError(code))
+            return (InfoState.AuthExpired, "登录状态已过期，请重新登录");
+        if (code == 1034)
+            return (InfoState.VerificationRequired,
+                "实时便笺被米游社验证系统阻挡（retcode 1034），请在米游社 App 打开「实时便笺」完成验证后重试");
+        if (code is 10035 or 5003 or 10041)
+            return (InfoState.VerificationRequired,
+                $"触发米游社安全验证（retcode {code}），请在米游社 App 打开「实时便笺」完成验证或稍后重试");
+        if (code == 10102)
+            return (InfoState.VerificationRequired,
+                "该账号尚未开启实时便笺（retcode 10102），请在米游社 App 的「实时便笺」中开启后重试");
+        var message = string.IsNullOrWhiteSpace(response.Message) ? $"retcode {code}" : $"{response.Message}（retcode {code}）";
+        return (InfoState.Error, $"查询实时数据失败：{message}");
+    }
+
+    private static (InfoState State, string Error) ParseGenshinNote(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data == null)
+            return (InfoState.Error, "实时便笺返回数据为空");
+        var currentResin = ReadInt(data["current_resin"]);
+        var maxResin = ReadInt(data["max_resin"]);
+        if (maxResin <= 0)
+            return (InfoState.Error, "实时便笺缺少树脂数据");
+
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "原粹树脂",
+            Current = currentResin,
+            Max = maxResin,
+            RecoverSeconds = currentResin >= maxResin ? 0 : ReadInt(data["resin_recovery_time"]),
+            IsPrimary = true,
+        });
+
+        var homeCoin = ReadInt(data["current_home_coin"]);
+        var maxHomeCoin = ReadInt(data["max_home_coin"]);
+        if (maxHomeCoin > 0)
+        {
+            snapshot.Resources.Add(new ResourceStat
+            {
+                Label = "洞天宝钱",
+                Current = homeCoin,
+                Max = maxHomeCoin,
+                RecoverSeconds = homeCoin >= maxHomeCoin ? 0 : ReadInt(data["home_coin_recovery_time"]),
+            });
+        }
+
+        var finishedTasks = ReadInt(data["finished_task_num"]);
+        var totalTasks = ReadInt(data["total_task_num"]);
+        if (totalTasks > 0)
+        {
+            var claimed = ReadBool(data["is_extra_task_reward_received"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每日委托",
+                Current = finishedTasks,
+                Max = totalTasks,
+                Period = "每日",
+                Completed = finishedTasks >= totalTasks,
+                Claimed = claimed,
+                Detail = claimed ? "奖励已领取" : finishedTasks >= totalTasks ? "奖励待领取" : string.Empty,
+            });
+        }
+
+        var remainDiscount = ReadInt(data["remain_resin_discount_num"]);
+        var maxDiscount = ReadInt(data["resin_discount_num_limit"]);
+        if (maxDiscount > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "周本减半剩余",
+                Current = remainDiscount,
+                Max = maxDiscount,
+                Period = "每周",
+                Completed = remainDiscount <= 0,
+                Detail = remainDiscount > 0 ? $"剩余 {remainDiscount} 次" : "本周已用完",
+            });
+        }
+
+        var maxExpeditions = ReadInt(data["max_expedition_num"]);
+        var expeditions = data["expeditions"] as JsonArray;
+        if (maxExpeditions > 0 || expeditions is { Count: > 0 })
+        {
+            var total = Math.Max(maxExpeditions, expeditions?.Count ?? 0);
+            var finished = 0;
+            var minRemain = 0;
+            if (expeditions != null)
+            {
+                foreach (var item in expeditions)
+                {
+                    var status = Str(item?["status"]);
+                    var remain = ReadInt(item?["remained_time"]);
+                    if (status.Equals("Finished", StringComparison.OrdinalIgnoreCase) || remain <= 0)
+                        finished++;
+                    else if (minRemain == 0 || remain < minRemain)
+                        minRemain = remain;
+                }
+            }
+
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "探索派遣",
+                Current = finished,
+                Max = total,
+                Period = "实时",
+                Completed = total > 0 && finished >= total,
+                Detail = finished >= total
+                    ? "可领取奖励"
+                    : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+            });
+        }
+
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private static (InfoState State, string Error) ParseStarRailNote(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data == null)
+            return (InfoState.Error, "实时便笺返回数据为空");
+        var current = ReadInt(data["current_stamina"]);
+        var max = ReadInt(data["max_stamina"]);
+        if (max <= 0)
+            return (InfoState.Error, "实时便笺缺少体力数据");
+
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "开拓力",
+            Current = current,
+            Max = max,
+            RecoverSeconds = current >= max ? 0 : ReadInt(data["stamina_recover_time"]),
+            IsPrimary = true,
+        });
+
+        if (data["current_reserve_stamina"] != null)
+        {
+            var reserve = ReadInt(data["current_reserve_stamina"]);
+            var full = ReadBool(data["is_reserve_stamina_full"]);
+            snapshot.Resources.Add(new ResourceStat
+            {
+                Label = "后备开拓力",
+                Current = reserve,
+                Text = reserve.ToString(),
+                Detail = full ? "已满" : "未满",
+            });
+        }
+
+        var train = ReadInt(data["current_train_score"]);
+        var maxTrain = ReadInt(data["max_train_score"]);
+        if (maxTrain > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每日实训",
+                Current = train,
+                Max = maxTrain,
+                Period = "每日",
+                Completed = train >= maxTrain,
+            });
+        }
+
+        var rogue = ReadInt(data["current_rogue_score"]);
+        var maxRogue = ReadInt(data["max_rogue_score"]);
+        if (maxRogue > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "模拟宇宙积分",
+                Current = rogue,
+                Max = maxRogue,
+                Period = "每周",
+                Completed = rogue >= maxRogue,
+            });
+        }
+
+        var tournMax = ReadInt(data["rogue_tourn_weekly_max"]);
+        if (tournMax > 0)
+        {
+            var tourn = ReadInt(data["rogue_tourn_weekly_cur"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "差分宇宙积分",
+                Current = tourn,
+                Max = tournMax,
+                Period = "每周",
+                Completed = tourn >= tournMax,
+            });
+        }
+
+        var cocoonLimit = ReadInt(data["weekly_cocoon_limit"]);
+        if (cocoonLimit > 0)
+        {
+            var remain = ReadInt(data["weekly_cocoon_cnt"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "历战余响剩余",
+                Current = remain,
+                Max = cocoonLimit,
+                Period = "每周",
+                Completed = remain <= 0,
+                Detail = remain > 0 ? $"可领取 {remain} 次" : "本周已领取",
+            });
+        }
+
+        var accepted = ReadInt(data["accepted_epedition_num"]);
+        var totalExp = ReadInt(data["total_expedition_num"]);
+        if (totalExp > 0)
+        {
+            var minRemain = 0;
+            if (data["expeditions"] is JsonArray expeditions)
+            {
+                foreach (var item in expeditions)
+                {
+                    var status = Str(item?["status"]);
+                    var remain = ReadInt(item?["remaining_time"]);
+                    if (!status.Equals("Finished", StringComparison.OrdinalIgnoreCase) && remain > 0 &&
+                        (minRemain == 0 || remain < minRemain))
+                        minRemain = remain;
+                }
+            }
+
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "探索派遣",
+                Current = accepted,
+                Max = totalExp,
+                Period = "实时",
+                Completed = accepted >= totalExp,
+                Detail = minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+            });
+        }
+
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private static (InfoState State, string Error) ParseZzzNote(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data == null)
+            return (InfoState.Error, "实时便笺返回数据为空");
+
+        var energy = data["energy"] ?? data["battery_charge"];
+        var energyCurrent = ReadNestedInt(energy, "current");
+        var energyMax = ReadNestedInt(energy, "max");
+        var restore = ReadInt(energy?["restore"]);
+        if (energyMax > 0)
+        {
+            snapshot.Resources.Add(new ResourceStat
+            {
+                Label = "电量",
+                Current = energyCurrent,
+                Max = energyMax,
+                RecoverSeconds = energyCurrent >= energyMax ? 0 : restore,
+                IsPrimary = true,
+            });
+        }
+
+        var vitality = data["vitality"] ?? data["engagement"];
+        var vitalityCurrent = ReadNestedInt(vitality, "current");
+        var vitalityMax = ReadNestedInt(vitality, "max");
+        if (vitalityMax > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每日活跃度",
+                Current = vitalityCurrent,
+                Max = vitalityMax,
+                Period = "每日",
+                Completed = vitalityCurrent >= vitalityMax,
+            });
+        }
+
+        var weekly = data["weekly_task"];
+        if (weekly != null)
+        {
+            var curPoint = ReadInt(weekly["cur_point"]);
+            var maxPoint = ReadInt(weekly["max_point"]);
+            if (maxPoint > 0)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "周常任务",
+                    Current = curPoint,
+                    Max = maxPoint,
+                    Period = "每周",
+                    Completed = curPoint >= maxPoint,
+                });
+            }
+        }
+
+        var cardSign = data["card_sign"];
+        if (cardSign != null)
+        {
+            var done = ReadBool(cardSign) || Str(cardSign).Equals("CardSignDone", StringComparison.OrdinalIgnoreCase);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "刮刮乐",
+                Current = done ? 1 : 0,
+                Max = 1,
+                Period = "每日",
+                Completed = done,
+                Detail = done ? "今日已完成" : "今日未完成",
+            });
+        }
+
+        var saleState = Str(data["vhs_sale"]?["sale_state"] ?? data["video_store_state"]);
+        if (!string.IsNullOrEmpty(saleState))
+        {
+            var detail = saleState switch
+            {
+                "SaleStateDone" => "收益可领取",
+                "SaleStateDoing" => "营业中",
+                "SaleStateNo" => "未开店",
+                _ => saleState,
+            };
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "录像店经营",
+                Period = "每日",
+                Completed = saleState == "SaleStateDone",
+                Detail = detail,
+            });
+        }
+
+        var hollow = data["hollow_zero"];
+        var bounty = hollow?["bounty_commission"];
+        if (bounty != null)
+        {
+            var num = ReadInt(bounty["num"]);
+            var total = ReadInt(bounty["total"]);
+            if (total > 0)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "零号空洞悬赏",
+                    Current = num,
+                    Max = total,
+                    Period = "每周",
+                    Completed = num >= total,
+                });
+            }
+        }
+
+        var survey = hollow?["survey_points"];
+        if (survey != null)
+        {
+            var num = ReadInt(survey["num"]);
+            var total = ReadInt(survey["total"]);
+            if (total > 0)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "调查点数",
+                    Current = num,
+                    Max = total,
+                    Period = "长期",
+                    Completed = ReadBool(survey["is_max_level"]),
+                });
+            }
+        }
+
+        var memberCard = data["member_card"];
+        if (memberCard != null)
+        {
+            var open = ReadBool(memberCard["is_open"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "丽都城募",
+                Period = "长期",
+                Completed = open,
+                Detail = open ? "已开通" : "未开通",
+            });
+        }
+
+        if (snapshot.Resources.Count == 0 && snapshot.Activities.Count == 0)
+            return (InfoState.Error, "实时便笺未返回可识别字段");
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private static (InfoState State, string Error) ParseHonkai3Note(JsonNode? data, GameInfoSnapshot snapshot)
+    {
+        if (data == null)
+            return (InfoState.Error, "实时便笺返回数据为空");
+        var current = ReadInt(data["current_stamina"]);
+        var max = ReadInt(data["max_stamina"]);
+        if (max <= 0)
+            return (InfoState.Error, "实时便笺缺少体力数据");
+
+        snapshot.Resources.Add(new ResourceStat
+        {
+            Label = "体力",
+            Current = current,
+            Max = max,
+            RecoverSeconds = current >= max ? 0 : ReadInt(data["stamina_recover_time"]),
+            IsPrimary = true,
+        });
+
+        var train = ReadInt(data["current_train_score"]);
+        var maxTrain = ReadInt(data["max_train_score"]);
+        if (maxTrain > 0)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "每日训练",
+                Current = train,
+                Max = maxTrain,
+                Period = "每日",
+                Completed = train >= maxTrain,
+            });
+        }
+
+        var greedy = data["greedy_endless"];
+        if (greedy != null)
+        {
+            var cur = ReadInt(greedy["cur_reward"]);
+            var limit = ReadInt(greedy["max_reward"]);
+            var open = ReadBool(greedy["is_open"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "往世乐土",
+                Current = cur,
+                Max = limit,
+                Period = "每周",
+                Completed = open && limit > 0 && cur >= limit,
+                Detail = open ? (cur >= limit && limit > 0 ? "本周已完成" : string.Empty) : "未开放",
+            });
+        }
+
+        var ultra = data["ultra_endless"];
+        if (ultra != null)
+        {
+            var level = ReadInt(ultra["group_level"]);
+            var score = ReadInt(ultra["challenge_score"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "超弦空间",
+                Period = "每周",
+                Detail = $"组别 {level} · 得分 {score}",
+            });
+        }
+
+        var battlefield = data["battle_field"];
+        if (battlefield != null)
+        {
+            var cur = ReadInt(battlefield["cur_reward"]);
+            var limit = ReadInt(battlefield["max_reward"]);
+            var sssCur = ReadInt(battlefield["cur_sss_reward"]);
+            var sssMax = ReadInt(battlefield["max_sss_reward"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "记忆战场",
+                Current = cur,
+                Max = limit,
+                Period = "每周",
+                Completed = limit > 0 && cur >= limit,
+                Detail = sssMax > 0 ? $"SSS {sssCur}/{sssMax}" : string.Empty,
+            });
+        }
+
+        var godWar = data["god_war"];
+        if (godWar != null)
+        {
+            var cur = ReadInt(godWar["cur_reward"]);
+            var limit = ReadInt(godWar["max_reward"]);
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "万象虚境",
+                Current = cur,
+                Max = limit,
+                Period = "每周",
+                Completed = limit > 0 && cur >= limit,
+            });
+        }
+
+        return (InfoState.Ok, string.Empty);
+    }
+
+    private async Task<List<ProgressStat>> QueryGenshinEventsAsync(
+        RoleInfo role, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        var events = new List<ProgressStat>();
+        var body = long.TryParse(role.Uid, out var uidValue)
+            ? HttpUtil.CompactJson(new { role_id = uidValue, server = role.Region })
+            : HttpUtil.CompactJson(new { role_id = role.Uid, server = role.Region });
+        var response = await RecordPostAsync(
+            "/game_record/app/genshin/api/act_calendar", body, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        if (response.RetCode != 0)
+            return events;
+
+        var data = response.Json?["data"];
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (data?["act_list"] is JsonArray acts)
+        {
+            foreach (var item in acts)
+            {
+                if (item is not JsonObject obj)
+                    continue;
+                var name = Str(obj["name"]);
+                if (name.Length == 0 || ReadBool(obj["is_finished"]))
+                    continue;
+                var end = ReadLong(obj["end_timestamp"]);
+                if (end <= 0)
+                    end = now + ReadLong(obj["countdown_seconds"]);
+                if (end <= now)
+                    continue;
+
+                var detail = "进行中";
+                var doubleDetail = obj["double_detail"];
+                if (doubleDetail != null)
+                {
+                    var left = ReadInt(doubleDetail["left"]);
+                    var total = ReadInt(doubleDetail["total"]);
+                    if (total > 0)
+                        detail = $"双倍剩余 {left}/{total}";
+                }
+                else if (obj["explore_detail"] is JsonObject explore)
+                {
+                    var percent = ReadDouble(explore["explore_percent"]);
+                    if (percent >= 0)
+                        detail = $"探索 {percent:0.#}%";
+                }
+
+                events.Add(new ProgressStat
+                {
+                    Label = name,
+                    Period = "活动",
+                    Detail = detail,
+                    StartTimestamp = ReadLong(obj["start_timestamp"]),
+                    EndTimestamp = end,
+                });
+            }
+        }
+
+        if (data?["fixed_act_list"] is JsonArray fixedActs)
+        {
+            foreach (var item in fixedActs)
+            {
+                if (item is not JsonObject obj)
+                    continue;
+                var name = Str(obj["name"]);
+                if (name.Length == 0)
+                    continue;
+                var end = ReadLong(obj["end_timestamp"]);
+                if (end <= 0)
+                    end = now + ReadLong(obj["countdown_seconds"]);
+                if (end <= now)
+                    continue;
+                var finished = ReadBool(obj["is_finished"]);
+                events.Add(new ProgressStat
+                {
+                    Label = name,
+                    Period = "挑战",
+                    Completed = finished,
+                    Detail = finished ? "本期已完成" : "进行中",
+                    StartTimestamp = ReadLong(obj["start_timestamp"]),
+                    EndTimestamp = end,
+                });
+            }
+        }
+
+        return events;
+    }
+
+    private async Task<List<ProgressStat>> QueryStarRailEventsAsync(
+        RoleInfo role, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        var events = new List<ProgressStat>();
+        var query = $"lang=zh-cn&role_id={Uri.EscapeDataString(role.Uid)}&server={Uri.EscapeDataString(role.Region)}";
+        var response = await RecordGetAsync(
+            "/game_record/app/hkrpg/api/get_act_calender", query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        if (response.RetCode != 0)
+            return events;
+
+        var data = response.Json?["data"];
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (data?["act_list"] is JsonArray acts)
+        {
+            foreach (var item in acts)
+            {
+                if (item is not JsonObject obj)
+                    continue;
+                var name = Str(obj["name"]);
+                if (name.Length == 0)
+                    continue;
+                var start = ReadLong(obj["time_info"]?["start_ts"]);
+                var end = ReadLong(obj["time_info"]?["end_ts"]);
+                if (end <= now || (start > now && start - now > 7 * 86400))
+                    continue;
+                if (ReadBool(obj["all_finished"]))
+                    continue;
+
+                var type = Str(obj["act_type"]);
+                var status = Str(obj["act_status"]);
+                var detail = type switch
+                {
+                    "ActivityTypeSign" => status switch
+                    {
+                        "SignStatusSignedToday" => "今日已签到",
+                        "SignStatusUnSignedToday" => "今日未签到",
+                        "SignStatusUnclaimed" => "有待领取奖励",
+                        "SignStatusFinish" => "已完成",
+                        _ => "进行中",
+                    },
+                    "ActivityTypeDouble" => status switch
+                    {
+                        "DoubleRewardActStatusProgress" => "双倍进行中",
+                        "DoubleRewardActStatusUnopened" => "即将开启",
+                        _ => "进行中",
+                    },
+                    _ => start > now ? "即将开始" : "进行中",
+                };
+
+                events.Add(new ProgressStat
+                {
+                    Label = name,
+                    Current = ReadInt(obj["current_progress"]),
+                    Max = ReadInt(obj["total_progress"]),
+                    Period = "活动",
+                    Detail = detail,
+                    StartTimestamp = start,
+                    EndTimestamp = end,
+                });
+            }
+        }
+
+        if (data?["challenge_list"] is JsonArray challenges)
+        {
+            foreach (var item in challenges)
+            {
+                if (item is not JsonObject obj)
+                    continue;
+                var name = Str(obj["name_mi18n"]);
+                if (name.Length == 0)
+                    continue;
+                var end = ReadLong(obj["time_info"]?["end_ts"]);
+                if (end <= now)
+                    continue;
+                var status = Str(obj["status"]);
+                if (status == "challengeStatusUnopened")
+                    continue;
+                var finished = status == "challengeStatusFinish";
+                events.Add(new ProgressStat
+                {
+                    Label = name,
+                    Current = ReadInt(obj["current_progress"]),
+                    Max = ReadInt(obj["total_progress"]),
+                    Period = "挑战",
+                    Completed = finished,
+                    Detail = finished ? "本期已完成" : "进行中",
+                    StartTimestamp = ReadLong(obj["time_info"]?["start_ts"]),
+                    EndTimestamp = end,
+                });
+            }
+        }
+
+        return events;
+    }
+
+    private async Task<List<ProgressStat>> QueryZzzEventsAsync(
+        RoleInfo role, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        var events = new List<ProgressStat>();
+        var query = $"region={Uri.EscapeDataString(role.Region)}&uid={Uri.EscapeDataString(role.Uid)}";
+        var response = await RecordGetAsync(
+            "/event/game_record_zzz/api/zzz/activity_calendar", query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        if (response.RetCode != 0)
+            return events;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (response.Json?["data"]?["activity_list"] is not JsonArray list)
+            return events;
+        foreach (var item in list)
+        {
+            if (item is not JsonObject obj)
+                continue;
+            var name = Str(obj["name"]);
+            if (name.Length == 0)
+                continue;
+            var state = Str(obj["state"]);
+            var start = ReadLong(obj["start_ts"]);
+            var end = ReadLong(obj["end_ts"]);
+            if (end <= now || state == "STATE_NOT_START" || start > now)
+                continue;
+            if (state == "STATE_COMPLETED")
+                continue;
+
+            var max = ReadInt(obj["monochrome_cnt"]);
+            var got = ReadInt(obj["monochrome_got_cnt"]);
+            events.Add(new ProgressStat
+            {
+                Label = name,
+                Current = got,
+                Max = max,
+                Period = "活动",
+                Detail = max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
+                StartTimestamp = start,
+                EndTimestamp = end,
+            });
+        }
+
+        return events;
+    }
+
+    private static long ReadLong(JsonNode? node)
+    {
+        if (node == null)
+            return 0;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<long>(out var l))
+                    return l;
+                if (value.TryGetValue<int>(out var i))
+                    return i;
+                if (value.TryGetValue<double>(out var d))
+                    return (long)d;
+                if (value.TryGetValue<string>(out var s) && long.TryParse(s, out var parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的时间戳
+        }
+
+        return 0;
+    }
+
+    private static double ReadDouble(JsonNode? node)
+    {
+        if (node == null)
+            return -1;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<double>(out var d))
+                    return d;
+                if (value.TryGetValue<int>(out var i))
+                    return i;
+                if (value.TryGetValue<string>(out var s) && double.TryParse(s, out var parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的数值
+        }
+
+        return -1;
+    }
+
+    private static int ReadNestedInt(JsonNode? node, string key)
+        => ReadInt(node?[key] ?? node?["progress"]?[key]);
 
     /// <summary>查询当日游戏签到奖励：awards 数组按本月日期排列（下标 = 日期 - 1）。</summary>
     private async Task<string> TodayGameRewardAsync(

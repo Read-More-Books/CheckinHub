@@ -9,8 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.checkinhub.app</ApplicationId>
     <ApplicationTitle>CheckinHub</ApplicationTitle>
-    <ApplicationVersion>3</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>7</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.5</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <AndroidSdkDirectory>D:\why\android-sdk</AndroidSdkDirectory>
     <JavaSdkDirectory>C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot</JavaSdkDirectory>
@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="Xamarin.AndroidX.Work.Runtime" Version="2.10.5" />
     <ProjectReference Include="..\CheckinHub.Core\CheckinHub.Core.csproj" />
   </ItemGroup>
 

@@ -1,0 +1,692 @@
+using Android.Content;
+using Android.Content.Res;
+using Android.Graphics;
+using Android.Text;
+using Android.Views;
+using Android.Widget;
+using CheckinHub.Android.Platform;
+using CheckinHub.Android.Ui;
+using CheckinHub.Core.Models;
+using CheckinHub.Core.Services;
+using Color = Android.Graphics.Color;
+using Orientation = Android.Widget.Orientation;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    private GameInfoService _infoService = null!;
+    private List<GameInfoSnapshot> _infoSnapshots = new();
+    private bool _infoLoading;
+    private DateTimeOffset? _infoLoadedAt;
+    private CancellationTokenSource? _infoCts;
+    private int _infoGeneration;
+    private bool _activitySoonOnly;
+
+    private async Task LoadGameInfoAsync(bool force, bool silent = false)
+    {
+        if (_infoLoading)
+            return;
+        var accounts = _profile.Accounts.ToList();
+        if (accounts.Count == 0)
+        {
+            _infoSnapshots.Clear();
+            _infoLoadedAt = null;
+            return;
+        }
+
+        if (!force && _infoLoadedAt.HasValue && DateTimeOffset.Now - _infoLoadedAt.Value < InfoCacheWindow)
+            return;
+
+        _infoLoading = true;
+        _infoCts?.Dispose();
+        _infoCts = new CancellationTokenSource();
+        var token = _infoCts.Token;
+        var generation = ++_infoGeneration;
+        if (!silent)
+            SetStatus("正在读取游戏内资源与活动…");
+        if (_page == AppPage.Overview)
+            RenderPage();
+
+        try
+        {
+            var results = await _infoService.QueryAllAsync(accounts, token);
+            if (generation != _infoGeneration)
+                return;
+            _infoSnapshots = results.ToList();
+            _infoLoadedAt = DateTimeOffset.Now;
+            if (_infoSnapshots.Any(s => s.State is InfoState.Ok or InfoState.Partial))
+                ReminderPrefs.MarkInfoRefreshSuccess(this);
+            _store.Save(_profile);
+            var usable = _infoSnapshots.Count(s => s.HasData);
+            if (!silent)
+                SetStatus(usable > 0
+                    ? $"资源与活动已更新：{usable} 个角色 · {DateTime.Now:HH:mm:ss}"
+                    : "未读取到游戏内资源与活动");
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (generation == _infoGeneration && !silent)
+                SetStatus("读取游戏内资源失败：" + ex.Message);
+        }
+        finally
+        {
+            if (generation == _infoGeneration)
+            {
+                _infoLoading = false;
+                if (_page == AppPage.Overview)
+                    RenderPage();
+                // 战绩与实时数据一并刷新；缓存窗口由 LoadBattleRecordsAsync 自己控制。
+                _ = LoadBattleRecordsAsync(force, silent: true);
+            }
+        }
+    }
+
+    private void MaybeAutoRefreshInfo()
+    {
+        OnAppForegroundForReminders();
+        if (_infoLoading || IsBusy)
+            return;
+        if (_profile.Accounts.Count == 0)
+            return;
+        if (!AutoRefreshOnResumeEnabled())
+            return;
+        var cache = InfoCacheWindow;
+        if (_infoLoadedAt.HasValue && DateTimeOffset.Now - _infoLoadedAt.Value < cache)
+            return;
+        var lastSuccess = ReminderPrefs.LastInfoRefreshUnix(this);
+        if (lastSuccess > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - lastSuccess < (long)cache.TotalSeconds)
+            return;
+        _ = LoadGameInfoAsync(force: false, silent: true);
+    }
+
+    // ---------------- 资源面板 ----------------
+
+    private View? BuildResourcePanel()
+    {
+        if (!_infoLoading && _infoSnapshots.Count == 0)
+            return null;
+
+        var panel = UiKit.GlassPanel(this);
+        var usable = _infoSnapshots.Count(s => s.Resources.Count > 0);
+        panel.AddView(BuildInfoPanelHeader("实时资源", usable > 0 ? $"{usable} 个角色" : string.Empty));
+
+        var hasContent = false;
+        if (_infoLoading && _infoSnapshots.Count == 0)
+        {
+            panel.AddView(BuildInfoLoadingRow("正在读取各游戏体力和资源…"));
+            hasContent = true;
+        }
+
+        var index = 0;
+        foreach (var snapshot in _infoSnapshots)
+        {
+            var hasResources = snapshot.Resources.Count > 0;
+            var hasFailure = !hasResources && !string.IsNullOrWhiteSpace(snapshot.Error);
+            if (!hasResources && !hasFailure)
+                continue;
+
+            if (hasContent)
+                panel.AddView(UiKit.Divider(this, Palette.LineTint(16)));
+            if (hasResources)
+                panel.AddView(BuildResourceCard(snapshot));
+            else
+                panel.AddView(BuildInfoFailureRow(snapshot));
+            hasContent = true;
+            index++;
+        }
+
+        return hasContent ? panel : null;
+    }
+
+    private View BuildInfoPanelHeader(string title, string countText)
+    {
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(8));
+        head.AddView(UiKit.Text(this, title, 12.5f, Palette.Text, bold: true));
+        if (!string.IsNullOrWhiteSpace(countText))
+        {
+            var pill = UiKit.Text(this, countText, 9.5f, Palette.Text3, mono: true);
+            pill.SetPadding(UiKit.Dp(7), UiKit.Dp(1), UiKit.Dp(7), UiKit.Dp(1));
+            pill.Background = UiKit.RoundRect(Palette.InkAlpha(13), 999, Palette.Line, 1);
+            head.AddView(pill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+            {
+                LeftMargin = UiKit.Dp(7),
+            });
+        }
+
+        var spacer = new View(this);
+        head.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        if (_infoLoading)
+        {
+            var spinner = new SpinnerView(this);
+            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11))
+            {
+                RightMargin = UiKit.Dp(6),
+            };
+            head.AddView(spinner);
+        }
+        else if (_infoLoadedAt.HasValue)
+        {
+            var time = UiKit.Text(this, _infoLoadedAt.Value.LocalDateTime.ToString("HH:mm"), 10f, Palette.Text3, mono: true);
+            time.SetPadding(0, 0, UiKit.Dp(6), 0);
+            head.AddView(time);
+        }
+
+        if (_page == AppPage.Overview)
+        {
+            var refresh = new AuroraButton(this, "刷新", Resource.Drawable.ic_refresh, ButtonKind.Ghost, small: true);
+            refresh.Enabled = !_infoLoading && !IsBusy;
+            refresh.Click += (_, _) => _ = LoadGameInfoAsync(force: true);
+            head.AddView(refresh, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(30)));
+        }
+
+        return head;
+    }
+
+    private View BuildInfoLoadingRow(string text)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(16), UiKit.Dp(14), UiKit.Dp(16));
+        var spinner = new SpinnerView(this);
+        spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13));
+        spinner.SetColor(Palette.Accent);
+        row.AddView(spinner);
+        var label = UiKit.Text(this, text, 11.5f, Palette.Text2);
+        label.SetPadding(UiKit.Dp(9), 0, 0, 0);
+        row.AddView(label);
+        return row;
+    }
+
+    private View BuildResourceCard(GameInfoSnapshot snapshot)
+    {
+        var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        card.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
+
+        var primary = snapshot.Resources.FirstOrDefault(r => r.IsPrimary) ?? snapshot.Resources[0];
+        var full = primary.Max > 0 && primary.Current >= primary.Max;
+        var primaryColor = full ? Palette.Warning : Palette.Accent;
+
+        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        top.SetGravity(GravityFlags.CenterVertical);
+        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 26));
+
+        var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        col.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(6), 0);
+        var game = UiKit.Text(this, snapshot.Game, 13f, Palette.Text, bold: true);
+        game.Ellipsize = TextUtils.TruncateAt.End;
+        col.AddView(game);
+        var roleText = RoleSubtitle(snapshot);
+        if (!string.IsNullOrWhiteSpace(roleText))
+        {
+            var role = UiKit.Text(this, roleText, 10.5f, Palette.Text3);
+            role.Ellipsize = TextUtils.TruncateAt.End;
+            role.SetPadding(0, UiKit.Dp(2), 0, 0);
+            col.AddView(role);
+        }
+
+        top.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+
+        var primaryCol = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        primaryCol.SetGravity(GravityFlags.End);
+        var label = UiKit.Text(this, primary.Label, 10f, Palette.Text3);
+        label.Gravity = GravityFlags.End;
+        primaryCol.AddView(label);
+        var value = UiKit.Text(this, ResourceValueText(primary), 20f, primaryColor, bold: true, mono: true);
+        value.Gravity = GravityFlags.End;
+        value.SetPadding(0, UiKit.Dp(1), 0, 0);
+        primaryCol.AddView(value);
+        top.AddView(primaryCol);
+        card.AddView(top);
+
+        if (primary.Max > 0)
+        {
+            var progress = BuildInfoProgress(primary.Current, primary.Max, primaryColor);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(5))
+            {
+                TopMargin = UiKit.Dp(9),
+            };
+            card.AddView(progress, lp);
+        }
+
+        var detailParts = new List<string>();
+        if (primary.RecoverSeconds > 0)
+            detailParts.Add($"约 {InfoText.Duration(primary.RecoverSeconds)}后回满");
+        else if (full)
+            detailParts.Add("已回满");
+        if (!string.IsNullOrWhiteSpace(primary.Detail))
+            detailParts.Add(primary.Detail);
+        if (detailParts.Count > 0)
+        {
+            var detail = UiKit.Text(this, string.Join(" · ", detailParts), 10.5f, full ? Palette.Warning : Palette.Text2);
+            detail.SetPadding(0, UiKit.Dp(6), 0, 0);
+            card.AddView(detail);
+        }
+
+        if (snapshot.Resources.Count > 1)
+        {
+            var flow = new FlowLayout(this);
+            var flowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                TopMargin = UiKit.Dp(7),
+            };
+            foreach (var extra in snapshot.Resources.Skip(1))
+            {
+                var text = $"{extra.Label} {ResourceValueText(extra)}";
+                if (!string.IsNullOrWhiteSpace(extra.Detail))
+                    text += " · " + extra.Detail;
+                else if (extra.RecoverSeconds > 0)
+                    text += $" · 约 {InfoText.Duration(extra.RecoverSeconds)}后回满";
+                var chip = UiKit.Text(this, text, 10f, Palette.Text2);
+                chip.SetPadding(UiKit.Dp(8), UiKit.Dp(3), UiKit.Dp(8), UiKit.Dp(3));
+                chip.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(20), 1);
+                var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    RightMargin = UiKit.Dp(5),
+                    BottomMargin = UiKit.Dp(4),
+                };
+                chip.LayoutParameters = lp;
+                flow.AddView(chip);
+            }
+
+            card.AddView(flow, flowLp);
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.Error))
+        {
+            var error = UiKit.Text(this, snapshot.Error, 10.5f, Palette.Danger);
+            error.SetLineSpacing(0, 1.35f);
+            error.SetPadding(0, UiKit.Dp(6), 0, 0);
+            card.AddView(error);
+        }
+
+        return card;
+    }
+
+    private static string ResourceValueText(ResourceStat stat)
+    {
+        if (!string.IsNullOrWhiteSpace(stat.Text))
+            return stat.Text;
+        if (stat.Max > 0)
+            return $"{stat.Current}/{stat.Max}";
+        return stat.Current.ToString();
+    }
+
+    private View BuildInfoFailureRow(GameInfoSnapshot snapshot)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        row.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
+
+        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        top.SetGravity(GravityFlags.CenterVertical);
+        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 18));
+        var title = snapshot.Game;
+        var subtitle = RoleSubtitle(snapshot);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+            title += " · " + subtitle;
+        var titleView = UiKit.Text(this, title, 12f, Palette.Text2, bold: true);
+        titleView.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(6), 0);
+        titleView.Ellipsize = TextUtils.TruncateAt.End;
+        top.AddView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+
+        var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
+        retry.SetPadding(UiKit.Dp(8), UiKit.Dp(3), UiKit.Dp(4), UiKit.Dp(3));
+        retry.Clickable = true;
+        retry.Click += (_, _) =>
+        {
+            if (!_infoLoading && !IsBusy)
+                _ = LoadGameInfoAsync(force: true);
+        };
+        top.AddView(retry);
+        row.AddView(top);
+
+        var error = UiKit.Text(this, snapshot.Error, 11f, Palette.Danger);
+        error.SetLineSpacing(0, 1.4f);
+        error.SetPadding(UiKit.Dp(24), UiKit.Dp(5), 0, 0);
+        row.AddView(error);
+        return row;
+    }
+
+    // ---------------- 日常与活动面板 ----------------
+
+    private View? BuildActivityPanel()
+    {
+        var hasAny = _infoSnapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0);
+        if (!hasAny)
+            return null;
+
+        var panel = UiKit.GlassPanel(this);
+        var usable = _infoSnapshots.Count(s => s.Activities.Count > 0 || s.Events.Count > 0);
+        panel.AddView(BuildInfoPanelHeader("日常与活动", $"{usable} 个角色"));
+
+        var now = DateTimeOffset.Now;
+        var allStats = _infoSnapshots.SelectMany(s => s.Activities.Concat(s.Events)).ToList();
+        var deadlines = allStats
+            .Where(s => s.EndTimestamp > 0 && !s.Completed)
+            .Select(s => ActivityExpiry.Evaluate(s, now))
+            .ToList();
+        var soonCount = deadlines.Count(d => d.IsSoon);
+        var todayCount = deadlines.Count(d => d.Urgency == ActivityUrgency.Today);
+        var withinDayCount = deadlines.Count(d => d.Urgency == ActivityUrgency.WithinOneDay);
+        var withinThreeDaysCount = deadlines.Count(d => d.Urgency == ActivityUrgency.Soon);
+
+        if (soonCount > 0)
+        {
+            var banner = UiKit.Text(this,
+                $"活动到期提醒：{soonCount} 项即将结束（今天 {todayCount} · 1 天内 {withinDayCount} · 3 天内 {withinThreeDaysCount}）",
+                10.5f, Palette.Warning, bold: true);
+            banner.SetPadding(UiKit.Dp(10), UiKit.Dp(6), UiKit.Dp(10), UiKit.Dp(6));
+            banner.Background = UiKit.RoundRect(Palette.Alpha(Palette.Warning, 0.12f), 10, Palette.Alpha(Palette.Warning, 0.35f), 1);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                LeftMargin = UiKit.Dp(10),
+                RightMargin = UiKit.Dp(10),
+                TopMargin = UiKit.Dp(2),
+                BottomMargin = UiKit.Dp(4),
+            };
+            panel.AddView(banner, lp);
+        }
+
+        var filterRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        filterRow.SetGravity(GravityFlags.CenterVertical);
+        filterRow.SetPadding(UiKit.Dp(10), UiKit.Dp(2), UiKit.Dp(10), UiKit.Dp(2));
+        filterRow.AddView(BuildFilterChipSmall("全部", !_activitySoonOnly, () =>
+        {
+            _activitySoonOnly = false;
+            RenderPage();
+        }));
+        var soonChip = BuildFilterChipSmall(soonCount > 0 ? $"即将结束 {soonCount}" : "即将结束", _activitySoonOnly, () =>
+        {
+            _activitySoonOnly = true;
+            RenderPage();
+        });
+        var soonLp = (LinearLayout.LayoutParams)soonChip.LayoutParameters;
+        soonLp.LeftMargin = UiKit.Dp(6);
+        soonChip.LayoutParameters = soonLp;
+        filterRow.AddView(soonChip);
+        panel.AddView(filterRow);
+
+        var first = true;
+        var rendered = 0;
+        foreach (var snapshot in _infoSnapshots)
+        {
+            if (snapshot.Activities.Count == 0 && snapshot.Events.Count == 0)
+                continue;
+            if (_activitySoonOnly && !HasSoonActivity(snapshot, now))
+                continue;
+            if (!first)
+                panel.AddView(UiKit.Divider(this, Palette.LineTint(16)));
+            first = false;
+            rendered++;
+            panel.AddView(BuildActivitySection(snapshot));
+        }
+
+        if (rendered == 0 && _activitySoonOnly)
+            panel.AddView(BuildMoreRow("当前没有即将结束的活动"));
+
+        return panel;
+    }
+
+    private static bool HasSoonActivity(GameInfoSnapshot snapshot, DateTimeOffset now)
+        => snapshot.Activities.Any(a => !a.Completed && ActivityExpiry.Evaluate(a, now).IsSoon)
+           || snapshot.Events.Any(e => !e.Completed && ActivityExpiry.Evaluate(e, now).IsSoon);
+
+    private View BuildActivitySection(GameInfoSnapshot snapshot)
+    {
+        var section = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var now = DateTimeOffset.Now;
+
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(4));
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 17));
+        var title = UiKit.Text(this, snapshot.Game, 12f, Palette.Text, bold: true);
+        title.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        head.AddView(title);
+        var subtitle = RoleSubtitle(snapshot);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            var sub = UiKit.Text(this, subtitle, 10f, Palette.Text3);
+            sub.SetPadding(UiKit.Dp(6), 0, 0, 0);
+            sub.Ellipsize = TextUtils.TruncateAt.End;
+            head.AddView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        }
+        else
+        {
+            head.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+
+        section.AddView(head);
+
+        if (snapshot.Community == Community.Netease)
+        {
+            var note = UiKit.Text(this, "仅网易大神福利任务，不含游戏内体力 / 日常 / 活动", 10f, Palette.Text3);
+            note.SetPadding(UiKit.Dp(35), 0, UiKit.Dp(12), UiKit.Dp(4));
+            section.AddView(note);
+        }
+
+        var activitiesAll = snapshot.Activities
+            .Where(a => !_activitySoonOnly || (!a.Completed && ActivityExpiry.Evaluate(a, now).IsSoon))
+            .OrderBy(a => ActivityExpiry.IsActivityLike(a) ? 1 : 0)
+            .ThenBy(a => ActivityExpiry.SortRank(ActivityExpiry.Evaluate(a, now).Urgency))
+            .ToList();
+        var activities = activitiesAll.Take(6).ToList();
+        foreach (var activity in activities)
+            section.AddView(BuildProgressRow(activity, isEvent: false));
+        if (activitiesAll.Count > activities.Count)
+            section.AddView(BuildMoreRow($"另有 {activitiesAll.Count - activities.Count} 项日常 / 活动未展示"));
+
+        var eventsAll = snapshot.Events
+            .Where(e => !_activitySoonOnly || (!e.Completed && ActivityExpiry.Evaluate(e, now).IsSoon))
+            .OrderBy(e =>
+            {
+                var d = ActivityExpiry.Evaluate(e, now);
+                return ActivityExpiry.SortRank(d.Urgency);
+            })
+            .ThenBy(e =>
+            {
+                var d = ActivityExpiry.Evaluate(e, now);
+                return d.Urgency == ActivityUrgency.Unknown ? 0 : d.RemainingSeconds;
+            })
+            .ToList();
+        var events = eventsAll.Take(6).ToList();
+        if (events.Count > 0)
+        {
+            var eventHead = UiKit.Text(this, "活动与卡池", 9.5f, Palette.Text3, bold: true);
+            eventHead.LetterSpacing = 0.08f;
+            eventHead.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(2));
+            section.AddView(eventHead);
+            foreach (var evt in events)
+                section.AddView(BuildProgressRow(evt, isEvent: true));
+            if (eventsAll.Count > events.Count)
+                section.AddView(BuildMoreRow($"另有 {eventsAll.Count - events.Count} 项活动未展示"));
+        }
+
+        section.SetPadding(0, 0, 0, UiKit.Dp(4));
+        return section;
+    }
+
+    private View BuildProgressRow(ProgressStat stat, bool isEvent)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        row.SetPadding(UiKit.Dp(12), UiKit.Dp(6), UiKit.Dp(12), UiKit.Dp(6));
+
+        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        top.SetGravity(GravityFlags.CenterVertical);
+        var label = UiKit.Text(this, stat.Label, 12f, Palette.Text);
+        label.Ellipsize = TextUtils.TruncateAt.End;
+        top.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+
+        string rightText;
+        if (isEvent)
+        {
+            rightText = stat.Max > 0 ? $"{stat.Current}/{stat.Max}" : string.Empty;
+        }
+        else
+        {
+            rightText = stat.Claimed ? "已领取"
+                : stat.Max > 0 ? $"{stat.Current}/{stat.Max}"
+                : string.Empty;
+        }
+
+        if (!string.IsNullOrWhiteSpace(rightText))
+        {
+            var right = UiKit.Text(this, rightText, 11f, stat.Claimed ? Palette.Success : Palette.Text2, bold: true, mono: true);
+            right.SetPadding(UiKit.Dp(8), 0, 0, 0);
+            top.AddView(right);
+        }
+
+        row.AddView(top);
+
+        if (stat.Max > 0)
+        {
+            var color = stat.Claimed ? Palette.Text3
+                : stat.Completed ? Palette.Success
+                : Palette.Accent;
+            var progress = BuildInfoProgress(stat.Current, stat.Max, color);
+            row.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(4))
+            {
+                TopMargin = UiKit.Dp(6),
+            });
+        }
+
+        var meta = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        meta.SetGravity(GravityFlags.CenterVertical);
+        meta.SetPadding(0, UiKit.Dp(5), 0, 0);
+
+        if (!string.IsNullOrWhiteSpace(stat.Period))
+        {
+            var pill = UiKit.Text(this, stat.Period, 9.5f, Palette.Text3);
+            pill.SetPadding(UiKit.Dp(6), UiKit.Dp(1), UiKit.Dp(6), UiKit.Dp(1));
+            pill.Background = UiKit.RoundRect(Palette.InkAlpha(10), 999, Palette.LineTint(22), 1);
+            meta.AddView(pill);
+        }
+
+        var nowOffset = DateTimeOffset.Now;
+        var nowUnix = nowOffset.ToUnixTimeSeconds();
+        var activityLike = isEvent || ActivityExpiry.IsActivityLike(stat);
+        var deadline = ActivityExpiry.Evaluate(stat, nowOffset);
+
+        if (activityLike)
+        {
+            if (deadline.Urgency == ActivityUrgency.Unknown)
+            {
+                var unknownPill = UiKit.Text(this, "未提供结束时间", 9.5f, Palette.Text3);
+                unknownPill.SetPadding(UiKit.Dp(6), UiKit.Dp(1), UiKit.Dp(6), UiKit.Dp(1));
+                unknownPill.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(18), 1);
+                var unknownLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    LeftMargin = meta.ChildCount > 0 ? UiKit.Dp(5) : 0,
+                };
+                meta.AddView(unknownPill, unknownLp);
+            }
+            else if (deadline.IsSoon || deadline.Urgency == ActivityUrgency.Expired)
+            {
+                var color = deadline.Urgency == ActivityUrgency.Expired ? Palette.Text3 : Palette.Warning;
+                var urgencyPill = UiKit.Text(this, deadline.Label, 9.5f, color, bold: deadline.IsSoon);
+                urgencyPill.SetPadding(UiKit.Dp(6), UiKit.Dp(1), UiKit.Dp(6), UiKit.Dp(1));
+                urgencyPill.Background = deadline.Urgency == ActivityUrgency.Expired
+                    ? UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(18), 1)
+                    : UiKit.RoundRect(Palette.Alpha(Palette.Warning, 0.14f), 999, Palette.Alpha(Palette.Warning, 0.35f), 1);
+                var urgencyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    LeftMargin = meta.ChildCount > 0 ? UiKit.Dp(5) : 0,
+                };
+                meta.AddView(urgencyPill, urgencyLp);
+            }
+        }
+
+        var detailParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(stat.Detail))
+            detailParts.Add(stat.Detail);
+        if (isEvent && stat.EndTimestamp > 0)
+        {
+            if (stat.StartTimestamp > nowUnix)
+                detailParts.Add("即将开始");
+            else if (deadline.Urgency == ActivityUrgency.Expired)
+                detailParts.Add("已结束");
+            else
+                detailParts.Add("剩余 " + InfoText.Duration(deadline.RemainingSeconds));
+        }
+        else if (isEvent && stat.EndTimestamp <= 0 && stat.StartTimestamp > 0)
+        {
+            detailParts.Add(stat.StartTimestamp > nowUnix ? "即将开始" : "进行中");
+        }
+
+        if (!isEvent && stat.Max > 0)
+        {
+            if (stat.Claimed)
+                detailParts.Add("已领取");
+            else if (stat.Completed)
+                detailParts.Add("已完成");
+        }
+
+        if (detailParts.Count > 0)
+        {
+            var detailText = string.Join(" · ", detailParts);
+            var urgent = activityLike && deadline.IsSoon;
+            var detailColor = urgent ? Palette.Warning
+                : activityLike && deadline.Urgency == ActivityUrgency.Expired ? Palette.Text4
+                : Palette.Text3;
+            var detail = UiKit.Text(this, detailText, 10.5f, detailColor);
+            detail.SetPadding(UiKit.Dp(7), 0, 0, 0);
+            detail.Ellipsize = TextUtils.TruncateAt.End;
+            meta.AddView(detail, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        }
+
+        if (meta.ChildCount > 0)
+            row.AddView(meta);
+        return row;
+    }
+
+    private View BuildMoreRow(string text)
+    {
+        var view = UiKit.Text(this, text, 10f, Palette.Text4);
+        view.SetPadding(UiKit.Dp(12), UiKit.Dp(4), UiKit.Dp(12), UiKit.Dp(4));
+        return view;
+    }
+
+    private ProgressBar BuildInfoProgress(int current, int max, Color color)
+    {
+        var safeMax = Math.Max(1, max);
+        var progress = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
+        {
+            Max = safeMax,
+            Indeterminate = false,
+        };
+        progress.Progress = Math.Clamp(current, 0, safeMax);
+        progress.ProgressTintList = ColorStateList.ValueOf(color);
+        progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(18));
+        if (_motionEnabled && UiKit.MotionEnabled && current > 0)
+        {
+            var anim = global::Android.Animation.ValueAnimator.OfInt(0, progress.Progress);
+            anim.SetDuration(420);
+            anim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
+            anim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? progress.Progress);
+            anim.Start();
+        }
+
+        return progress;
+    }
+
+    private static string RoleSubtitle(GameInfoSnapshot snapshot)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(snapshot.RoleName))
+            parts.Add(snapshot.RoleName.Trim());
+        if (!string.IsNullOrWhiteSpace(snapshot.Server) && snapshot.Server.Length <= 12 &&
+            !string.Equals(snapshot.Server, snapshot.Uid, StringComparison.Ordinal))
+            parts.Add(snapshot.Server.Trim());
+        if (parts.Count == 0 && !string.IsNullOrWhiteSpace(snapshot.Uid))
+            parts.Add("UID " + snapshot.Uid);
+        return string.Join(" · ", parts);
+    }
+}

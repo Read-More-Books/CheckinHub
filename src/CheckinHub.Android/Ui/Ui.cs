@@ -42,7 +42,7 @@ public static class Palette
     public static Color Accent => Pick("#5FE3CE", "#067668");
     public static Color Accent2 => Pick("#7FF3E2", "#0D776A");
     public static Color Accent3 => Pick("#35C7B3", "#056F62");
-    public static Color AccentInk => Pick("#04211D", "#04211D");
+    public static Color AccentInk => Pick("#04211D", "#FFFFFF");
     public static Color AccentSoft => IsLight ? Color.Argb(26, 6, 118, 104) : Color.Argb(31, 95, 227, 206);
     public static Color Sky => Pick("#6CC8FF", "#1D6EAB");
     public static Color Violet => Pick("#B39BFF", "#6548BE");
@@ -92,6 +92,11 @@ public static class Palette
     public static Color AuroraStar => IsLight ? Color.Argb(64, 30, 110, 96) : Color.Argb(255, 205, 240, 232);
     public static Color PulseCardStart => IsLight ? Color.Argb(242, 255, 255, 255) : Color.Argb(226, 18, 38, 47);
     public static Color PulseCardEnd => IsLight ? Color.Argb(245, 240, 250, 248) : Color.Argb(230, 8, 20, 26);
+    public static Color Scrim => IsLight ? Color.Argb(107, 8, 22, 20) : Color.Argb(163, 3, 8, 11);
+    public static Color Skeleton => Pick("#13242D", "#E6F0ED");
+    public static Color SkeletonHi => Pick("#1D3540", "#F4F9F7");
+    public static Color DockBg => IsLight ? Color.Argb(242, 255, 255, 255) : Color.Argb(242, 8, 19, 25);
+    public static Color NavSelectedBg => AccentSoft;
 
     public static Color Alpha(Color color, float alpha)
         => Color.Argb((int)Math.Round(Math.Clamp(alpha, 0f, 1f) * 255), color.R, color.G, color.B);
@@ -273,12 +278,12 @@ public static class UiKit
 
     public static Drawable PanelBackground()
     {
-        return Gradient(Palette.PanelStart, Palette.PanelEnd, 16, Palette.Line, 1);
+        return RoundRect(Palette.Surface, 16, Palette.Line, 1);
     }
 
     public static Drawable CardBackground()
     {
-        return Gradient(Palette.CardStart, Palette.CardEnd, 14, Palette.Line, 1);
+        return RoundRect(Palette.Surface, 14, Palette.Line, 1);
     }
 
     public static TextView Text(Context context, string text, float sizeSp, Color color, bool bold = false, bool mono = false)
@@ -491,8 +496,8 @@ public sealed class AuroraButton : LinearLayout
             case ButtonKind.Primary:
                 if (active)
                 {
-                    content = UiKit.Gradient3(Palette.PrimaryStart, Palette.PrimaryMid, Palette.PrimaryEnd,
-                        _small ? 9 : 10, Palette.Alpha(Color.White, 0.22f), 1);
+                    content = UiKit.Gradient(Palette.Accent, Palette.Accent2,
+                        _small ? 9 : 10, Palette.Alpha(Color.White, 0.16f), 1);
                     ripple = Palette.Alpha(Palette.AccentInk, 0.22f);
                 }
                 else
@@ -589,7 +594,10 @@ public sealed class SpinnerView : View
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        Start();
+        if (UiKit.MotionEnabled)
+            Start();
+        else
+            Invalidate();
     }
 
     protected override void OnDetachedFromWindow()
@@ -602,7 +610,7 @@ public sealed class SpinnerView : View
 
     private void Start()
     {
-        if (_animator != null)
+        if (_animator != null || !UiKit.MotionEnabled)
             return;
         _animator = ValueAnimator.OfFloat(0, 360);
         _animator.SetDuration(780);
@@ -627,9 +635,10 @@ public sealed class SpinnerView : View
         _paint.StrokeWidth = stroke;
         _paint.Color = Palette.Alpha(_color, 0.25f);
         canvas.DrawArc(rect, 0, 360, false, _paint);
-        _paint.Color = _color;
+        _paint.Color = UiKit.MotionEnabled ? _color : Palette.Alpha(_color, 0.55f);
         canvas.Save();
-        canvas.Rotate(_angle, size / 2f, size / 2f);
+        if (UiKit.MotionEnabled)
+            canvas.Rotate(_angle, size / 2f, size / 2f);
         canvas.DrawArc(rect, -90, 100, false, _paint);
         canvas.Restore();
     }
@@ -929,6 +938,13 @@ public sealed class EmptyArtView : View
     {
         _vector = null;
         _gameBitmap = GameCatalog.GetBitmap(Resources, key);
+        Invalidate();
+    }
+
+    public void SetCommunity(Community community)
+    {
+        _vector = null;
+        _gameBitmap = CommunityCatalog.GetBitmap(Resources, community);
         Invalidate();
     }
 

@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
+using CheckinHub.Android.Platform;
 using CheckinHub.Android.Ui;
 using CheckinHub.Core.Models;
 using Color = Android.Graphics.Color;
@@ -37,7 +38,7 @@ public partial class MainActivity
         head.AddView(pill, pillLp);
         var spacer = new View(this);
         head.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        var add = new AuroraButton(this, "添加账号", Resource.Drawable.ic_plus, ButtonKind.Secondary, small: true);
+        var add = new AuroraButton(this, "添加", Resource.Drawable.ic_plus, ButtonKind.Secondary, small: true);
         add.Enabled = !IsBusy;
         add.Click += (_, _) =>
         {
@@ -87,7 +88,7 @@ public partial class MainActivity
                 BottomMargin = UiKit.Dp(6),
             };
             row.LayoutParameters = lp;
-            row.AddView(new GameIconView(this, GameCatalog.RepresentativeKey(community), 26));
+            row.AddView(new CommunityIconView(this, community, 26));
             var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
             col.SetPadding(UiKit.Dp(9), 0, 0, 0);
             col.AddView(UiKit.Text(this, $"添加{community.DisplayName()}账号", 12.5f, Palette.Text, bold: true));
@@ -122,7 +123,7 @@ public partial class MainActivity
         }
         else if (selected)
         {
-            parent.Background = UiKit.Gradient(Palette.AccentTint(30), Palette.AccentTint(4), 0);
+            parent.Background = UiKit.RoundRect(Palette.AccentSoft, 0);
         }
         else
         {
@@ -137,21 +138,21 @@ public partial class MainActivity
             parent.AddView(bar, new LinearLayout.LayoutParams(UiKit.Dp(3), ViewGroup.LayoutParams.MatchParent));
         }
 
+        var chevronWrap = new FrameLayout(this);
+        chevronWrap.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(40));
         var chevron = new ImageView(this);
         chevron.SetImageResource(Resource.Drawable.ic_chevron_down);
         chevron.SetColorFilter(Palette.Text3, PorterDuff.Mode.SrcIn);
         chevron.Rotation = collapsed ? -90f : 0f;
-        chevron.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16))
-        {
-            LeftMargin = UiKit.Dp(4),
-            RightMargin = UiKit.Dp(2),
-        };
-        chevron.Alpha = account.Roles.Count > 0 ? 1f : 0f;
+        chevronWrap.AddView(chevron, new FrameLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { Gravity = GravityFlags.Center });
+        chevronWrap.Visibility = account.Roles.Count > 0 ? ViewStates.Visible : ViewStates.Invisible;
         if (account.Roles.Count > 0)
         {
-            chevron.Clickable = true;
-            chevron.SetPadding(UiKit.Dp(2), UiKit.Dp(2), UiKit.Dp(2), UiKit.Dp(2));
-            chevron.Click += (_, _) =>
+            chevronWrap.Clickable = true;
+            chevronWrap.Focusable = true;
+            chevronWrap.ContentDescription = collapsed ? "展开角色" : "折叠角色";
+            chevronWrap.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
+            chevronWrap.Click += (_, _) =>
             {
                 if (!_collapsed.Remove(account.Id))
                     _collapsed.Add(account.Id);
@@ -159,8 +160,8 @@ public partial class MainActivity
             };
         }
 
-        parent.AddView(chevron);
-        parent.AddView(new GameIconView(this, GameCatalog.IconKeyFor(account), 28));
+        parent.AddView(chevronWrap);
+        parent.AddView(new CommunityIconView(this, account.Community, 24));
 
         var info = new LinearLayout(this) { Orientation = Orientation.Vertical };
         info.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(6), 0);
@@ -458,7 +459,7 @@ public partial class MainActivity
             var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             header.SetGravity(GravityFlags.CenterVertical);
             header.SetPadding(0, 0, 0, UiKit.Dp(8));
-            header.AddView(new GameIconView(this, GameCatalog.IconKeyFor(account), 30));
+            header.AddView(new CommunityIconView(this, account.Community, 30));
             var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
             col.SetPadding(UiKit.Dp(10), 0, 0, 0);
             col.AddView(UiKit.Text(this, AccountName(account), 13f, Palette.Text, bold: true));
@@ -477,7 +478,9 @@ public partial class MainActivity
                     }));
             }
 
-            card.AddView(BuildMenuRow(Resource.Drawable.ic_checkin, "签到这个账号", "只签当前账号的已勾选角色",
+            card.AddView(BuildMenuRow(Resource.Drawable.ic_checkin,
+                IsAccountCompletedToday(account) ? "重新签到这个账号" : "签到这个账号",
+                "只签当前账号的已勾选角色",
                 null, IsBusy, () =>
                 {
                     CloseModal();
@@ -562,7 +565,7 @@ public partial class MainActivity
         {
             var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             header.SetGravity(GravityFlags.CenterVertical);
-            header.AddView(new GameIconView(this, GameCatalog.IconKeyFor(account), 28));
+            header.AddView(new CommunityIconView(this, account.Community, 28));
             var hcol = new LinearLayout(this) { Orientation = Orientation.Vertical };
             hcol.SetPadding(UiKit.Dp(10), 0, 0, 0);
             hcol.AddView(UiKit.Text(this, "选择签到游戏", 15f, Palette.Text, bold: true));
@@ -748,6 +751,9 @@ public partial class MainActivity
                 _profile.Accounts.Remove(account);
                 _sessionState.Remove(account.Id);
                 _collapsed.Remove(account.Id);
+                _infoSnapshots.RemoveAll(s => s.AccountId == account.Id);
+                _battleSnapshots.RemoveAll(s => s.AccountId == account.Id);
+                StaminaReminderNotifier.RemoveAccountState(this, account.Id);
                 if (_selectedAccountId == account.Id)
                     _selectedAccountId = null;
                 _store.Save(_profile);

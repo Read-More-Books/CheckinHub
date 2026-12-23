@@ -69,37 +69,172 @@ public partial class MainActivity
             return;
         }
 
-        _validating = true;
-        RenderPage();
-        var accounts = _profile.Accounts.ToList();
-        var index = 0;
-        foreach (var account in accounts)
+        await ValidateAccountsAsync(_profile.Accounts.ToList(), silent);
+    }
+
+    private async Task ValidateAccountsAsync(IReadOnlyList<AccountRecord> accounts, bool silent = false)
+    {
+        if (_running)
+            return;
+        if (accounts.Count == 0)
         {
-            index++;
-            SetStatus($"正在校验登录态 {index}/{accounts.Count}：{AccountName(account)}");
+            if (!silent)
+                SetStatus("还没有任何账号");
+            return;
+        }
+
+        if (_validating)
+        {
+            // 慢网提示中的「重试」：取消当前等待并重新发起一次校验。
+            _validationRetry = true;
+            _validationCts?.Cancel();
+            return;
+        }
+
+        _validating = true;
+        _validationNotice = null;
+        _singleValidationAccountId = null;
+        _validationRetry = false;
+        var generation = ++_validationGeneration;
+        var previousStates = accounts.ToDictionary(
+            a => a.Id,
+            a => _sessionState.TryGetValue(a.Id, out var state) ? state : null);
+
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        _validationCts = cts;
+        RenderPage();
+
+        if (!IsNetworkAvailable())
+        {
+            RestoreSessions(previousStates);
+            _validating = false;
+            _validationCts = null;
+            _validationGeneration++;
+            cts.Dispose();
+            _validationNotice = "offline";
+            SetStatus("当前离线，已显示本地数据");
             UpdateStatusBar();
-            await ValidateAccountAsync(account);
             RenderPage();
+            return;
+        }
+
+        _root.PostDelayed(() =>
+        {
+            if (generation != _validationGeneration || !_validating)
+                return;
+            if (_validationNotice == null)
+            {
+                _validationNotice = "slow";
+                UpdateStatusBar();
+            }
+        }, 2000);
+
+        var list = accounts.ToList();
+        var timedOut = false;
+        var retryRequested = false;
+        try
+        {
+            var index = 0;
+            foreach (var account in list)
+            {
+                if (cts.IsCancellationRequested)
+                    break;
+                index++;
+                SetStatus($"正在校验登录态 {index}/{list.Count}：{AccountName(account)}");
+                UpdateStatusBar();
+                await ValidateAccountAsync(account, cts.Token);
+                if (generation != _validationGeneration)
+                    return;
+                RenderPage();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (_validationRetry)
+                retryRequested = true;
+            else
+                timedOut = true;
+        }
+
+        if (generation != _validationGeneration)
+            return;
+
+        if (!timedOut && !retryRequested && cts.IsCancellationRequested)
+        {
+            if (_validationRetry)
+                retryRequested = true;
+            else
+                timedOut = true;
         }
 
         _validating = false;
+        _validationCts = null;
+        cts.Dispose();
+
+        if (retryRequested)
+        {
+            RestoreSessions(previousStates);
+            _validationRetry = false;
+            _validationNotice = null;
+            UpdateStatusBar();
+            RenderPage();
+            _ = ValidateAllAsync(silent);
+            return;
+        }
+
+        if (timedOut)
+        {
+            RestoreSessions(previousStates);
+            _validationNotice = "timeout";
+            SetStatus("校验超时 · 当前显示上次缓存状态");
+            UpdateStatusBar();
+            RenderPage();
+            return;
+        }
+
+        _validationNotice = null;
         _store.Save(_profile);
         _lastValidationAt = DateTimeOffset.Now;
-        var valid = accounts.Count(a =>
+        var valid = list.Count(a =>
             _sessionState.TryGetValue(a.Id, out var s) && s.Phase == SessionPhase.LoggedIn);
-        SetStatus($"登录态校验完成：{valid}/{accounts.Count} 个账号在线 · {DateTime.Now:HH:mm:ss}");
+        SetStatus($"登录态校验完成：{valid}/{list.Count} 个账号在线 · {DateTime.Now:HH:mm:ss}");
         UpdateStatusBar();
         RenderPage();
     }
 
-    private async Task ValidateAccountAsync(AccountRecord account)
+    private void RestoreSessions(Dictionary<string, SessionState?> previousStates)
+    {
+        foreach (var pair in previousStates)
+        {
+            if (pair.Value == null)
+                _sessionState.Remove(pair.Key);
+            else
+                _sessionState[pair.Key] = pair.Value;
+        }
+    }
+
+    private async Task ValidateAccountAsync(AccountRecord account, CancellationToken outerToken = default)
     {
         SetSession(account.Id, SessionPhase.Validating, "校验中…");
         var adapter = _registry.Get(account.Community);
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            using var cts = new CancellationTokenSource();
+            using var registration = outerToken.Register(() =>
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                catch
+                {
+                    // 已释放时忽略
+                }
+            });
+            cts.CancelAfter(TimeSpan.FromSeconds(25));
             var check = await adapter.ValidateAsync(account, cts.Token);
+            if (outerToken.IsCancellationRequested)
+                throw new OperationCanceledException(outerToken);
             if (check.Valid)
             {
                 if (!string.IsNullOrWhiteSpace(check.DisplayName))
@@ -120,6 +255,10 @@ public partial class MainActivity
                 account.LastCheckinSummary = check.Message;
             }
         }
+        catch (OperationCanceledException) when (outerToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             SetSession(account.Id, SessionPhase.Failed, "校验失败");
@@ -132,11 +271,96 @@ public partial class MainActivity
         if (IsBusy)
             return;
         _validating = true;
+        _validationNotice = null;
+        _singleValidationAccountId = account.Id;
+        _validationRetry = false;
+        var generation = ++_validationGeneration;
+        var previousStates = new Dictionary<string, SessionState?>();
+        foreach (var item in _profile.Accounts)
+            previousStates[item.Id] = _sessionState.TryGetValue(item.Id, out var state) ? state : null;
+
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        _validationCts = cts;
         SetStatus($"正在校验登录态：{AccountName(account)}");
         UpdateStatusBar();
         RenderPage();
-        await ValidateAccountAsync(account);
+
+        if (!IsNetworkAvailable())
+        {
+            RestoreSessions(previousStates);
+            _validating = false;
+            _validationCts = null;
+            _validationGeneration++;
+            cts.Dispose();
+            _validationNotice = "offline";
+            SetStatus("当前离线，已显示本地数据");
+            UpdateStatusBar();
+            RenderPage();
+            return;
+        }
+
+        _root.PostDelayed(() =>
+        {
+            if (generation != _validationGeneration || !_validating)
+                return;
+            if (_validationNotice == null)
+            {
+                _validationNotice = "slow";
+                UpdateStatusBar();
+            }
+        }, 2000);
+
+        var timedOut = false;
+        var retryRequested = false;
+        try
+        {
+            await ValidateAccountAsync(account, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_validationRetry)
+                retryRequested = true;
+            else
+                timedOut = true;
+        }
+
+        if (generation != _validationGeneration)
+            return;
+
+        if (!timedOut && !retryRequested && cts.IsCancellationRequested)
+        {
+            if (_validationRetry)
+                retryRequested = true;
+            else
+                timedOut = true;
+        }
+
         _validating = false;
+        _validationCts = null;
+        cts.Dispose();
+
+        if (retryRequested)
+        {
+            RestoreSessions(previousStates);
+            _validationRetry = false;
+            _validationNotice = null;
+            UpdateStatusBar();
+            RenderPage();
+            _ = ValidateSelectedAccountAsync(account);
+            return;
+        }
+
+        if (timedOut)
+        {
+            RestoreSessions(previousStates);
+            _validationNotice = "timeout";
+            SetStatus("校验超时 · 当前显示上次缓存状态");
+            UpdateStatusBar();
+            RenderPage();
+            return;
+        }
+
+        _validationNotice = null;
         _lastValidationAt = DateTimeOffset.Now;
         _store.Save(_profile);
         SetStatus($"登录态校验完成：{AccountName(account)} · {DateTime.Now:HH:mm:ss}");
@@ -173,7 +397,8 @@ public partial class MainActivity
             return;
         }
 
-        await RunCheckinAsync(_profile.Accounts.ToList(), "全部社区", null);
+        var scope = AreAllSelectedGamesCompletedToday() ? "重新签到" : "全部社区";
+        await RunCheckinAsync(_profile.Accounts.ToList(), scope, null);
     }
 
     private async Task CheckinCommunityAsync(Community community)
@@ -218,6 +443,7 @@ public partial class MainActivity
             return;
 
         _running = true;
+        _validationNotice = null;
         _runCts = new CancellationTokenSource();
         _runTotal = accounts.Count;
         _runIndex = 0;
@@ -257,56 +483,106 @@ public partial class MainActivity
             UpdateStatusBar();
             RenderPage();
 
-            IReadOnlyList<CheckinOutcome> outcomes;
+            var accountRunId = run.Id + ":" + account.Id;
+            AccountRunLease? accountLease;
             try
             {
-                using (CheckinProgress.Begin(stage => RunOnUiThread(() => SetCheckinStage(account, stage))))
+                accountLease = _todayCheckins.TryAcquireAccountRun(account.Id, accountRunId);
+            }
+            catch
+            {
+                accountLease = null;
+            }
+
+            using var leaseScope = accountLease;
+            if (accountLease == null)
+            {
+                // 同一账号已有签到任务在执行（例如并发启动或重复入口），跳过重复请求与重复写入。
+                var skipped = new CheckinOutcome
                 {
-                    outcomes = await _checkinService.RunAccountAsync(account, token);
+                    AccountId = account.Id,
+                    Community = account.Community,
+                    AccountName = AccountName(account),
+                    Success = false,
+                    Message = "该账号已有签到任务正在进行，已跳过重复执行",
+                };
+                run.Outcomes.Add(skipped);
+                _currentOutcomes.Add(skipped);
+                _activeAccountId = null;
+                _activeStage = string.Empty;
+                _animateResults = true;
+                RenderPage();
+                continue;
+            }
+
+            var committed = false;
+            try
+            {
+                IReadOnlyList<CheckinOutcome> outcomes;
+                try
+                {
+                    using (CheckinProgress.Begin(stage => RunOnUiThread(() => SetCheckinStage(account, stage))))
+                    {
+                        outcomes = await _checkinService.RunAccountAsync(account, token);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    outcomes = new[]
+                    {
+                        new CheckinOutcome
+                        {
+                            AccountId = account.Id,
+                            Community = account.Community,
+                            AccountName = AccountName(account),
+                            Success = false,
+                            Message = "签到异常：" + ex.Message,
+                        },
+                    };
+                }
+
+                if (token.IsCancellationRequested)
+                {
+                    stopped = true;
+                    break;
+                }
+
+                try
+                {
+                    committed = _todayCheckins.CommitAccountRun(account, accountRunId, outcomes);
+                }
+                catch
+                {
+                    committed = false;
+                }
+
+                foreach (var outcome in outcomes)
+                {
+                    run.Outcomes.Add(outcome);
+                    _currentOutcomes.Add(outcome);
+                }
+
+                if (outcomes.Count > 0 && outcomes.All(o => o.Success))
+                    successAccounts++;
+
+                if (outcomes.Any(o => o.Success))
+                {
+                    SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                }
+                else if (outcomes.Any(o => o.Message.Contains("过期", StringComparison.Ordinal) ||
+                                           o.Message.Contains("重新登录", StringComparison.Ordinal)))
+                {
+                    SetSession(account.Id, SessionPhase.Expired, "登录已过期");
+                }
+                else if (GetSession(account).Phase == SessionPhase.Unknown)
+                {
+                    SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
                 }
             }
-            catch (Exception ex)
+            finally
             {
-                outcomes = new[]
-                {
-                    new CheckinOutcome
-                    {
-                        AccountId = account.Id,
-                        Community = account.Community,
-                        AccountName = AccountName(account),
-                        Success = false,
-                        Message = "签到异常：" + ex.Message,
-                    },
-                };
-            }
-
-            if (token.IsCancellationRequested)
-            {
-                stopped = true;
-                break;
-            }
-
-            foreach (var outcome in outcomes)
-            {
-                run.Outcomes.Add(outcome);
-                _currentOutcomes.Add(outcome);
-            }
-
-            if (outcomes.Count > 0 && outcomes.All(o => o.Success))
-                successAccounts++;
-
-            if (outcomes.Any(o => o.Success))
-            {
-                SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
-            }
-            else if (outcomes.Any(o => o.Message.Contains("过期", StringComparison.Ordinal) ||
-                                       o.Message.Contains("重新登录", StringComparison.Ordinal)))
-            {
-                SetSession(account.Id, SessionPhase.Expired, "登录已过期");
-            }
-            else if (GetSession(account).Phase == SessionPhase.Unknown)
-            {
-                SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                if (!committed)
+                    _todayCheckins.AbortAccountRun(account.Id, accountRunId);
             }
 
             _activeAccountId = null;
@@ -512,7 +788,7 @@ public partial class MainActivity
             if (outcomes.Count == 0)
             {
                 emptyTitle = "还没有签到结果";
-                emptyHint = "点击右上角「全部签到」，结果会实时显示在这里。";
+                emptyHint = "点击「全部签到」，结果会实时显示在这里。";
             }
             else if (_resultFilter == ResultFilter.Failed)
             {
@@ -533,13 +809,11 @@ public partial class MainActivity
         foreach (var group in filtered.GroupBy(o => o.AccountId))
         {
             var first = group.First();
-            var account = _profile.Accounts.FirstOrDefault(a => a.Id == first.AccountId);
-            var repKey = account != null ? GameCatalog.IconKeyFor(account) : GameCatalog.RepresentativeKey(first.Community);
             var groupHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             groupHead.SetGravity(GravityFlags.CenterVertical);
             groupHead.SetPadding(UiKit.Dp(12), UiKit.Dp(4), UiKit.Dp(12), UiKit.Dp(4));
             groupHead.Background = UiKit.RoundRect(Palette.InkAlpha(7), 0);
-            groupHead.AddView(new GameIconView(this, repKey, 16));
+            groupHead.AddView(new CommunityIconView(this, first.Community, 16));
             var name = UiKit.Text(this, $"{first.AccountName}", 10.5f, Palette.Text2, bold: true);
             name.SetPadding(UiKit.Dp(6), 0, 0, 0);
             groupHead.AddView(name);
@@ -660,9 +934,7 @@ public partial class MainActivity
         top.AddView(state);
 
         var outcomeCommunity = community ?? outcome.Community;
-        // 账号级结果（Game 为空 / 「社区签到」/「库街区」「网易大神」等社区名）统一用该社区代表图标；
-        // 网易大神目前只开放「阴阳师」相关签到（大神通宝 + 阴阳师福利），统一使用阴阳师图标，
-        // 避免 VIP 行 outcome.Game=「网易大神」时落入未知游戏的默认图标。
+        // 账号级 / 社区级结果使用社区官方图标；具体游戏级结果保留游戏官方图标。
         var isCommunityLevel = string.IsNullOrWhiteSpace(outcome.Game)
                                || outcome.Game.Contains("社区", StringComparison.Ordinal)
                                || outcome.Game.Equals(outcomeCommunity.DisplayName(), StringComparison.Ordinal)
@@ -670,12 +942,15 @@ public partial class MainActivity
                                || outcome.Game.Equals("库街区", StringComparison.Ordinal)
                                || outcome.Game.Equals("森空岛", StringComparison.Ordinal)
                                || outcome.Game.Equals("网易大神", StringComparison.Ordinal);
-        var gameKey = outcomeCommunity == Community.Netease
-            ? "onmyoji"
-            : isCommunityLevel
-                ? GameCatalog.RepresentativeKey(outcomeCommunity)
-                : GameCatalog.IconKeyFor(outcome.Game, string.Empty);
-        top.AddView(new GameIconView(this, gameKey, 17));
+        if (isCommunityLevel)
+        {
+            top.AddView(new CommunityIconView(this, outcomeCommunity, 16));
+        }
+        else
+        {
+            var gameKey = GameCatalog.IconKeyFor(outcome.Game, string.Empty);
+            top.AddView(new GameIconView(this, gameKey, 16));
+        }
 
         var scopeText = string.IsNullOrWhiteSpace(outcome.Game)
             ? (string.IsNullOrWhiteSpace(outcome.Step) ? outcome.Community.DisplayName() + "签到" : outcome.Step)
