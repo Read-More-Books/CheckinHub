@@ -26,6 +26,29 @@ public partial class MainActivity
     /// <summary>总览与各社区页都复用资源/活动/战绩区块；刷新完成后这些页面都需要重绘。</summary>
     private bool ShouldRenderDataPanels() => _page == AppPage.Overview || _pageCommunity.HasValue;
 
+    private bool _dataRenderPending;
+    private int _dataRenderVersion;
+    private long _lastRenderPageAt;
+
+    /// <summary>合并数据加载过程中的页面重绘：最小间隔限定 + 延迟合并，避免多次回调连续整页重建卡住主线程。</summary>
+    private void RequestDataPageRender()
+    {
+        if (_dataRenderPending || IsDestroyed)
+            return;
+        _dataRenderPending = true;
+        var version = _dataRenderVersion;
+        var now = System.Environment.TickCount64;
+        var minGap = UiKit.LowEndDevice ? 450 : 220;
+        var delay = (int)Math.Max(0, minGap - (now - _lastRenderPageAt));
+        _root.PostDelayed(() =>
+        {
+            _dataRenderPending = false;
+            if (version != _dataRenderVersion || IsDestroyed || !ShouldRenderDataPanels())
+                return;
+            RenderPage();
+        }, delay);
+    }
+
     private async Task LoadGameInfoAsync(bool force, bool silent = false)
     {
         if (_infoLoading)
@@ -48,8 +71,9 @@ public partial class MainActivity
         var generation = ++_infoGeneration;
         if (!silent)
             SetStatus("正在读取游戏内资源与活动…");
+        SyncAuroraState();
         if (ShouldRenderDataPanels())
-            RenderPage();
+            RequestDataPageRender();
 
         try
         {
@@ -63,7 +87,7 @@ public partial class MainActivity
                     _infoSnapshots.AddRange(snapshots);
                     _store.Save(_profile);
                     if (ShouldRenderDataPanels())
-                        RenderPage();
+                        RequestDataPageRender();
                 });
             });
             if (generation != _infoGeneration)
@@ -93,10 +117,11 @@ public partial class MainActivity
             if (generation == _infoGeneration)
             {
                 _infoLoading = false;
+                // 先同步启动战绩刷新（不单独触发重绘），再统一重绘一次，避免「资源完成 + 战绩开始」连续两次整页重建。
+                _ = LoadBattleRecordsAsync(force, silent: true, skipInitialRender: true);
                 if (ShouldRenderDataPanels())
                     RenderPage();
-                // 战绩与实时数据一并刷新；缓存窗口由 LoadBattleRecordsAsync 自己控制。
-                _ = LoadBattleRecordsAsync(force, silent: true);
+                SyncAuroraState();
             }
         }
     }
@@ -856,7 +881,9 @@ public partial class MainActivity
         progress.Progress = Math.Clamp(current, 0, safeMax);
         progress.ProgressTintList = ColorStateList.ValueOf(color);
         progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(18));
-        if (_motionEnabled && UiKit.MotionEnabled && current > 0)
+        // 低端机/加载重建期间不启动每根进度条的 ValueAnimator，避免一次重排同时创建几十个动画对象。
+        if (_motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice && !_validating && !_infoLoading
+            && !_battleLoading && current > 0)
         {
             var anim = global::Android.Animation.ValueAnimator.OfInt(0, progress.Progress);
             anim.SetDuration(420);

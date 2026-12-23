@@ -16,10 +16,19 @@ public sealed class ApkFileProvider : ContentProvider
     public static global::Android.Net.Uri UriFor(string fileName)
         => global::Android.Net.Uri.Parse($"content://{Authority}/updates/{fileName}")!;
 
+    /// <summary>只读共享 CacheDir/diagnostics/ 下的导出的诊断日志。</summary>
+    public static global::Android.Net.Uri DiagnosticsUriFor(string fileName)
+        => global::Android.Net.Uri.Parse($"content://{Authority}/diagnostics/{fileName}")!;
+
     public override bool OnCreate() => true;
 
     public override string? GetType(global::Android.Net.Uri uri)
-        => "application/vnd.android.package-archive";
+    {
+        var path = uri.Path ?? string.Empty;
+        if (path.StartsWith("/diagnostics/", StringComparison.Ordinal))
+            return "text/plain";
+        return "application/vnd.android.package-archive";
+    }
 
     public override ICursor? Query(global::Android.Net.Uri uri, string[]? projection, string? selection,
         string[]? selectionArgs, string? sortOrder) => null;
@@ -34,10 +43,13 @@ public sealed class ApkFileProvider : ContentProvider
     {
         var name = Path.GetFileName(uri.LastPathSegment ?? string.Empty);
         if (string.IsNullOrWhiteSpace(name))
-            throw new Java.IO.FileNotFoundException("无效的更新包路径");
-        var file = new Java.IO.File(Context!.CacheDir, Path.Combine("updates", name));
+            throw new Java.IO.FileNotFoundException("无效的文件路径");
+        var path = uri.Path ?? string.Empty;
+        var isDiagnostics = path.StartsWith("/diagnostics/", StringComparison.Ordinal);
+        var folder = isDiagnostics ? "diagnostics" : "updates";
+        var file = new Java.IO.File(Context!.CacheDir, Path.Combine(folder, name));
         if (!file.Exists())
-            throw new Java.IO.FileNotFoundException("更新包不存在");
+            throw new Java.IO.FileNotFoundException(isDiagnostics ? "诊断日志文件不存在" : "更新包不存在");
         return ParcelFileDescriptor.Open(file, ParcelFileMode.ReadOnly);
     }
 }

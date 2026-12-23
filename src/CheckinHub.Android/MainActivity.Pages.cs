@@ -20,7 +20,14 @@ public partial class MainActivity
 
     private void RenderPage(bool animate = false)
     {
+        if (IsDestroyed || _pageHost == null || _profile == null || _store == null)
+            return;
         var perfStart = SystemClock.ElapsedRealtime();
+        _dataRenderVersion++;
+        _lastRenderPageAt = System.Environment.TickCount64;
+        AppDiagnostics.UpdateState(_page.ToString(), _profile.Accounts.Count, CurrentVersionName());
+        using var diagMeasure = AppDiagnostics.Measure(
+            _page == AppPage.Overview ? "RenderPage:overview" : $"RenderPage:{_page}");
         var savedScroll = _pageScroll?.ScrollY ?? 0;
         var overviewSignature = _page == AppPage.Overview ? ComputeOverviewSignature() : string.Empty;
         var reuseOverview = _page == AppPage.Overview
@@ -31,7 +38,7 @@ public partial class MainActivity
         _pageHost.RemoveAllViews();
         _pageScroll = null;
         _pulseView = null;
-        _entranceAnimate = animate && _motionEnabled && UiKit.MotionEnabled;
+        _entranceAnimate = animate && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice;
 
         if (reuseOverview)
         {
@@ -786,6 +793,83 @@ public partial class MainActivity
         ShowToast("已导出签到记录 CSV（已复制到剪贴板）");
     }
 
+    private void CopyDiagnosticsLog()
+    {
+        ShowToast("正在整理诊断日志…");
+        _ = Task.Run(() =>
+        {
+            string text;
+            try
+            {
+                text = AppDiagnostics.BuildExportText();
+            }
+            catch (Exception ex)
+            {
+                text = "诊断日志生成失败：" + ex.Message;
+            }
+
+            RunOnUiThread(() =>
+            {
+                if (IsDestroyed)
+                    return;
+                CopyToClipboard("CheckinHub 诊断日志", text);
+                ShowToast($"已复制诊断日志（{text.Length} 字符）");
+            });
+        });
+    }
+
+    private void ExportDiagnosticsLog()
+    {
+        ShowToast("正在导出诊断日志…");
+        _ = Task.Run(() =>
+        {
+            string? path = null;
+            try
+            {
+                var text = AppDiagnostics.BuildExportText();
+                path = AppDiagnostics.WriteExportFile(text);
+            }
+            catch (Exception ex)
+            {
+                AppDiagnostics.Log("[diag] export failed: " + ex.Message);
+            }
+
+            RunOnUiThread(() =>
+            {
+                if (IsDestroyed)
+                    return;
+                if (string.IsNullOrEmpty(path))
+                {
+                    ShowToast("导出失败，请改用「复制日志」");
+                    return;
+                }
+                ShareDiagnosticsFile(path!);
+            });
+        });
+    }
+
+    private void ShareDiagnosticsFile(string path)
+    {
+        try
+        {
+            var name = Path.GetFileName(path);
+            var uri = ApkFileProvider.DiagnosticsUriFor(name);
+            var intent = new global::Android.Content.Intent(global::Android.Content.Intent.ActionSend);
+            intent.SetType("text/plain");
+            intent.PutExtra(global::Android.Content.Intent.ExtraStream, uri);
+            intent.PutExtra(global::Android.Content.Intent.ExtraSubject, "CheckinHub 诊断日志");
+            intent.ClipData = global::Android.Content.ClipData.NewRawUri("CheckinHub 诊断日志", uri);
+            intent.AddFlags(global::Android.Content.ActivityFlags.GrantReadUriPermission);
+            StartActivity(global::Android.Content.Intent.CreateChooser(intent, "发送诊断日志"));
+            ShowToast("已生成诊断日志，可选择应用发送");
+        }
+        catch (Exception ex)
+        {
+            ShowMessageDialog("诊断日志已导出",
+                $"文件：{path}\n\n可复制到剪贴板后发送给开发者。\n（分享面板打开失败：{ex.Message}）");
+        }
+    }
+
     private static string Csv(string value)
     {
         if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
@@ -919,7 +1003,10 @@ public partial class MainActivity
         };
         AddSettingRow(updateGroup, "仅 Wi-Fi 下载", "移动网络下不下载更新包。", wifiSwitch);
         var checkButton = new AuroraButton(this, "检查更新", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
+        _manualUpdateButton = checkButton;
         checkButton.Click += (_, _) => _ = CheckForUpdatesAsync(manual: true);
+        if (_checkingUpdate)
+            checkButton.SetLoading(true, "正在检查更新…");
         AddSettingRow(updateGroup, "检查更新", $"当前版本 v{versionName}", checkButton);
         AddWithTopMargin(content, updateGroup, 12);
 
@@ -950,6 +1037,30 @@ public partial class MainActivity
         pathLine.AddView(copyPath, copyLp);
         pathRow.AddView(pathLine);
         dataGroup.AddView(pathRow);
+        dataGroup.AddView(UiKit.Divider(this));
+
+        var diagRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        diagRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
+        diagRow.AddView(UiKit.Text(this, "诊断日志", 14f, Palette.Text, bold: true));
+        var diagDesc = UiKit.Text(this,
+            "记录崩溃堆栈、主线程卡顿与关键操作耗时，仅保存在本机。反馈问题时请复制或导出后发回。",
+            12f, Palette.Text3);
+        diagDesc.SetLineSpacing(0, 1.45f);
+        diagDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(8));
+        diagRow.AddView(diagDesc);
+        var diagButtons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var copyDiag = new AuroraButton(this, "复制日志", Resource.Drawable.ic_copy, ButtonKind.Secondary, true);
+        copyDiag.Click += (_, _) => CopyDiagnosticsLog();
+        diagButtons.AddView(copyDiag);
+        var exportDiag = new AuroraButton(this, "导出文件", Resource.Drawable.ic_arrow_right, ButtonKind.Secondary, true);
+        exportDiag.Click += (_, _) => ExportDiagnosticsLog();
+        var exportLp = exportDiag.LayoutParameters as LinearLayout.LayoutParams
+                       ?? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(36));
+        exportLp.LeftMargin = UiKit.Dp(8);
+        exportDiag.LayoutParameters = exportLp;
+        diagButtons.AddView(exportDiag);
+        diagRow.AddView(diagButtons);
+        dataGroup.AddView(diagRow);
         dataGroup.AddView(UiKit.Divider(this));
 
         AddSettingRow(dataGroup, "凭据保护", "登录凭据加密保存在本机。", BuildBadge("已加密", true));

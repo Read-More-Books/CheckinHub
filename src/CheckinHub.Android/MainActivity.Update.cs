@@ -14,6 +14,7 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private bool _checkingUpdate;
+    private AuroraButton? _manualUpdateButton;
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
 
@@ -24,18 +25,24 @@ public partial class MainActivity
     private const string PrefUpdateFailCount = "update_fail_count";
     private const string PrefUpdateRateLimitUntil = "update_rate_limit_until_ts";
 
+    private string? _versionNameCache;
+
     private string CurrentVersionName()
     {
+        if (!string.IsNullOrWhiteSpace(_versionNameCache))
+            return _versionNameCache!;
         try
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.10" : name!;
+            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.11" : name!;
         }
         catch
         {
-            return "1.0.10";
+            _versionNameCache = "1.0.11";
         }
+
+        return _versionNameCache;
     }
 
     private async Task CheckForUpdatesAsync(bool manual)
@@ -43,7 +50,10 @@ public partial class MainActivity
         if (_checkingUpdate)
         {
             if (manual)
+            {
+                _manualUpdateButton?.SetLoading(true, "正在检查更新…");
                 ShowToast("正在检查更新，请稍候…");
+            }
             return;
         }
 
@@ -53,13 +63,12 @@ public partial class MainActivity
 
         _checkingUpdate = true;
         var current = CurrentVersionName();
+        if (manual)
+            _manualUpdateButton?.SetLoading(true, "正在检查更新…");
         try
         {
             if (manual)
-            {
                 SetStatus("正在检查更新…");
-                ShowToast("正在检查更新…");
-            }
 
             var result = await AutoUpdater.CheckAsync(current, CancellationToken.None);
             if (IsDestroyed)
@@ -107,6 +116,7 @@ public partial class MainActivity
         finally
         {
             _checkingUpdate = false;
+            _manualUpdateButton?.SetLoading(false);
             if (!_running && !_validating)
                 UpdateStatusBar();
         }

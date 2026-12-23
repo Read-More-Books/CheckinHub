@@ -639,3 +639,46 @@
 - 版本：`1.0.10`（versionCode `12`，`aapt2 dump badging` 已核对 `versionName='1.0.10'`）
 - 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` 0 个错误（117 个既有警告）
 - 产物：`dist/android/CheckinHub-1.0.10.apk`，大小 57,159,512 bytes，SHA-256 `6e217828e7cbf903afe5bbbcadc7b52f7435a2495ab758fc2f51338c9029b70d`
+
+---
+
+## 15. 1.0.11 卡死/闪退取证与低端机保护（2026-12-24）
+
+> 取证限制：本轮环境仍没有连接 Android 设备 / 模拟器 / adb，没有拿到用户 1.0.10 的 logcat、tombstone 或堆栈；以下根因来自 1.0.10 代码路径审查（静态证据），不是真机复现结论。1.0.11 已加入全局异常落盘与主线程卡顿日志，下一次反馈可直接用日志确认。
+
+### 15.1 校验完成后卡死/闪退：代码审查结论
+- 直接可核对的代码事实（高风险点，按影响排序）：
+  1. **校验完成后的连续整页重建**：1.0.10 的 `ValidateAccountsAsync` 每完成一个账号就调用一次 `RenderPage()`；校验完成返回 `OnStartupAsync` 后立即 `LoadGameInfoAsync`（启动时 `RenderPage()`、每个账号 partial 回调 `RenderPage()`、finally 又 `RenderPage()`），而 `LoadGameInfoAsync` 的 finally 紧接着启动 `LoadBattleRecordsAsync`（启动 `RenderPage()`、partial 回调 `RenderPage()`、finally `RenderPage()`）。同时 `ComputeOverviewSignature()` 在 `_validating / _infoLoading / _battleLoading` 时返回空串，强制禁用总览缓存复用。4 个账号在低端机上校验完成后可在几秒内触发约 8–12 次整页 `RenderPage()`（每次重建账号/角色、资源卡、活动全部条目与图标、战绩、结果面板）。
+  2. **活动图标内存与解码**：`ActivityIconView` 的静态 `Dictionary<string, Bitmap?> Memory` 无上限、无内存压力清理；`BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length)` 没有 `inSampleSize`，4MB 以内的原图都按原始分辨率解码（图标实际只显示 20dp）；多个图标并发下载/解码；`OnDraw` 每次绘制都 `new Paint` / `new Path`。低端机在活动列表重建时可能出现内存峰值、GC 抖动甚至 OOM 闪退。
+  3. **重建期间的动画开销**：`BuildInfoProgress` 每次重建对每根资源/活动进度条都创建 420ms `ValueAnimator`；`AuroraBackgroundView` 在低端机上也以约 30fps 持续重绘整屏（每帧 sin/cos + 星屑循环），与校验/加载争用主线程。
+  4. **校验自身进度刷新**：核对 1.0.10 的每 3 秒 ticker，只调用 `UpdateStatusBar()`，没有调用 `RenderPage()`，不是整页重建来源；但 `UpdateStatusBar()` 每次都会 `UpdateAppbar()` 重建标题行，属于可优化的小开销。
+  5. 校验完成回调仍在 UI 线程（`await Task.WhenAny` 回到主线程 SynchronizationContext）；1.0.10 添加的 `IsDestroyed` 保护不完整，Activity 销毁时存在继续操作旧视图的风险。
+- 改法：
+  - **校验期间不再重排列表**：删除「每完成一个账号 `RenderPage()`」；校验过程只更新状态文字与进度条文本（`UpdateStatusBar` / `UpdateValidationProgress`），仅在全部结束（成功/超时/离线）时重绘一次页面；重试路径也不再在取消瞬间重绘。
+  - **合并数据加载重绘**：新增 `RequestDataPageRender()`（延迟合并 + 最小渲染间隔，低端机 450ms / 普通 220ms，并用版本号丢弃过期回调），用于资源/战绩的开始、partial 回调与战绩结束；资源 finally 中先同步启动战绩刷新（`skipInitialRender: true`）再统一重绘一次，避免「资源完成 + 战绩开始」连续重建；`RenderPage` 增加销毁/空引用保护。
+  - **图标低端机保护**：`ActivityIconView` 改为按条数（48）与字节（12MB）双重上限的 LRU 淘汰；`TrimMemory` 低压力淘汰一半、高压力清空内存缓存；`OnLowMemory` / `OnTrimMemory` 由 Activity 回调触发；解码按目标 128px 计算 `inSampleSize`，低端机用 `RGB565`；同 URL 合并 in-flight 任务，下载/解码并发限制 3 路；磁盘读写在后台线程；`OnDraw` 复用 Paint/Path/Rect 对象。
+  - **动画降级**：`ActivityManager.IsLowRamDevice` 时 `UiKit.LowEndDevice = true`：极光背景不再启动持续动画（静态帧），入场 Stagger 与进度条过渡动画关闭；校验/加载/签到繁忙或内存压力时 `AuroraBackgroundView.WorkPaused = true` 暂停极光重绘，`OnTrimMemory` 触发内存压力标记。
+- 验证：编译 0 错误 + 代码路径推演；**没有真机低端机复现与日志，无法确认用户那次闪退就是上述哪一条**；需回传 1.0.11 生成的 `crash-*.txt` / `diagnostic.log` 确认。
+
+### 15.2 取证设施（全局异常、主线程卡顿、导出入口）
+- 新增 `Platform/AppDiagnostics.cs`：
+  - `Init(Context)` 在 `OnCreate` 注册 `AndroidEnvironment.UnhandledExceptionRaiser`、`AppDomain.CurrentDomain.UnhandledException`、`TaskScheduler.UnobservedTaskException`；异常写入 `FilesDir/logs/crash-<yyyyMMdd-HHmmss-fff>.txt`（含堆栈、版本号、当前页面、账号数量、设备/内存信息、线程、最近日志/卡顿记录），并追加摘要到 `diagnostic.log`。不吞掉主线程崩溃（`Handled=false`），保留系统默认行为。
+  - 主线程心跳：`Handler` 每 500ms 一次，心跳间隔超过 500+180ms（且前台）记录 `[Jank] 主线程阻塞约 Nms … 当前/最近操作=… 页面=… 账号=…`；`Measure(operation)` 包裹 `RenderPage` 等主线程同步操作，耗时 ≥150ms 记录 `[SlowOp]`；心跳单次日志 1 秒节流，超过 60 秒的间隔视为休眠不记录；`SetForeground` 由 `OnResume/OnPause` 维护，后台不误报。
+  - 导出：`BuildExportText()` 汇总头部信息（版本/页面/账号/设备/内存/日志目录）+ 最近 3 个 `crash-*.txt` + `diagnostic.log` 尾部；`WriteExportFile()` 写到 `CacheDir/diagnostics/checkinhub-diagnostics-<时间>.txt`。
+- 设置页「数据与安全」新增「诊断日志」行：
+  - 「复制日志」：后台整理文本复制到剪贴板并 Toast 字符数；
+  - 「导出文件」：生成文件后通过自定义 `ApkFileProvider`（新增 `/diagnostics/` 只读路径，type=text/plain）调系统分享面板发送；无分享应用时弹窗显示文件路径；导出失败提示改用复制。
+- 需要用户回传的证据：**设置 → 数据与安全 → 诊断日志 → 导出文件 / 复制日志**（崩溃后重新打开应用再导出，会自动附带最近 3 份 `crash-*.txt`）。原始文件位于应用私有目录 `files/logs/`（`crash-*.txt` 与 `diagnostic.log`，含 `[Jank]` / `[SlowOp]` / `[CRASH]` 记录）。
+
+### 15.3 校验中 / 检查更新 进行中提示增强
+- 校验中：
+  - 新增主列顶部的常驻校验状态条 `_validationStrip`（顶栏下方、页面之上，布局流内不遮挡）：SpinnerView + 不确定态横向 ProgressBar + 文案 `正在校验登录态 已完成/总数 · 等待：平台（账号）… · 已等待 N 秒` + 「重试」按钮；
+  - 校验开始立即显示，1 秒 ticker 只更新这一行文字（不重建页面），直到成功/超时/离线才隐藏；重试期间保留并显示 `正在重新校验登录状态，请稍候… · 已等待 N 秒`；黄色超时提示条在校验进行中不重复出现，抽屉打开时让位逻辑保持不变。
+- 检查更新：
+  - 设置页「检查更新」按钮改为 `AuroraButton.SetLoading(true, "正在检查更新…")`：点击后按钮进入 loading（spinner + 文案）、禁用，结果返回后 `finally` 恢复；不再只闪一个 Toast；
+  - 设置页重建时若 `_checkingUpdate` 仍为 true，会按进行中状态初始化按钮；并且 `CurrentVersionName()` 增加缓存，避免每次重绘都调 PackageManager。
+
+### 15.4 构建与产物
+- 版本：`1.0.11`（versionCode `13`，`aapt2 dump badging` 已核对 `versionName='1.0.11'`）
+- 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误（116 个既有警告）
+- 产物：`dist/android/CheckinHub-1.0.11.apk`，大小 56,890,255 bytes，SHA-256 `ee727dc410800c6d2af7fe79c3f0c56e3bf69adc3822901d42a5c98a9b911a91`

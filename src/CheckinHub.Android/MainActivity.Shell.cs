@@ -44,6 +44,8 @@ public partial class MainActivity
     private LinearLayout _dock = null!;
     private LinearLayout _slowStrip = null!;
     private TextView _slowLabel = null!;
+    private LinearLayout _validationStrip = null!;
+    private TextView _validationLabel = null!;
     private TextView? _sidebarStatusText;
     private TextView? _drawerStatusText;
     private View? _sidebarStatusDot;
@@ -109,6 +111,8 @@ public partial class MainActivity
         if (_profile.Accounts.Count == 0)
             _launchView.SetCaption("准备第一张日签");
 
+        AppDiagnostics.UpdateState(_page.ToString(), _profile.Accounts.Count, CurrentVersionName());
+        AppDiagnostics.Log($"[boot] 本地数据已加载 · 账号={_profile.Accounts.Count} · 页面={_page} · lowRam={_lowRamDevice}");
         InitServicesAfterProfile();
         BuildShell();
         RebuildNav();
@@ -241,6 +245,53 @@ public partial class MainActivity
             RightMargin = UiKit.Dp(12),
             TopMargin = UiKit.Dp(6),
             BottomMargin = UiKit.Dp(4),
+        });
+
+        // 校验进行中常驻状态条：平台/账号/已等待秒数 + 不确定进度动画 + 重试；校验结束前不消失。
+        _validationStrip = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _validationStrip.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(6));
+        _validationStrip.Background = UiKit.RoundRect(Palette.AccentSoft, 12,
+            Palette.Alpha(Palette.Accent, 0.30f), 1);
+        _validationStrip.Visibility = ViewStates.Gone;
+        var progressRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        progressRow.SetGravity(GravityFlags.CenterVertical);
+        var progressSpinner = new SpinnerView(this);
+        progressSpinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(8) };
+        progressSpinner.SetColor(Palette.Accent);
+        progressRow.AddView(progressSpinner);
+        _validationLabel = UiKit.Text(this, "正在校验登录态…", 11f, Palette.Text);
+        _validationLabel.SetLineSpacing(0, 1.3f);
+        _validationLabel.SetMaxLines(2);
+        _validationLabel.Ellipsize = TextUtils.TruncateAt.End;
+        progressRow.AddView(_validationLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var progressRetry = UiKit.Text(this, "重试", 11f, Palette.Accent, bold: true);
+        progressRetry.SetPadding(UiKit.Dp(8), UiKit.Dp(4), UiKit.Dp(2), UiKit.Dp(4));
+        progressRetry.Clickable = true;
+        progressRetry.Click += (_, _) =>
+        {
+            UiKit.Haptic(progressRetry);
+            RetryValidation();
+        };
+        progressRow.AddView(progressRetry);
+        _validationStrip.AddView(progressRow);
+        var indeterminate = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
+        {
+            Indeterminate = true,
+            Max = 100,
+        };
+        indeterminate.ProgressTintList = global::Android.Content.Res.ColorStateList.ValueOf(Palette.Accent);
+        indeterminate.ProgressBackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(Palette.InkAlpha(14));
+        _validationStrip.AddView(indeterminate, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(3))
+        {
+            TopMargin = UiKit.Dp(6),
+            LeftMargin = UiKit.Dp(22),
+        });
+        _mainColumn.AddView(_validationStrip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            LeftMargin = UiKit.Dp(12),
+            RightMargin = UiKit.Dp(12),
+            TopMargin = UiKit.Dp(6),
+            BottomMargin = UiKit.Dp(2),
         });
 
         _pageHost = new FrameLayout(this);
@@ -886,7 +937,8 @@ public partial class MainActivity
             "offline" => "当前离线，已显示本地数据。",
             _ => null,
         };
-        if (text == null || _drawerOpen)
+        // 校验进行中由 _validationStrip 常驻展示进度，黄色提示条不重复出现；抽屉打开时让位。
+        if (text == null || _drawerOpen || _validating)
         {
             _slowStrip.Visibility = ViewStates.Gone;
             return;
@@ -894,6 +946,47 @@ public partial class MainActivity
 
         _slowLabel.Text = text;
         _slowStrip.Visibility = ViewStates.Visible;
+    }
+
+    /// <summary>校验进行中状态条：只更新文本/可见性，不重建页面。</summary>
+    private void UpdateValidationProgress()
+    {
+        if (_validationStrip == null || _validationLabel == null)
+            return;
+        if (!_validating)
+        {
+            if (_validationStrip.Visibility != ViewStates.Gone)
+                _validationStrip.Visibility = ViewStates.Gone;
+            return;
+        }
+
+        var total = Math.Max(1, _validationTotal);
+        var elapsed = _validationStartedAt.HasValue
+            ? (int)Math.Max(0, (DateTimeOffset.Now - _validationStartedAt.Value).TotalSeconds)
+            : 0;
+        var pending = _validationItems
+            .Where(item => !item.Done)
+            .Select(item => $"{item.Community.DisplayName()}（{item.Name}）")
+            .ToList();
+        string text;
+        if (!string.IsNullOrWhiteSpace(_validationProgressNote))
+            text = $"{_validationProgressNote} · 已等待 {elapsed} 秒";
+        else if (pending.Count > 0)
+            text = $"正在校验登录态 {_validationCompleted}/{total} · 等待：{string.Join("、", pending)} · 已等待 {elapsed} 秒";
+        else
+            text = $"正在校验登录态 {_validationCompleted}/{total} · 正在收尾 · 已等待 {elapsed} 秒";
+        if (_validationLabel.Text != text)
+            _validationLabel.Text = text;
+        if (_validationStrip.Visibility != ViewStates.Visible)
+            _validationStrip.Visibility = ViewStates.Visible;
+    }
+
+    /// <summary>校验/加载/签到繁忙或内存吃紧时暂停极光持续重绘，减少低端机主线程争用。</summary>
+    private void SyncAuroraState()
+    {
+        if (_aurora == null)
+            return;
+        _aurora.WorkPaused = _lowRamDevice || _memoryPressure || IsBusy || _infoLoading || _battleLoading;
     }
 
     private void UpdateDock()
@@ -1005,9 +1098,10 @@ public partial class MainActivity
     {
         // 先给出明确的进行中反馈，避免点击后看起来没反应/卡住。
         _validationNotice = "slow";
-        _validationDetail = _running
+        _validationProgressNote = _running
             ? "正在签到，完成后会自动重新校验登录状态…"
             : "正在重新校验登录状态，请稍候…";
+        _validationDetail = _validationProgressNote;
         SetStatus(_validationDetail);
         UpdateStatusBar();
         if (_running)
@@ -1021,11 +1115,10 @@ public partial class MainActivity
             _validationRetry = true;
             _keepValidationNoticeOnRetry = true;
             _validationCts?.Cancel();
-            RenderPage();
+            UpdateValidationProgress();
             return;
         }
         _keepValidationNoticeOnRetry = true;
-        UpdateStatusBar();
         if (_singleValidationAccountId != null)
         {
             var target = _profile.Accounts.FirstOrDefault(a => a.Id == _singleValidationAccountId);

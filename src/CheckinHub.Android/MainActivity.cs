@@ -111,6 +111,8 @@ public partial class MainActivity : Activity
     private bool _hapticsEnabled = true;
     private bool _autoUpdateEnabled = true;
     private bool _entranceAnimate;
+    private bool _lowRamDevice;
+    private bool _memoryPressure;
 
     private bool IsBusy => _validating || _running;
 
@@ -118,6 +120,17 @@ public partial class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         UiKit.Init(this);
+        try
+        {
+            var am = GetSystemService(ActivityService) as global::Android.App.ActivityManager;
+            _lowRamDevice = am?.IsLowRamDevice ?? false;
+        }
+        catch
+        {
+            _lowRamDevice = false;
+        }
+        UiKit.LowEndDevice = _lowRamDevice;
+        AppDiagnostics.Init(this);
         _prefs = GetSharedPreferences("checkinhub", FileCreationMode.Private)!;
         _themeMode = _prefs.GetString("theme", "light") ?? "light";
         _roleLayout = _prefs.GetString("role_layout", "a") == "b" ? "b" : "a";
@@ -231,6 +244,7 @@ public partial class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        AppDiagnostics.SetForeground(true);
         if (_aurora != null)
             _aurora.AppActive = true;
         UiKit.MotionEnabled = _motionEnabled;
@@ -243,13 +257,41 @@ public partial class MainActivity : Activity
 
     protected override void OnPause()
     {
+        AppDiagnostics.SetForeground(false);
         if (_aurora != null)
             _aurora.AppActive = false;
         base.OnPause();
     }
 
+    /// <summary>系统内存压力回调：及时释放活动图标内存缓存，并停掉极光背景持续动画。</summary>
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        var value = (int)level;
+        if (value >= 15)
+            ActivityIconView.TrimMemory(true);
+        else if (value > 0)
+            ActivityIconView.TrimMemory(false);
+        if (value >= 10)
+        {
+            _memoryPressure = true;
+            SyncAuroraState();
+        }
+        AppDiagnostics.Log($"[memory] OnTrimMemory level={level}({value}) memoryPressure={_memoryPressure}");
+    }
+
+    public override void OnLowMemory()
+    {
+        base.OnLowMemory();
+        ActivityIconView.TrimMemory(true);
+        _memoryPressure = true;
+        SyncAuroraState();
+        AppDiagnostics.Log("[memory] OnLowMemory");
+    }
+
     protected override void OnDestroy()
     {
+        AppDiagnostics.SetForeground(false);
         _downloadCts?.Cancel();
         _infoCts?.Cancel();
         _infoGeneration++;
@@ -300,8 +342,8 @@ public partial class MainActivity : Activity
             SetStatus(_validationNotice == "offline"
                 ? "当前离线 · 已显示本地数据，已跳过自动签到"
                 : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
+            // ValidateAccountsAsync 结束时已重绘页面；这里只更新顶栏/提示条，避免紧接着重复整页重建。
             UpdateStatusBar();
-            RenderPage();
             return;
         }
 
@@ -403,6 +445,8 @@ public partial class MainActivity : Activity
         UpdateAppbar();
         UpdateSidebarStatus();
         UpdateSlowStrip();
+        UpdateValidationProgress();
+        SyncAuroraState();
     }
 
     private void ShowToast(string text)

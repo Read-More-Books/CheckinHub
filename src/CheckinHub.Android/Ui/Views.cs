@@ -30,6 +30,8 @@ public sealed class AuroraBackgroundView : View
     private bool _motionEnabled = true;
     private bool _appActive = true;
     private bool _scrollPaused;
+    private bool _workPaused;
+    private readonly bool _lowRam;
     private bool _attached;
     private long _lastFrameMs;
 
@@ -38,7 +40,18 @@ public sealed class AuroraBackgroundView : View
         Focusable = false;
         Clickable = false;
         SetLayerType(LayerType.Hardware, null);
+        try
+        {
+            var am = context.GetSystemService(Context.ActivityService) as global::Android.App.ActivityManager;
+            _lowRam = am?.IsLowRamDevice ?? false;
+        }
+        catch
+        {
+            _lowRam = false;
+        }
     }
+
+    private bool Animated => _motionEnabled && !_lowRam;
 
     public bool MotionEnabled
     {
@@ -48,6 +61,21 @@ public sealed class AuroraBackgroundView : View
             _motionEnabled = value;
             UpdateAnimator();
             Invalidate();
+        }
+    }
+
+    /// <summary>校验/加载/签到等主线程繁忙期间暂停极光持续重绘，把 CPU 让给列表与动画。</summary>
+    public bool WorkPaused
+    {
+        get => _workPaused;
+        set
+        {
+            if (_workPaused == value)
+                return;
+            _workPaused = value;
+            UpdateAnimator();
+            if (!value && Animated)
+                Invalidate();
         }
     }
 
@@ -101,7 +129,7 @@ public sealed class AuroraBackgroundView : View
 
     private void UpdateAnimator()
     {
-        var shouldRun = _motionEnabled && _appActive && !_scrollPaused && _attached;
+        var shouldRun = Animated && _appActive && !_scrollPaused && !_workPaused && _attached;
         if (shouldRun)
             StartAnimator();
         else
@@ -183,7 +211,7 @@ public sealed class AuroraBackgroundView : View
         _basePaint.SetShader(_baseGradient);
         canvas.DrawRect(0, 0, w, h, _basePaint);
 
-        float drift = _motionEnabled ? _phase : 0.35f;
+        float drift = Animated ? _phase : 0.35f;
         float dx = (float)Math.Sin(drift * Math.PI * 2) * UiKit.Dpf(22);
         float dy = (float)Math.Cos(drift * Math.PI * 2) * UiKit.Dpf(14) + _parallax;
         DrawBlob(canvas, _blobTealGradient, w * 0.82f + dx, -h * 0.02f + dy, w * 0.72f);
@@ -196,7 +224,7 @@ public sealed class AuroraBackgroundView : View
             for (var i = 0; i < _stars.Length; i++)
             {
                 var (sx, sy, r) = _stars[i];
-                float pulse = _motionEnabled ? (float)(0.35 + 0.35 * Math.Sin(drift * Math.PI * 2 + i)) : 0.4f;
+                float pulse = Animated ? (float)(0.35 + 0.35 * Math.Sin(drift * Math.PI * 2 + i)) : 0.4f;
                 _starPaint.Color = Color.Argb((int)(60 * pulse), starBase.R, starBase.G, starBase.B);
                 canvas.DrawCircle(sx, sy, r, _starPaint);
             }

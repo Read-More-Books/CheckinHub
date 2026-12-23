@@ -88,6 +88,65 @@ public partial class MainActivity
     // 弱网/低端机下单个平台校验可能包含多步请求与 TLS 建连；从 15 秒放宽到 35 秒，并配合持续进行中提示。
     private static readonly TimeSpan PerAccountValidationTimeout = TimeSpan.FromSeconds(35);
 
+    private sealed class ValidationProgressItem
+    {
+        public Community Community;
+        public string Name = string.Empty;
+        public bool Done;
+    }
+
+    private readonly List<ValidationProgressItem> _validationItems = new();
+    private DateTimeOffset? _validationStartedAt;
+    private int _validationCompleted;
+    private int _validationTotal;
+    private string _validationProgressNote = string.Empty;
+
+    private void BeginValidationProgress(IReadOnlyList<AccountRecord> accounts)
+    {
+        _validationItems.Clear();
+        foreach (var account in accounts)
+        {
+            _validationItems.Add(new ValidationProgressItem
+            {
+                Community = account.Community,
+                Name = AccountName(account),
+            });
+        }
+        _validationTotal = accounts.Count;
+        _validationCompleted = 0;
+        _validationStartedAt = DateTimeOffset.Now;
+    }
+
+    private void MarkValidationProgressDone(AccountRecord account)
+    {
+        var item = _validationItems.FirstOrDefault(i =>
+            !i.Done && i.Community == account.Community && i.Name == AccountName(account));
+        if (item != null)
+            item.Done = true;
+        _validationCompleted = _validationItems.Count(i => i.Done);
+    }
+
+    private void ResetValidationProgress()
+    {
+        _validationItems.Clear();
+        _validationStartedAt = null;
+        _validationCompleted = 0;
+        _validationTotal = 0;
+        _validationProgressNote = string.Empty;
+    }
+
+    /// <summary>每 1 秒刷新一次进行中状态条上的已等待秒数；只更新一行文字，绝不重建页面。</summary>
+    private void ScheduleValidationProgressTick(int generation)
+    {
+        _root.PostDelayed(() =>
+        {
+            if (generation != _validationGeneration || !_validating || IsDestroyed)
+                return;
+            UpdateValidationProgress();
+            ScheduleValidationProgressTick(generation);
+        }, 1000);
+    }
+
     private async Task<(ValidationOutcome Outcome, string Detail)> ValidateAccountForDisplayAsync(
         AccountRecord account, TimeSpan timeout, CancellationToken globalToken)
     {
@@ -182,13 +241,15 @@ public partial class MainActivity
         {
             _keepValidationNoticeOnRetry = false;
             _validationNotice = "slow";
-            if (string.IsNullOrWhiteSpace(_validationDetail))
-                _validationDetail = "正在重新校验登录状态，请稍候…";
+            if (string.IsNullOrWhiteSpace(_validationProgressNote))
+                _validationProgressNote = "正在重新校验登录状态，请稍候…";
+            _validationDetail = _validationProgressNote;
         }
         else
         {
             _validationNotice = null;
             _validationDetail = string.Empty;
+            _validationProgressNote = string.Empty;
         }
         _singleValidationAccountId = null;
         _validationRetry = false;
@@ -200,8 +261,11 @@ public partial class MainActivity
 
         var cts = new CancellationTokenSource();
         _validationCts = cts;
+        BeginValidationProgress(list);
         SetStatus($"正在并行校验 {list.Count} 个账号的登录态…");
         RenderPage();
+        SyncAuroraState();
+        ScheduleValidationProgressTick(generation);
 
         if (!IsNetworkAvailable())
         {
@@ -210,15 +274,16 @@ public partial class MainActivity
             _validationCts = null;
             _validationGeneration++;
             cts.Dispose();
+            ResetValidationProgress();
             _validationNotice = "offline";
             _validationDetail = string.Empty;
             SetStatus("当前离线，已显示本地数据");
             UpdateStatusBar();
             RenderPage();
+            SyncAuroraState();
             return;
         }
 
-        var validationStartedAt = DateTimeOffset.Now;
         var tasks = list
             .Select(account => new
             {
@@ -226,27 +291,6 @@ public partial class MainActivity
                 Task = ValidateAccountForDisplayAsync(account, PerAccountValidationTimeout, cts.Token),
             })
             .ToList();
-        var tasksForProgress = tasks;
-        void ScheduleValidationProgress(int delayMs)
-        {
-            _root.PostDelayed(() =>
-            {
-                if (generation != _validationGeneration || !_validating)
-                    return;
-                var pending = tasksForProgress
-                    .Where(item => !item.Task.IsCompleted)
-                    .Select(item => $"{item.Account.Community.DisplayName()}（{AccountName(item.Account)}）")
-                    .ToList();
-                if (pending.Count == 0)
-                    return;
-                var elapsed = (int)Math.Max(0, (DateTimeOffset.Now - validationStartedAt).TotalSeconds);
-                _validationNotice = "slow";
-                _validationDetail = $"正在等待登录态校验：{string.Join("、", pending)}（已等待 {elapsed} 秒，单账号最长 {PerAccountValidationTimeout.TotalSeconds:0} 秒）";
-                UpdateStatusBar();
-                ScheduleValidationProgress(3000);
-            }, delayMs);
-        }
-        ScheduleValidationProgress(2000);
         var timedOut = new List<string>();
         var failed = new List<string>();
         var completed = 0;
@@ -271,14 +315,15 @@ public partial class MainActivity
                     failed.Add($"{account.Community.DisplayName()}（{AccountName(account)}）");
                 }
 
-                if (generation != _validationGeneration)
+                MarkValidationProgressDone(account);
+                if (generation != _validationGeneration || IsDestroyed)
                     return;
                 _store.Save(_profile);
                 if (completed < list.Count)
                 {
+                    // 校验过程中只更新状态文字与进度条，不重建整页列表（低端机避免多次重排卡死）。
                     SetStatus($"已校验 {completed}/{list.Count}：{account.Community.DisplayName()} {AccountName(account)} {OutcomeText(result.Outcome)}");
                     UpdateStatusBar();
-                    RenderPage();
                 }
             }
         }
@@ -288,12 +333,14 @@ public partial class MainActivity
                 retryRequested = true;
         }
 
-        if (generation != _validationGeneration)
+        if (generation != _validationGeneration || IsDestroyed)
             return;
 
         _validating = false;
         _validationCts = null;
         cts.Dispose();
+        ResetValidationProgress();
+        SyncAuroraState();
 
         if (retryRequested)
         {
@@ -301,10 +348,8 @@ public partial class MainActivity
             _validationRetry = false;
             _keepValidationNoticeOnRetry = true;
             _validationNotice = "slow";
-            if (string.IsNullOrWhiteSpace(_validationDetail))
-                _validationDetail = "正在重新校验登录状态，请稍候…";
-            UpdateStatusBar();
-            RenderPage();
+            _validationProgressNote = "正在重新校验登录状态，请稍候…";
+            _validationDetail = _validationProgressNote;
             _ = ValidateAllAsync(silent);
             return;
         }
@@ -416,13 +461,15 @@ public partial class MainActivity
         {
             _keepValidationNoticeOnRetry = false;
             _validationNotice = "slow";
-            if (string.IsNullOrWhiteSpace(_validationDetail))
-                _validationDetail = "正在重新校验登录状态，请稍候…";
+            if (string.IsNullOrWhiteSpace(_validationProgressNote))
+                _validationProgressNote = "正在重新校验登录状态，请稍候…";
+            _validationDetail = _validationProgressNote;
         }
         else
         {
             _validationNotice = null;
             _validationDetail = string.Empty;
+            _validationProgressNote = string.Empty;
         }
         _singleValidationAccountId = account.Id;
         _validationRetry = false;
@@ -433,9 +480,12 @@ public partial class MainActivity
 
         var cts = new CancellationTokenSource();
         _validationCts = cts;
+        BeginValidationProgress(new[] { account });
         SetStatus($"正在校验登录态：{AccountName(account)}");
         UpdateStatusBar();
         RenderPage();
+        SyncAuroraState();
+        ScheduleValidationProgressTick(generation);
 
         if (!IsNetworkAvailable())
         {
@@ -444,26 +494,15 @@ public partial class MainActivity
             _validationCts = null;
             _validationGeneration++;
             cts.Dispose();
+            ResetValidationProgress();
             _validationNotice = "offline";
             _validationDetail = string.Empty;
             SetStatus("当前离线，已显示本地数据");
             UpdateStatusBar();
             RenderPage();
+            SyncAuroraState();
             return;
         }
-
-        _root.PostDelayed(() =>
-        {
-            if (generation != _validationGeneration || !_validating)
-                return;
-            if (_validationNotice == null)
-            {
-                _validationNotice = "slow";
-                _validationDetail = $"正在等待登录态校验：{account.Community.DisplayName()}（{AccountName(account)}）";
-                UpdateStatusBar();
-                RenderPage();
-            }
-        }, 2000);
 
         var outcome = ValidationOutcome.Timeout;
         var retryRequested = false;
@@ -477,13 +516,15 @@ public partial class MainActivity
             retryRequested = _validationRetry;
         }
 
-        if (generation != _validationGeneration)
+        if (generation != _validationGeneration || IsDestroyed)
             return;
 
         _validating = false;
         _validationCts = null;
         var canceledByRetry = cts.IsCancellationRequested;
         cts.Dispose();
+        ResetValidationProgress();
+        SyncAuroraState();
 
         if (retryRequested || (canceledByRetry && _validationRetry))
         {
@@ -491,10 +532,8 @@ public partial class MainActivity
             _validationRetry = false;
             _keepValidationNoticeOnRetry = true;
             _validationNotice = "slow";
-            if (string.IsNullOrWhiteSpace(_validationDetail))
-                _validationDetail = "正在重新校验登录状态，请稍候…";
-            UpdateStatusBar();
-            RenderPage();
+            _validationProgressNote = "正在重新校验登录状态，请稍候…";
+            _validationDetail = _validationProgressNote;
             _ = ValidateSelectedAccountAsync(account);
             return;
         }
@@ -792,7 +831,8 @@ public partial class MainActivity
             _retryValidationAfterRun = false;
             _keepValidationNoticeOnRetry = true;
             _validationNotice = "slow";
-            _validationDetail = "正在重新校验登录状态，请稍候…";
+            _validationProgressNote = "正在重新校验登录状态，请稍候…";
+            _validationDetail = _validationProgressNote;
             UpdateStatusBar();
             _ = ValidateAllAsync();
         }

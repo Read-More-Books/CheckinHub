@@ -11,12 +11,29 @@ namespace CheckinHub.Android.Ui;
 /// <summary>活动条目图标：固定尺寸、圆角遮罩、CenterCrop；官方图优先，加载失败/无地址用统一占位。</summary>
 public sealed class ActivityIconView : View
 {
-    private static readonly Dictionary<string, Bitmap?> Memory = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Loading = new(StringComparer.Ordinal);
+    // 低端机保护：内存缓存按条数与近似字节双重上限淘汰；解码按目标尺寸降采样；同时最多 3 路下载/解码。
+    private const int MaxMemoryEntries = 48;
+    private const long MaxMemoryBytes = 12 * 1024 * 1024;
+    private const int DecodeTargetPx = 128;
+    private static readonly TimeSpan DiskDecodeBudget = TimeSpan.FromSeconds(12);
+    private static readonly SemaphoreSlim LoadGate = new(3, 3);
     private static readonly object Sync = new();
+    private static readonly Dictionary<string, (Bitmap Bitmap, LinkedListNode<string> Node)> Memory = new(StringComparer.Ordinal);
+    private static readonly LinkedList<string> MemoryLru = new();
+    private static long _memoryBytes;
+    private static readonly Dictionary<string, Task<Bitmap?>> Inflight = new(StringComparer.Ordinal);
+    private static string? _cacheRoot;
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
     private readonly Paint _placeholderBg = new(PaintFlags.AntiAlias);
+    private readonly Paint _borderPaint = new(PaintFlags.AntiAlias)
+    {
+        Color = Color.Argb(40, 255, 255, 255),
+    };
+    private readonly global::Android.Graphics.Path _clipPath = new();
+    private readonly RectF _rect = new();
+    private readonly Rect _src = new();
+    private readonly Rect _dst = new();
     private readonly Drawable? _placeholderIcon;
     private Bitmap? _bitmap;
     private string _url = string.Empty;
@@ -28,6 +45,19 @@ public sealed class ActivityIconView : View
         _placeholderBg.Color = Palette.InkAlpha(10);
         _placeholderIcon = context.GetDrawable(Resource.Drawable.ic_calendar_check);
         _placeholderIcon?.SetTint(Palette.Text3);
+        _borderPaint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.1f));
+        if (_cacheRoot == null)
+        {
+            try
+            {
+                _cacheRoot = context.CacheDir?.AbsolutePath;
+            }
+            catch
+            {
+                _cacheRoot = null;
+            }
+        }
+
         SetIcon(iconUrl);
     }
 
@@ -47,7 +77,8 @@ public sealed class ActivityIconView : View
         {
             if (Memory.TryGetValue(cacheKey, out var cached))
             {
-                _bitmap = cached;
+                TouchLocked(cacheKey, cached.Node);
+                _bitmap = cached.Bitmap;
                 Invalidate();
                 return;
             }
@@ -55,46 +86,28 @@ public sealed class ActivityIconView : View
 
         // 先尝试磁盘缓存，再异步走网络；不阻塞列表绘制。
         var generation = _generation;
+        var url = _url;
         Invalidate();
-        _ = LoadAsync(_url, cacheKey, generation);
+        _ = LoadAsync(url, cacheKey, generation);
     }
 
     private async Task LoadAsync(string url, string cacheKey, int generation)
     {
         try
         {
-            // 磁盘读取与解码都放到后台线程，避免切回总览时在 UI 线程读文件/解码图片。
-            var bytes = await Task.Run(() => TryReadDisk(cacheKey)).ConfigureAwait(false);
-            if (bytes == null)
+            Task<Bitmap?> task;
+            lock (Sync)
             {
-                lock (Sync)
+                if (!Inflight.TryGetValue(cacheKey, out task!))
                 {
-                    if (!Loading.Add(cacheKey))
-                        return;
-                }
-
-                try
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-                    bytes = await HttpUtil.Client.GetByteArrayAsync(url, timeout.Token).ConfigureAwait(false);
-                    if (bytes != null && bytes.Length > 0 && bytes.Length <= 4 * 1024 * 1024)
-                        TryWriteDisk(cacheKey, bytes);
-                }
-                finally
-                {
-                    lock (Sync)
-                        Loading.Remove(cacheKey);
+                    task = LoadAndCacheAsync(url, cacheKey);
+                    Inflight[cacheKey] = task;
                 }
             }
 
-            if (bytes == null || bytes.Length == 0)
-                return;
-            var bitmap = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);
-            lock (Sync)
-                Memory[cacheKey] = bitmap;
+            var bitmap = await task.ConfigureAwait(false);
             if (bitmap == null)
                 return;
-
             if (generation != _generation || !string.Equals(_url, url, StringComparison.Ordinal))
                 return;
             _bitmap = bitmap;
@@ -102,7 +115,163 @@ public sealed class ActivityIconView : View
         }
         catch
         {
-            // 网络失败保持占位图，不抛到 UI 线程
+            // 网络/解码失败保持占位图，不抛到 UI 线程
+        }
+    }
+
+    private static async Task<Bitmap?> LoadAndCacheAsync(string url, string cacheKey)
+    {
+        try
+        {
+            var bitmap = await LoadOrFetchAsync(url, cacheKey).ConfigureAwait(false);
+            if (bitmap != null)
+                PutMemory(cacheKey, bitmap);
+            return bitmap;
+        }
+        finally
+        {
+            lock (Sync)
+                Inflight.Remove(cacheKey);
+        }
+    }
+
+    private static async Task<Bitmap?> LoadOrFetchAsync(string url, string cacheKey)
+    {
+        // 磁盘读取、网络下载与解码全部放到后台线程，避免切回总览/刷新后卡在主线程。
+        var bytes = await Task.Run(() => TryReadDisk(cacheKey)).ConfigureAwait(false);
+        if (bytes == null || bytes.Length == 0)
+        {
+            await LoadGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                using var timeout = new CancellationTokenSource(DiskDecodeBudget);
+                bytes = await HttpUtil.Client.GetByteArrayAsync(url, timeout.Token).ConfigureAwait(false);
+                if (bytes != null && bytes.Length > 0 && bytes.Length <= 4 * 1024 * 1024)
+                    await Task.Run(() => TryWriteDisk(cacheKey, bytes)).ConfigureAwait(false);
+            }
+            catch
+            {
+                bytes = null;
+            }
+            finally
+            {
+                LoadGate.Release();
+            }
+        }
+
+        if (bytes == null || bytes.Length == 0)
+            return null;
+        return await Task.Run(() => DecodeBounded(bytes)).ConfigureAwait(false);
+    }
+
+    /// <summary>按目标显示尺寸降采样解码，避免低端机为 20dp 图标解码整张 4MB 原图导致内存峰值。</summary>
+    private static Bitmap? DecodeBounded(byte[] bytes)
+    {
+        try
+        {
+            var bounds = new BitmapFactory.Options { InJustDecodeBounds = true };
+            BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, bounds);
+            var sample = 1;
+            if (bounds.OutWidth > 0 && bounds.OutHeight > 0)
+            {
+                while (bounds.OutWidth / (sample * 2) >= DecodeTargetPx
+                       || bounds.OutHeight / (sample * 2) >= DecodeTargetPx)
+                    sample *= 2;
+            }
+
+            var options = new BitmapFactory.Options { InSampleSize = sample };
+            if (UiKit.LowEndDevice)
+                options.InPreferredConfig = Bitmap.Config.Rgb565!;
+            var bitmap = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, options);
+            if (bitmap != null && bitmap.Width > DecodeTargetPx * 2 && bitmap.Height > DecodeTargetPx * 2)
+            {
+                // 极端超宽/超长图再兜底缩到目标尺寸，防止个别海报图内存过大。
+                var scale = Math.Min((float)DecodeTargetPx / bitmap.Width, (float)DecodeTargetPx / bitmap.Height);
+                var w = Math.Max(1, (int)(bitmap.Width * scale));
+                var h = Math.Max(1, (int)(bitmap.Height * scale));
+                var scaled = Bitmap.CreateScaledBitmap(bitmap, w, h, true);
+                if (scaled != null && !ReferenceEquals(scaled, bitmap))
+                {
+                    bitmap.Recycle();
+                    bitmap = scaled;
+                }
+            }
+
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void PutMemory(string cacheKey, Bitmap bitmap)
+    {
+        lock (Sync)
+        {
+            if (Memory.TryGetValue(cacheKey, out var existing))
+            {
+                _memoryBytes -= existing.Bitmap.ByteCount;
+                MemoryLru.Remove(existing.Node);
+                Memory.Remove(cacheKey);
+            }
+
+            Memory[cacheKey] = (bitmap, MemoryLru.AddLast(cacheKey));
+            _memoryBytes += bitmap.ByteCount;
+            TrimLocked(MaxMemoryEntries, MaxMemoryBytes);
+        }
+    }
+
+    private static void TouchLocked(string cacheKey, LinkedListNode<string> node)
+    {
+        try
+        {
+            if (node.List == MemoryLru)
+            {
+                MemoryLru.Remove(node);
+                MemoryLru.AddLast(node);
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
+    private static void TrimLocked(int maxEntries, long maxBytes)
+    {
+        while (MemoryLru.First != null && (Memory.Count > maxEntries || _memoryBytes > maxBytes))
+        {
+            var oldest = MemoryLru.First;
+            if (oldest == null)
+                break;
+            MemoryLru.RemoveFirst();
+            if (Memory.TryGetValue(oldest.Value, out var entry))
+            {
+                _memoryBytes -= entry.Bitmap.ByteCount;
+                Memory.Remove(oldest.Value);
+            }
+        }
+
+        if (_memoryBytes < 0)
+            _memoryBytes = 0;
+    }
+
+    /// <summary>系统内存压力回调：低压力淘汰一半缓存，高压力清空内存缓存（不再持有旧位图，让 GC 回收）。</summary>
+    public static void TrimMemory(bool aggressive)
+    {
+        lock (Sync)
+        {
+            if (aggressive)
+            {
+                Memory.Clear();
+                MemoryLru.Clear();
+                _memoryBytes = 0;
+            }
+            else
+            {
+                TrimLocked(MaxMemoryEntries / 2, MaxMemoryBytes / 2);
+            }
         }
     }
 
@@ -112,14 +281,14 @@ public sealed class ActivityIconView : View
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private string? CacheFilePath(string cacheKey)
+    private static string? CacheFilePath(string cacheKey)
     {
-        var dir = Context.CacheDir?.AbsolutePath;
-        if (string.IsNullOrEmpty(dir))
+        var root = _cacheRoot;
+        if (string.IsNullOrEmpty(root))
             return null;
         try
         {
-            var folder = System.IO.Path.Combine(dir, "activity-icons");
+            var folder = System.IO.Path.Combine(root, "activity-icons");
             Directory.CreateDirectory(folder);
             return System.IO.Path.Combine(folder, cacheKey + ".img");
         }
@@ -129,7 +298,7 @@ public sealed class ActivityIconView : View
         }
     }
 
-    private byte[]? TryReadDisk(string cacheKey)
+    private static byte[]? TryReadDisk(string cacheKey)
     {
         var path = CacheFilePath(cacheKey);
         if (path == null || !File.Exists(path))
@@ -147,7 +316,7 @@ public sealed class ActivityIconView : View
         }
     }
 
-    private void TryWriteDisk(string cacheKey, byte[] bytes)
+    private static void TryWriteDisk(string cacheKey, byte[] bytes)
     {
         var path = CacheFilePath(cacheKey);
         if (path == null)
@@ -170,34 +339,34 @@ public sealed class ActivityIconView : View
         float top = (Height - s) / 2f;
         float inset = s * 3f / 64f;
         float radius = s * 15f / 64f;
-        var rect = new RectF(left + inset, top + inset, left + s - inset, top + s - inset);
+        _rect.Set(left + inset, top + inset, left + s - inset, top + s - inset);
 
-        using var path = new global::Android.Graphics.Path();
-        path.AddRoundRect(rect, radius, radius, global::Android.Graphics.Path.Direction.Cw!);
+        _clipPath.Reset();
+        _clipPath.AddRoundRect(_rect, radius, radius, global::Android.Graphics.Path.Direction.Cw!);
         canvas.Save();
-        canvas.ClipPath(path);
+        canvas.ClipPath(_clipPath);
 
         var bitmap = _bitmap;
         if (bitmap != null)
         {
             // CenterCrop：按比例居中裁切，不拉伸。
-            var scale = Math.Max(rect.Width() / bitmap.Width, rect.Height() / bitmap.Height);
-            var visibleW = rect.Width() / scale;
-            var visibleH = rect.Height() / scale;
+            var scale = Math.Max(_rect.Width() / bitmap.Width, _rect.Height() / bitmap.Height);
+            var visibleW = _rect.Width() / scale;
+            var visibleH = _rect.Height() / scale;
             var srcLeft = (int)((bitmap.Width - visibleW) / 2f);
             var srcTop = (int)((bitmap.Height - visibleH) / 2f);
-            var src = new Rect(srcLeft, srcTop, srcLeft + (int)visibleW, srcTop + (int)visibleH);
-            var dst = new Rect((int)rect.Left, (int)rect.Top, (int)rect.Right, (int)rect.Bottom);
-            canvas.DrawBitmap(bitmap, src, dst, _paint);
+            _src.Set(srcLeft, srcTop, srcLeft + (int)visibleW, srcTop + (int)visibleH);
+            _dst.Set((int)_rect.Left, (int)_rect.Top, (int)_rect.Right, (int)_rect.Bottom);
+            canvas.DrawBitmap(bitmap, _src, _dst, _paint);
         }
         else
         {
-            canvas.DrawRect(rect, _placeholderBg);
+            canvas.DrawRect(_rect, _placeholderBg);
             if (_placeholderIcon != null)
             {
-                var iconSize = rect.Width() * 0.56f;
-                var cx = rect.CenterX();
-                var cy = rect.CenterY();
+                var iconSize = _rect.Width() * 0.56f;
+                var cx = _rect.CenterX();
+                var cy = _rect.CenterY();
                 _placeholderIcon.SetBounds(
                     (int)(cx - iconSize / 2f), (int)(cy - iconSize / 2f),
                     (int)(cx + iconSize / 2f), (int)(cy + iconSize / 2f));
@@ -206,11 +375,6 @@ public sealed class ActivityIconView : View
         }
 
         canvas.Restore();
-
-        using var border = new Paint(PaintFlags.AntiAlias);
-        border.SetStyle(Paint.Style.Stroke);
-        border.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.1f));
-        border.Color = Color.Argb(40, 255, 255, 255);
-        canvas.DrawRoundRect(rect, radius, radius, border);
+        canvas.DrawRoundRect(_rect, radius, radius, _borderPaint);
     }
 }

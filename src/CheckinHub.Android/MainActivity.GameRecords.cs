@@ -38,7 +38,7 @@ public partial class MainActivity
         _ = LoadBattleRecordsAsync(force: false, silent: true);
     }
 
-    private async Task LoadBattleRecordsAsync(bool force, bool silent = false)
+    private async Task LoadBattleRecordsAsync(bool force, bool silent = false, bool skipInitialRender = false)
     {
         EnsureGameRecordServices();
         if (_battleLoading)
@@ -61,7 +61,8 @@ public partial class MainActivity
         var generation = ++_battleGeneration;
         if (!silent)
             SetStatus("正在读取深渊与战绩…");
-        if (ShouldRenderDataPanels())
+        SyncAuroraState();
+        if (!skipInitialRender && ShouldRenderDataPanels())
             RenderPage();
 
         try
@@ -76,7 +77,7 @@ public partial class MainActivity
                     _battleSnapshots.AddRange(snapshots);
                     _store.Save(_profile);
                     if (ShouldRenderDataPanels())
-                        RenderPage();
+                        RequestDataPageRender();
                 });
             });
             if (generation != _battleGeneration)
@@ -107,8 +108,9 @@ public partial class MainActivity
             if (generation == _battleGeneration)
             {
                 _battleLoading = false;
+                SyncAuroraState();
                 if (ShouldRenderDataPanels())
-                    RenderPage();
+                    RequestDataPageRender();
             }
         }
     }

@@ -158,6 +158,9 @@ public static class UiKit
     public static bool HapticsEnabled { get; set; } = true;
     public static bool MotionEnabled { get; set; } = true;
 
+    /// <summary>低内存设备标记（ActivityManager.IsLowRamDevice）：关闭非必要的装饰动画与进度条过渡。</summary>
+    public static bool LowEndDevice { get; set; }
+
     public enum HapticKind
     {
         Light,
