@@ -1,0 +1,278 @@
+using System.Text;
+using Android.Graphics;
+using Android.Views;
+using Android.Widget;
+using CheckinHub.Android.Ui;
+using CheckinHub.Core.Models;
+using Color = Android.Graphics.Color;
+using Orientation = Android.Widget.Orientation;
+
+namespace CheckinHub.Android;
+
+public partial class MainActivity
+{
+    private sealed class CollapsibleSection
+    {
+        public string Key = string.Empty;
+        public LinearLayout Root = null!;
+        public LinearLayout Body = null!;
+        public FrameLayout Toggle = null!;
+        public ImageView Chevron = null!;
+        public bool Collapsed;
+    }
+
+    private static readonly string[] OverviewSectionOrder =
+    {
+        "accounts", "pulse", "resource", "activity", "battle", "gacha", "results",
+    };
+
+    private readonly Dictionary<string, CollapsibleSection> _collapsibleSections = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, View> _overviewSections = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _activityGameFilters = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _activitySoonFilters = new(StringComparer.Ordinal);
+    private string? _pendingOverviewJump;
+
+    private View? _overviewCacheRoot;
+    private PageScrollView? _overviewCacheScroll;
+    private PulseDeckView? _overviewCachePulse;
+    private string _overviewCacheSignature = string.Empty;
+
+    private static readonly string SectionCollapsedPrefix = "overview_section_collapsed_";
+
+    private bool IsSectionCollapsed(string key)
+        => _prefs.GetBoolean(SectionCollapsedPrefix + key, false);
+
+    private void SetSectionCollapsed(string key, bool collapsed)
+        => _prefs.Edit()!.PutBoolean(SectionCollapsedPrefix + key, collapsed)!.Apply();
+
+    private static string ScopePrefix(Community? community)
+        => community.HasValue ? $"community_{community.Value}_" : string.Empty;
+
+    private (string Title, int IconRes, Color Accent) OverviewSectionMeta(string key)
+    {
+        return key switch
+        {
+            "accounts" => ("账号", Resource.Drawable.ic_key, Palette.Violet),
+            "pulse" => ("今日日签", Resource.Drawable.ic_calendar_check, Palette.Accent),
+            "resource" => ("实时资源", Resource.Drawable.ic_circle_dashed, Palette.Sky),
+            "activity" => ("日常与活动", Resource.Drawable.ic_history, Palette.Amber),
+            "battle" => ("深渊与战绩", Resource.Drawable.ic_gamepad, Palette.Info),
+            "gacha" => ("抽卡分析", Resource.Drawable.ic_check_circle, Palette.Violet),
+            "results" => ("签到结果", Resource.Drawable.ic_checkin, Palette.Success),
+            _ => ("区块", Resource.Drawable.ic_overview, Palette.Accent),
+        };
+    }
+
+    private LinearLayout BuildSectionHeader(
+        string title, int iconRes, Color accent, string? badge, params View[] trailing)
+        => Hierarchy.BuildSectionHeaderRow(this, title, badge, iconRes, accent, trailing);
+
+    /// <summary>
+    /// 注册可折叠区块：折叠只切换 body 的可见性并持久化，不重建整页、不触发数据刷新。
+    /// </summary>
+    private CollapsibleSection RegisterSection(
+        string key, LinearLayout root, LinearLayout header, LinearLayout body, bool quickNav = false)
+    {
+        var wrap = new FrameLayout(this);
+        wrap.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34));
+        wrap.Clickable = true;
+        wrap.Focusable = true;
+        wrap.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
+        var chevron = new ImageView(this);
+        chevron.SetImageResource(Resource.Drawable.ic_chevron_down);
+        chevron.SetColorFilter(Palette.Text2, PorterDuff.Mode.SrcIn);
+        wrap.AddView(chevron, new FrameLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { Gravity = GravityFlags.Center });
+
+        var section = new CollapsibleSection
+        {
+            Key = key,
+            Root = root,
+            Body = body,
+            Toggle = wrap,
+            Chevron = chevron,
+        };
+
+        void Apply(bool collapsed, bool persist)
+        {
+            section.Collapsed = collapsed;
+            body.Visibility = collapsed ? ViewStates.Gone : ViewStates.Visible;
+            chevron.Rotation = collapsed ? -90f : 0f;
+            wrap.ContentDescription = collapsed ? "展开区块" : "折叠区块";
+            if (persist)
+                SetSectionCollapsed(key, collapsed);
+        }
+
+        Apply(IsSectionCollapsed(key), false);
+        wrap.Click += (_, _) =>
+        {
+            UiKit.Haptic(chevron);
+            var started = global::Android.OS.SystemClock.ElapsedRealtime();
+            Apply(!section.Collapsed, true);
+            var elapsed = global::Android.OS.SystemClock.ElapsedRealtime() - started;
+            if (_page == AppPage.Overview)
+                _overviewCacheSignature = ComputeOverviewSignature();
+            global::Android.Util.Log.Info("CheckinHubPerf",
+                $"SectionToggle key={key} collapsed={section.Collapsed} elapsed={elapsed}ms");
+        };
+        header.AddView(wrap, new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34)) { LeftMargin = UiKit.Dp(2) });
+        _collapsibleSections[key] = section;
+        if (quickNav)
+            _overviewSections[key] = root;
+        return section;
+    }
+
+    private void ExpandSection(string key)
+    {
+        if (!_collapsibleSections.TryGetValue(key, out var section) || !section.Collapsed)
+            return;
+        section.Collapsed = false;
+        section.Body.Visibility = ViewStates.Visible;
+        section.Chevron.Rotation = 0f;
+        section.Toggle.ContentDescription = "折叠区块";
+        SetSectionCollapsed(key, false);
+        if (_page == AppPage.Overview)
+            _overviewCacheSignature = ComputeOverviewSignature();
+    }
+
+    private void JumpToOverviewSection(string key)
+    {
+        if (!_collapsibleSections.ContainsKey(key))
+            return;
+        ExpandSection(key);
+        ScrollToOverviewSection(key);
+    }
+
+    private void ScrollToOverviewSection(string key)
+    {
+        _pageScroll?.Post(() =>
+        {
+            if (_pageScroll == null || !_collapsibleSections.TryGetValue(key, out var section))
+                return;
+            var top = section.Root.Top;
+            _pageScroll.SmoothScrollTo(0, Math.Max(0, top - UiKit.Dp(8)));
+        });
+    }
+
+    private View? BuildOverviewQuickNav()
+    {
+        if (_overviewSections.Count == 0)
+            return null;
+        var panel = UiKit.GlassPanel(this);
+        panel.SetPadding(UiKit.Dp(10), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(9));
+        var label = UiKit.Text(this, "模块快捷入口", 10f, Palette.Text3, bold: true);
+        label.SetPadding(UiKit.Dp(2), 0, 0, UiKit.Dp(6));
+        panel.AddView(label);
+
+        var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var first = true;
+        foreach (var key in OverviewSectionOrder)
+        {
+            if (!_overviewSections.ContainsKey(key))
+                continue;
+            var (title, iconRes, accent) = OverviewSectionMeta(key);
+            var chip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            chip.SetGravity(GravityFlags.CenterVertical);
+            chip.SetPadding(UiKit.Dp(9), UiKit.Dp(6), UiKit.Dp(10), UiKit.Dp(6));
+            chip.Background = UiKit.Ripple(
+                UiKit.RoundRect(Palette.Surface2, 999, Hierarchy.Border(accent), 1),
+                Palette.InkAlpha(18), 999);
+            chip.AddView(UiKit.Icon(this, iconRes, 14, accent));
+            var text = Hierarchy.Truncate(UiKit.Text(this, title, 11f, Palette.Text, bold: true));
+            text.SetPadding(UiKit.Dp(5), 0, 0, 0);
+            chip.AddView(text);
+            var target = key;
+            chip.Click += (_, _) =>
+            {
+                UiKit.Haptic(chip);
+                JumpToOverviewSection(target);
+            };
+            if (!first)
+            {
+                var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30))
+                {
+                    LeftMargin = UiKit.Dp(6),
+                };
+                chip.LayoutParameters = lp;
+            }
+            else
+            {
+                chip.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30));
+                first = false;
+            }
+            row.AddView(chip);
+        }
+
+        scroll.AddView(row, new HorizontalScrollView.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+        panel.AddView(scroll);
+        return panel;
+    }
+
+    private string ActivityFilterScope(Community? community)
+        => community.HasValue ? community.Value.ToString() : "overview";
+
+    private string GetActivityGameFilter(Community? community)
+        => _activityGameFilters.TryGetValue(ActivityFilterScope(community), out var value) ? value : string.Empty;
+
+    private bool GetActivitySoonFilter(Community? community)
+        => _activitySoonFilters.TryGetValue(ActivityFilterScope(community), out var value) && value;
+
+    private void SetActivityFilters(Community? community, bool soonOnly, string gameFilter)
+    {
+        var scope = ActivityFilterScope(community);
+        _activitySoonFilters[scope] = soonOnly;
+        _activityGameFilters[scope] = gameFilter;
+    }
+
+    private static string ActivityGameKey(GameInfoSnapshot snapshot)
+        => string.IsNullOrWhiteSpace(snapshot.GameKey) ? snapshot.Game : snapshot.GameKey;
+
+    private string ComputeOverviewSignature()
+    {
+        if (_infoLoading || _battleLoading || _running || _validating)
+            return string.Empty;
+
+        var sb = new StringBuilder(512);
+        sb.Append(_themeMode).Append('|').Append(_motionEnabled ? '1' : '0').Append('|').Append(_roleLayout).Append('|');
+        sb.Append(_profile.Accounts.Count).Append('|');
+        foreach (var account in _profile.Accounts)
+        {
+            sb.Append(account.Id).Append(':').Append(account.DisplayName).Append(':').Append(account.Community)
+              .Append(':').Append(account.LastCheckinAt?.Ticks ?? 0).Append(':').Append(account.LastCheckinSummary).Append(':');
+            foreach (var role in account.Roles)
+                sb.Append(role.Uid).Append(',').Append(role.Name).Append(',').Append(role.Game).Append(',')
+                  .Append(role.Selected ? '1' : '0').Append(',');
+            var session = GetSession(account);
+            sb.Append(session.Phase).Append(':').Append(session.Text).Append('|');
+        }
+
+        foreach (var id in _collapsed)
+            sb.Append('c').Append(id).Append(',');
+        foreach (var snapshot in _infoSnapshots)
+        {
+            sb.Append(snapshot.AccountId).Append(':').Append(snapshot.Uid).Append(':').Append(snapshot.State)
+              .Append(':').Append(snapshot.Error).Append(':')
+              .Append(snapshot.Resources.Count).Append(',').Append(snapshot.Activities.Count).Append(',')
+              .Append(snapshot.Events.Count).Append(':');
+            foreach (var r in snapshot.Resources)
+                sb.Append(r.Label).Append('=').Append(r.Current).Append('/').Append(r.Max).Append(',');
+            foreach (var e in snapshot.Events)
+                sb.Append(e.Label).Append('@').Append(e.EndTimestamp).Append('@').Append(e.IconUrl).Append(',');
+            foreach (var a in snapshot.Activities)
+                sb.Append(a.Label).Append('@').Append(a.Current).Append('/').Append(a.Max).Append(',');
+        }
+
+        foreach (var snapshot in _battleSnapshots)
+            sb.Append('b').Append(snapshot.AccountId).Append(':').Append(snapshot.Uid).Append(':')
+              .Append(snapshot.State).Append(':').Append(snapshot.Modes.Count).Append(',');
+        foreach (var outcome in _currentOutcomes)
+            sb.Append('o').Append(outcome.AccountId).Append(':').Append(outcome.Success ? '1' : '0')
+              .Append(':').Append(outcome.Message).Append(',');
+        foreach (var key in OverviewSectionOrder)
+            sb.Append(key).Append(IsSectionCollapsed(key) ? '1' : '0');
+        sb.Append('|').Append(GetActivityGameFilter(null)).Append('|').Append(GetActivitySoonFilter(null) ? '1' : '0');
+        sb.Append('|').Append(_selectedAccountId).Append('|').Append(DateTime.Now.ToString("yyyyMMddHHmm"));
+        return sb.ToString();
+    }
+}

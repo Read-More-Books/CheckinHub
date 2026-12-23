@@ -436,3 +436,103 @@
 - 版本：`1.0.6`（versionCode `8`）
 - 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误
 - 产物：`dist/android/CheckinHub-1.0.6.apk`，大小 56,853,391 bytes，SHA-256 `e4bde30e34e23ceba4cb49d78870c49278d892c70b0c82856bf8bd2872be488c`（与 `bin/Debug/net10.0-android/com.checkinhub.app-Signed.apk` 一致）
+
+---
+
+## 11. 1.0.7 进度记录（2026-12-23）：检查更新限流与错误文案
+
+### 11.1 1.0.5 上「检查更新过于频繁」的根因
+
+- 排查 `Platform/AutoUpdater.cs` 与 `MainActivity.Update.cs` 后确认：**原实现没有任何本地冷却/节流代码**，也没有持久化检查间隔。
+- 文案来自 `CheckAsync` 对 GitHub API HTTP 403/429 的统一映射（原第 125-126 行）。
+- 实际来源：检查更新走 `https://api.github.com/repos/Read-More-Books/CheckinHub/releases/latest`（404 时回退 `.../releases?per_page=10`）。GitHub 未认证 API 按出口 IP 限制每小时约 60 次；学校/公司/运营商共享出口或其他应用共用 IP 时，用户第一次点也可能已耗尽配额；次要限流也会返回 403/429。
+- 启动自动检查：`OnStartupAsync` 每次进程启动且 `auto_update` 开启就会发起一次请求，计入同一 IP 配额（仅用内存 `_startupUpdateChecked` 防止同进程重复，不持久化）；回前台此前未触发更新检查。
+- 失败计入：每次真正发出请求都会计入 GitHub 配额/次要限流；此前失败后没有本地退避，下次启动/手动仍会继续请求。手动检查也没有与自动检查区分。
+- 域名确认：检查版本元数据只走 `api.github.com`；下载 APK 使用 Release 资产返回的 `browser_download_url`（通常 `github.com/.../releases/download/...`，CDN 为 `objects.githubusercontent.com`）；「用浏览器打开」打开该资产地址或 `github.com/.../releases` 页面。
+
+### 11.2 改法（1.0.7）
+
+1. **手动检查永远放行**：`CheckForUpdatesAsync(manual: true)` 不读取本地成功间隔、失败退避、GitHub 限流截止时间；并发时仅提示「正在检查更新，请稍候…」。
+2. **冷却/退避只约束自动检查（启动、回前台）**：
+   - 新增 SharedPreferences 持久化键：`update_last_success_ts`、`update_last_attempt_ts`、`update_fail_count`、`update_rate_limit_until_ts`（在 `checkinhub` 偏好中）；
+   - 自动成功不足 **30 分钟** → 直接静默跳过，不弹任何提示；
+   - 自动检查连续失败退避：第 1 次 5 分钟、第 2 次 15 分钟、第 3 次 60 分钟、之后 3 小时；
+   - GitHub 返回限流时记录 `Retry-After` / `X-RateLimit-Reset` 截止时间，自动检查在截止前静默跳过；
+   - `OnResume` 新增自动检查调用（受同一套持久化门控，避免回前台暴击 GitHub）。
+3. **限流等待时间明确**：`BuildHttpFailureAsync` 解析 `Retry-After`、`X-RateLimit-Reset`（缺省 60 秒），文案改为「GitHub 接口限流（HTTP 403/429），还需等待 X 分 Y 秒才能再次检查…」，并说明未登录每小时 60 次与共享出口原因，同时提供「用浏览器打开」Releases 页面。
+4. **区分「连不上 GitHub」与「节流拦截」**：
+   - 超时：`连不上 GitHub（api.github.com）：请求超时（15 秒）…`
+   - 连接失败：`连不上 GitHub（api.github.com），请检查网络或代理后重试`
+   - 限流：`GitHub 接口限流（HTTP 403/429），还需等待 …`
+   - 非限流的 403：`GitHub 拒绝检查更新请求（HTTP 403）…，这不属于网络断开或限流…`
+   - 5xx：`GitHub 服务暂时不可用（HTTP 5xx）…`
+
+### 11.3 构建与产物
+
+- 版本：`1.0.7`（versionCode `9`）
+- 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误
+- 产物：`dist/android/CheckinHub-1.0.7.apk`，大小 57,163,608 bytes，SHA-256 `e8492247fdc94019631598dfd1f4176b19d539e763b4478419c00207e996a4cf`（与 `bin/Debug/net10.0-android/com.checkinhub.app-Signed.apk` 一致）
+
+---
+
+## 12. 1.0.8 进度记录（2026-12-23）：总览折叠/筛选/快捷入口、社区页完整视图、性能、网易超时、明日方舟理智与视觉层级
+
+### 12.1 总览折叠 + 快捷入口 + 账号置顶 + 筛选 + 图标
+- 新增 `MainActivity.Sections.cs` 与 `Ui/Hierarchy.cs`：
+  - 区块统一外壳 `RegisterSection`：折叠只切换 body 可见性与箭头，**不重建整页、不触发数据刷新**；状态写入 `overview_section_collapsed_<key>`，下次进入自动恢复；社区页 key 单独按社区区分。
+  - 总览顺序：页头 → 模块快捷入口 → 账号 → 今日日签 → 选择显示游戏 → 实时资源 → 日常与活动 → 提醒提示 → 深渊与战绩 → 抽卡分析 → 签到结果。
+  - 快捷入口横向滚动 chips 指向实际存在的区块；点击自动展开已折叠区块并平滑滚动定位。
+  - 账号面板移至内容最上方。
+  - 「日常与活动」筛选：全部 / 即将结束 N / 每个有活动的游戏各一项；筛选状态按总览/社区页分别保存（`_activitySoonFilters` / `_activityGameFilters`），点击筛选只重建该面板 body，不重建整页。
+  - 图标再挖：明日方舟 `player/info.data.activityBannerList.list[].imgUrl` 按 `activityId` 映射活动封面（优先于 `picUrl`）；米游社新增 `FindActivityImage` 递归检查 `icon/poster/cover/banner/image/img/picUrl/...`、`detail/hard_challenge_detail/strategy_detail/...` 与 `strategy/panel_desc/desc` 中的图片 URL，排除奖励物品树；仍无字段的显示统一占位。
+- 活动图标 View：`ActivityIconView` 磁盘缓存读取与 Bitmap 解码移出主线程（`Task.Run` 读盘，`await` 后解码），保留内存缓存、圆角 CenterCrop 与占位。
+
+### 12.2 社区页完整内容（复用总览组件）
+- `BuildResourcePanel(community, key)` / `BuildActivityPanel(community, key)` / `BuildBattlePanel(community, key)` 接收社区范围；`SelectedInfoSnapshots(community)` / `SelectedBattleSnapshots(community)` 过滤；社区页依次展示账号、实时资源、日常与活动、深渊与战绩（有数据才出现）、本社区签到结果，区块统一可折叠。
+- 网易大神：资源面板跳过（无体力数据），战力面板无数据不出现；福利任务仍在日常与活动显示并保留「仅网易大神福利任务」边界说明。
+- 切换社区页按缓存有效期调用 `MaybeAutoRefreshInfo` / `MaybeAutoRefreshGameRecords`，不无脑重拉。
+
+### 12.3 总览卡顿定位与优化（优先项）
+- 改前根因：
+  1. `RenderPage` 每次切页/折叠/筛选都 `_pageHost.RemoveAllViews()` 重造整棵视图树（总览包含账号列表、各面板、活动图标、抽卡输入框等）并启动入场动画；折叠也走 `RenderPage()`。
+  2. `ActivityIconView.LoadAsync` 的磁盘缓存读取在首次 `await` 之前同步执行，存在主线程文件 IO 风险。
+  3. `AuroraBackgroundView.OnDraw` 每帧 new `Paint/LinearGradient/RadialGradient/Random`（全屏 60/120fps 持续重绘、频繁分配）。
+- 改法：
+  1. 折叠改为 `RegisterSection` 原地切换 `body.Visibility` + 箭头旋转，**0 次 RenderPage、0 次数据刷新**；活动筛选只重建活动面板 body。
+  2. `RenderPage` 增加总览整页缓存：`ComputeOverviewSignature()` 汇总主题/账号/会话状态/快照/结果/折叠状态/筛选/分钟级时间，签名一致且非加载/签到中时直接复用缓存 `PullRefreshLayout + PageScrollView + PulseDeckView`，滚动位置与折叠状态原样保留，不再创建视图与图片请求。
+  3. `ActivityIconView` 磁盘读取移入后台线程、解码不在主线程；内存缓存按 URL 命中。
+  4. `AuroraBackgroundView` 缓存渐变/画笔/星屑并复用一个 Matrix，限制约 30fps；应用后台/不可见时停止动画，滚动时暂停并在停止滚动 160ms 后恢复；滚动期间不重复 Invalidate 视差。
+- 可测依据（代码内已埋 logcat 打点，tag `CheckinHubPerf`）：
+  - `RenderPage page=<page> reuse=0/1 elapsed=<ms>ms`
+  - `SectionToggle key=<key> collapsed=<bool> elapsed=<ms>ms`
+  - 改前：折叠/切回总览均走 `reuse=0` 全量重建；改后：折叠仅 WaitForLayout 级别（无重建），切回总览在签名未变时走 `reuse=1`，仅重新挂载缓存视图并更新 Pulse 状态。
+  - 说明：当前执行环境没有 adb/模拟器连接，无法采集真机帧耗时；以上打点可在真机 `adb logcat -s CheckinHubPerf` 直接对比数值。
+
+### 12.4 网易大神超时真实原因与改法
+- 真实耗时探测（本机对 7 个接口实测 TTFB，2026-12-23）：
+  - 配置 0.34s；登录态/通宝信息 0.16s；通宝签到状态 0.36s；角色绑定 0.16s；福利列表 1.17s；领奖 0.17s；领通宝 0.14s。
+  - 结论：单个接口基线并不慢（亚秒级）；问题是**链路过长且串行**：配置 → 登录态 → 通宝状态 → 领通宝 → 角色绑定 → 福利列表 → 逐个领奖（7+N 次串行）；每请求固定 10s 超时，873 刷新还会额外叠加 login + retry；适配器内部固定 60s 总预算会吞掉尾部步骤，只报笼统「超时」。`VipInfo` 与 `VipSignInfo` 互相独立却串行，福利领奖逐个串行；配置请求每次重查（可保留但不再是瓶颈）。
+- 改法：
+  - 每步超时 10s → 18s，异常携带步骤名（`NeteaseStepTimeoutException`），失败文案写明「步骤『xxx』超过 18 秒未返回」。
+  - 去掉适配器固定 60s 总预算，改为按步骤计时 + 外层账号预算兜底（`CheckinService.AccountTimeout` 75s → 180s，全平台统一放宽；超时文案带平台/账号）；网易福利领奖按每批 3 个并行（保留 StopRewardCodes 与结果汇总语义）。
+  - 通宝信息与签到状态请求并行；873 刷新加 `SemaphoreSlim` 门控与 3 秒去重，避免并发重复刷新；Cookie 字典读写加锁。
+  - 福利数据查询（`QueryGameInfoAsync`）移除固定 20s 超时，改用同一套步骤超时 + 外层 120s 预算，失败同样写清步骤。
+
+### 12.5 明日方舟理智 0/205 与资源空值治理
+- 真实原因：森空岛 `player/info.data.status.ap.current` 是**上次恢复时刻（lastApAddTime）的理智基数**，不是当前实时值；开源 `rhodes-headquarters/src/composables/status/ap.ts` 明确按 `current + floor((now-lastApAddTime)/360)`（每 6 分钟 +1）并截断到 max 计算当前值。原实现直接显示 `ap.current`，因此出现 `0/205`。另外 `data.activityBannerList.list[]` 提供活动封面 `imgUrl`。
+- 修复：`ParseArknightsInfo` 按 `current + (now-lastApAddTime)/360` 计算并封顶 max；`completeRecoveryTime` 缺失/过期时按剩余点数推算；细节写清数据来源；活动封面用 `activityBannerList` → `picUrl` 回退。
+- 全平台资源可空化：`ResourceStat.Current/Max` 改为 `int?`；米游社原神/星铁/绝区零、库街区战双/鸣潮、森空岛明日方舟/终末地在字段缺失时不再默认 0，而是 `null` + `Detail` 原因；界面显示 `—` / 「未读取到当前数值」并展示原因；后台体力提醒跳过空值，不把未读取当 0；进度条与数值仅在读写完整时展示。
+- 资源区分度：新增 `ResourceAccent(snapshot)`，按游戏主题/官方便签色区分（原神/明日方舟琥珀、星铁/绝区零紫绿、鸣潮/终末地蓝青、战双珊瑚红），满值时统一用 Warning 色；浅/深主题均使用现有高对比语义色。
+
+### 12.6 视觉层级与排版统一
+- 新增 `Ui/Hierarchy.cs` 统一规范：页面标题 21/弹窗 17/区块 13/分组 13.5/条目 14/正文 12/说明 11.5/元信息 10.5；说明文字用 `Text2`、元信息 `Text3`，避免低对比灰字堆叠。
+- 设置分组统一 `Hierarchy.BuildGroupHeader`：图标色块 + 分组色 + 标题 + 一句话说明；`BuildSettingsGroup` 自动按分组名取图标/色/副标题（签到/刷新/提醒与权限/外观与动效/更新/数据与安全），所有设置页与刷新/提醒分组共用。
+- 设置项：行高 62dp、内边距/分隔线分隔；开关/按钮/选择器等可交互项与纯展示 Badge 形态分明，可交互行加 Ripple。
+- 区块标题统一 `BuildSectionHeader`（图标色块 + 标题 + 计数徽标 + 动作 + 折叠箭头），总览各面板、社区页、签到结果、抽卡、战绩全部复用。
+- 列表分行与截断：账号行三行（账号名 / 等宽 UID / 社区与已选游戏状态）；角色行统一三行（游戏 / 角色 / 区服+UID）；战绩标题与角色信息分行；活动头部游戏与角色分行；签到结果状态+时间、步骤/游戏、角色、说明分行；统一 `Hierarchy.Truncate` 按可用宽度单行/两行 End 省略，不缩字号。
+- UID 复制：账号级 UID、角色行 UID、战绩角色 UID 支持点击/长按复制，只复制 UID 本身，Toast 显示「已复制 UID：xxx」，消费点击事件不触发行勾选/账号选择。
+
+### 12.7 构建与产物
+- 版本：`1.0.8`（versionCode `10`）
+- 构建：0 个错误
+- 产物：`dist/android/CheckinHub-1.0.8.apk`，大小 57,204,568 bytes，SHA-256 `67e8e2d75cdaf23ac842df13eea476f71e941bae1ce90d1f6bd9d04b9e100e80`（与 Signed APK 一致）

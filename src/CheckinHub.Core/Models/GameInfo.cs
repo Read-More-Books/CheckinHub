@@ -17,9 +17,11 @@ public sealed class ResourceStat
 {
     public string Label { get; set; } = string.Empty;
 
-    public int Current { get; set; }
+    /// <summary>当前值；null 表示接口未返回（区别于真实为 0）。</summary>
+    public int? Current { get; set; }
 
-    public int Max { get; set; }
+    /// <summary>上限；null 表示接口未返回（区别于真实为 0）。</summary>
+    public int? Max { get; set; }
 
     /// <summary>是否为主资源（卡片大号显示）。</summary>
     public bool IsPrimary { get; set; }

@@ -1002,24 +1002,42 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         var data = response.Json?["data"];
         var status = data?["status"];
-        var ap = status?["ap"];
-        var current = InfoInt(ap?["current"]);
-        var max = InfoInt(ap?["max"]);
-        if (max <= 0)
+        var ap = status?["ap"] ?? data?["ap"];
+        var rawCurrent = InfoIntOrNull(ap?["current"]);
+        var max = InfoIntOrNull(ap?["max"]);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var lastAdd = InfoLong(ap?["lastApAddTime"]);
+        int? actualCurrent = null;
+        var recoverSeconds = 0;
+        var detail = string.Empty;
+        if (rawCurrent.HasValue && max.HasValue && max.Value > 0)
         {
-            snapshot.State = InfoState.Error;
-            snapshot.Error = "接口未返回理智数据";
-            return;
+            // 森空岛返回的 ap.current 是 lastApAddTime 时刻的理智基数，实际当前值需按每 6 分钟 +1 补算。
+            var recovered = lastAdd > 0 && rawCurrent.Value < max.Value
+                ? Math.Max(0, (now - lastAdd) / 360)
+                : 0;
+            var computed = (int)Math.Min(max.Value, rawCurrent.Value + recovered);
+            actualCurrent = computed;
+            if (computed < max.Value)
+            {
+                var fullAt = InfoLong(ap?["completeRecoveryTime"]);
+                if (fullAt <= now)
+                    fullAt = now + (long)(max.Value - computed) * 360;
+                recoverSeconds = (int)Math.Max(0, fullAt - now);
+            }
+        }
+        else
+        {
+            detail = "接口未返回理智字段（ap.current / ap.max）";
         }
 
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var fullAt = InfoLong(ap?["completeRecoveryTime"]);
         snapshot.Resources.Add(new ResourceStat
         {
             Label = "理智",
-            Current = current,
+            Current = actualCurrent,
             Max = max,
-            RecoverSeconds = current >= max ? 0 : (int)Math.Max(0, fullAt - now),
+            RecoverSeconds = recoverSeconds,
+            Detail = detail,
             IsPrimary = true,
         });
 
@@ -1090,6 +1108,17 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         if (data?["activity"] is not JsonArray activities || activities.Count == 0)
             return;
         var infoMap = data["activityInfoMap"] as JsonObject;
+        var bannerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (data["activityBannerList"]?["list"] is JsonArray banners)
+        {
+            foreach (var b in banners.OfType<JsonObject>())
+            {
+                var id = Str(b["activityId"]);
+                var img = InfoText.NormalizeImageUrl(Str(b["imgUrl"]));
+                if (id.Length > 0 && img.Length > 0)
+                    bannerMap[id] = img;
+            }
+        }
         var added = 0;
         // 接口按历史顺序返回，倒序取最近的 SideStory / 插曲 / 故事集之外的活动，最多 8 条。
         for (var i = activities.Count - 1; i >= 0 && added < 8; i--)
@@ -1126,6 +1155,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 _ => "活动",
             };
             var completed = cleared >= total;
+            var banner = bannerMap.TryGetValue(actId, out var bannerUrl) ? bannerUrl : string.Empty;
             snapshot.Events.Add(new ProgressStat
             {
                 Label = name,
@@ -1134,7 +1164,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = period,
                 Completed = completed,
                 Detail = completed ? "已通关" : "进行中",
-                IconUrl = InfoText.NormalizeImageUrl(Str(info["picUrl"])),
+                IconUrl = banner.Length > 0 ? banner : InfoText.NormalizeImageUrl(Str(info["picUrl"])),
             });
             added++;
         }
@@ -1154,15 +1184,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         var detail = response.Json?["data"]?["detail"];
         var dungeon = detail?["dungeon"];
-        var current = InfoInt(dungeon?["curStamina"]);
-        var max = InfoInt(dungeon?["maxStamina"]);
-        if (max <= 0)
-        {
-            snapshot.State = InfoState.Error;
-            snapshot.Error = "接口未返回理智数据";
-            return;
-        }
-
+        var current = InfoIntOrNull(dungeon?["curStamina"]);
+        var max = InfoIntOrNull(dungeon?["maxStamina"]);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var fullAt = InfoLong(dungeon?["maxTs"]);
         snapshot.Resources.Add(new ResourceStat
@@ -1170,7 +1193,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             Label = "理智",
             Current = current,
             Max = max,
-            RecoverSeconds = current >= max ? 0 : (int)Math.Max(0, fullAt - now),
+            RecoverSeconds = current.HasValue && max.HasValue && max.Value > 0 && current.Value < max.Value
+                ? (int)Math.Max(0, fullAt - now) : 0,
+            Detail = current.HasValue && max.HasValue && max.Value > 0 ? string.Empty : "接口未返回理智字段（curStamina / maxStamina）",
             IsPrimary = true,
         });
 
@@ -1393,10 +1418,12 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         });
     }
 
-    private static int InfoInt(JsonNode? node)
+    private static int InfoInt(JsonNode? node) => InfoIntOrNull(node) ?? 0;
+
+    private static int? InfoIntOrNull(JsonNode? node)
     {
         if (node == null)
-            return 0;
+            return null;
         try
         {
             if (node is JsonValue value)
@@ -1416,7 +1443,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             // 忽略无法解析的数字
         }
 
-        return 0;
+        return null;
     }
 
     private static long InfoLong(JsonNode? node)

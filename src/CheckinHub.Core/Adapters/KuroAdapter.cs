@@ -539,10 +539,12 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         return string.Join("、", parts);
     }
 
-    private static int ReadInt(JsonNode? node)
+    private static int ReadInt(JsonNode? node) => ReadIntOrNull(node) ?? 0;
+
+    private static int? ReadIntOrNull(JsonNode? node)
     {
         if (node is not JsonValue value)
-            return 0;
+            return null;
         try
         {
             if (value.TryGetValue<int>(out var i))
@@ -559,7 +561,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             // 忽略无法解析的数字
         }
 
-        return 0;
+        return null;
     }
 
     private async Task<CheckinOutcome> CheckinRoleAsync(
@@ -1101,9 +1103,9 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         if (action == null)
             return (InfoState.Error, "战双便笺未返回可识别字段");
 
-        var current = ReadInt(action["cur"]);
-        var total = ReadInt(action["total"]);
-        if (total <= 0)
+        int? current = ReadIntOrNull(action["cur"]);
+        int? total = ReadIntOrNull(action["total"]);
+        if (!total.HasValue || total.Value <= 0)
         {
             var value = Str(action, "value");
             var slash = value.IndexOf('/');
@@ -1115,8 +1117,18 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             }
         }
 
-        if (total <= 0)
-            return (InfoState.Error, "战双便笺未返回血清数据");
+        if (!current.HasValue || !total.HasValue || total.Value <= 0)
+        {
+            snapshot.Resources.Add(new ResourceStat
+            {
+                Label = "血清",
+                Current = current,
+                Max = total,
+                Detail = "接口未返回血清字段（actionData.cur / total）",
+                IsPrimary = true,
+            });
+            return (InfoState.Partial, "战双便笺未返回可识别的血清数据");
+        }
 
         var localNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var serverNow = (long)ReadInt(data["serverTime"]);
@@ -1136,12 +1148,12 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             serverNow = localNow;
         }
 
-        var recoverSeconds = current >= total ? 0 : (int)Math.Max(0, refreshAt - serverNow);
+        var recoverSeconds = current.Value >= total.Value ? 0 : (int)Math.Max(0, refreshAt - serverNow);
         snapshot.Resources.Add(new ResourceStat
         {
             Label = "血清",
-            Current = Math.Max(0, current),
-            Max = total,
+            Current = Math.Max(0, current.Value),
+            Max = total.Value,
             RecoverSeconds = recoverSeconds,
             IsPrimary = true,
         });
@@ -1207,20 +1219,20 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
 
         if (data["energyData"] is JsonObject energy)
         {
-            var cur = ReadInt(energy["cur"]);
-            var total = ReadInt(energy["total"]);
+            var cur = ReadIntOrNull(energy["cur"]);
+            var total = ReadIntOrNull(energy["total"]);
             var name = Str(energy, "name");
             var refresh = (long)ReadInt(energy["refreshTimeStamp"]);
-            if (total > 0)
+            if (cur.HasValue && total.HasValue && total.Value > 0)
             {
-                var live = cur;
+                var live = cur.Value;
                 var recoverSeconds = 0;
                 if (refresh > 0)
                 {
-                    var snapAtMs = refresh * 1000 - (long)(total - cur) * EnergyStepMs;
+                    var snapAtMs = refresh * 1000 - (long)(total.Value - cur.Value) * EnergyStepMs;
                     if (snapAtMs > 0 && nowMs > snapAtMs)
-                        live = (int)Math.Min(total, cur + (nowMs - snapAtMs) / EnergyStepMs);
-                    if (live < total)
+                        live = (int)Math.Min(total.Value, cur.Value + (nowMs - snapAtMs) / EnergyStepMs);
+                    if (live < total.Value)
                         recoverSeconds = (int)Math.Max(0, refresh - nowSec);
                 }
 
@@ -1228,8 +1240,19 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 {
                     Label = string.IsNullOrWhiteSpace(name) ? "结晶波片" : name,
                     Current = live,
-                    Max = total,
+                    Max = total.Value,
                     RecoverSeconds = recoverSeconds,
+                    IsPrimary = true,
+                });
+            }
+            else
+            {
+                snapshot.Resources.Add(new ResourceStat
+                {
+                    Label = string.IsNullOrWhiteSpace(name) ? "结晶波片" : name,
+                    Current = cur,
+                    Max = total,
+                    Detail = "接口未返回结晶波片字段（energyData.cur / total）",
                     IsPrimary = true,
                 });
             }
@@ -1237,15 +1260,17 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
 
         if (data["storeEnergyData"] is JsonObject store)
         {
-            var total = ReadInt(store["total"]);
-            if (total > 0)
+            var total = ReadIntOrNull(store["total"]);
+            if (total.HasValue && total.Value > 0)
             {
                 var name = Str(store, "name");
+                var storeCur = ReadIntOrNull(store["cur"]);
                 snapshot.Resources.Add(new ResourceStat
                 {
                     Label = string.IsNullOrWhiteSpace(name) ? "结晶波片存储" : name,
-                    Current = ReadInt(store["cur"]),
-                    Max = total,
+                    Current = storeCur,
+                    Max = total.Value,
+                    Detail = storeCur.HasValue ? string.Empty : "接口未返回存储波片当前值",
                 });
             }
         }

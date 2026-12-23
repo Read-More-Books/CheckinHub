@@ -20,24 +20,11 @@ public partial class MainActivity
     private LinearLayout BuildAccountsPanel(Community? community)
     {
         var panel = UiKit.GlassPanel(this);
+        var key = community.HasValue ? ScopePrefix(community) + "accounts" : "accounts";
         var accounts = community.HasValue
             ? _profile.Accounts.Where(a => a.Community == community.Value).ToList()
             : _profile.Accounts.ToList();
 
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(12), UiKit.Dp(6), UiKit.Dp(10), UiKit.Dp(6));
-        head.AddView(UiKit.Text(this, "账号", 12.5f, Palette.Text, bold: true));
-        var pill = UiKit.Text(this, $"{accounts.Count} 个", 9.5f, Palette.Text3, mono: true);
-        pill.SetPadding(UiKit.Dp(7), UiKit.Dp(1), UiKit.Dp(7), UiKit.Dp(1));
-        pill.Background = UiKit.RoundRect(Palette.InkAlpha(13), 999, Palette.Line, 1);
-        var pillLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-        {
-            LeftMargin = UiKit.Dp(7),
-        };
-        head.AddView(pill, pillLp);
-        var spacer = new View(this);
-        head.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         var add = new AuroraButton(this, "添加", Resource.Drawable.ic_plus, ButtonKind.Secondary, small: true);
         add.Enabled = !IsBusy;
         add.Click += (_, _) =>
@@ -47,18 +34,24 @@ public partial class MainActivity
             else
                 ShowAddCommunityDialog();
         };
-        head.AddView(add);
-        panel.AddView(head);
-        panel.AddView(UiKit.Divider(this));
+        var header = BuildSectionHeader("账号", Resource.Drawable.ic_key, Palette.Violet,
+            accounts.Count > 0 ? $"{accounts.Count} 个" : null, add);
+        var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        panel.AddView(header);
+        panel.AddView(body);
+        RegisterSection(key, panel, header, body, quickNav: community == null);
+        if (IsSectionCollapsed(key))
+            return panel;
+        body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
 
         if (accounts.Count == 0)
         {
-            panel.AddView(BuildOverviewAccountsEmpty());
+            body.AddView(BuildOverviewAccountsEmpty());
             return panel;
         }
 
         foreach (var account in accounts)
-            panel.AddView(BuildAccountItem(account, community == null));
+            body.AddView(BuildAccountItem(account, community == null));
 
         return panel;
     }
@@ -165,23 +158,27 @@ public partial class MainActivity
 
         var info = new LinearLayout(this) { Orientation = Orientation.Vertical };
         info.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(6), 0);
-        var line1 = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        line1.SetGravity(GravityFlags.CenterVertical);
-        var nameView = UiKit.Text(this, AccountName(account), 14f, Palette.Text, bold: true);
-        nameView.Ellipsize = TextUtils.TruncateAt.End;
-        line1.AddView(nameView);
-        if (!string.IsNullOrWhiteSpace(account.Identity))
-        {
-            var uid = UiKit.Text(this, "UID " + account.Identity, 11f, Palette.Text3, mono: true);
-            uid.SetPadding(UiKit.Dp(6), 0, 0, 0);
-            uid.Ellipsize = TextUtils.TruncateAt.End;
-            line1.AddView(uid);
-        }
 
-        info.AddView(line1);
-        var summaryView = UiKit.Text(this, AccountSummary(account, session, showCommunity), 12f, Palette.Text3);
+        // 分行结构：账号名 / UID（等宽、可复制）/ 社区与已选游戏等状态；不在同一行硬塞。
+        var nameView = Hierarchy.Truncate(UiKit.Text(this, AccountName(account), 14f, Palette.Text, bold: true));
+        info.AddView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        var identity = string.IsNullOrWhiteSpace(account.Identity) ? "未读取到账号 UID" : account.Identity.Trim();
+        var uidView = Hierarchy.Truncate(UiKit.Text(this,
+            string.IsNullOrWhiteSpace(account.Identity) ? identity : "UID " + identity,
+            11f, Palette.Text2, mono: true));
+        uidView.SetPadding(0, UiKit.Dp(2), 0, 0);
+        if (!string.IsNullOrWhiteSpace(account.Identity))
+            AttachUidCopy(uidView, identity, "账号");
+        info.AddView(uidView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        var summary = AccountSummary(account, session, showCommunity);
+        var summaryView = UiKit.Text(this, summary, 11.5f, Palette.Text2);
+        summaryView.SetLineSpacing(0, 1.35f);
+        summaryView.SetPadding(0, UiKit.Dp(2), 0, 0);
+        summaryView.SetMaxLines(2);
         summaryView.Ellipsize = TextUtils.TruncateAt.End;
-        info.AddView(summaryView);
+        info.AddView(summaryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         parent.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         var trailing = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -276,53 +273,23 @@ public partial class MainActivity
         var lines = new LinearLayout(this) { Orientation = Orientation.Vertical };
         lines.SetPadding(UiKit.Dp(8), 0, 0, 0);
 
-        if (threeLine)
+        // 所有角色行统一分行：游戏名 / 角色名 / 区服与 UID（等宽、可复制），不把两段信息塞进一行。
+        var game = Hierarchy.Truncate(UiKit.Text(this, gameName, 13f, primary, bold: true));
+        lines.AddView(game, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        if (!string.IsNullOrWhiteSpace(roleName))
         {
-            var game = UiKit.Text(this, gameName, 13f, primary, bold: true);
-            game.Ellipsize = TextUtils.TruncateAt.End;
-            lines.AddView(game);
-            if (!string.IsNullOrWhiteSpace(roleName))
-            {
-                var nameLine = UiKit.Text(this, roleName, 12f, secondary);
-                nameLine.SetPadding(0, UiKit.Dp(1), 0, 0);
-                nameLine.Ellipsize = TextUtils.TruncateAt.End;
-                lines.AddView(nameLine);
-            }
-
-            if (!string.IsNullOrWhiteSpace(serverUid))
-            {
-                var serverLine = UiKit.Text(this, serverUid, 10.5f, Palette.Text3, mono: true);
-                serverLine.SetPadding(0, UiKit.Dp(1), 0, 0);
-                serverLine.Ellipsize = TextUtils.TruncateAt.End;
-                lines.AddView(serverLine);
-            }
+            var nameLine = Hierarchy.Truncate(UiKit.Text(this, roleName, 12f, secondary));
+            nameLine.SetPadding(0, UiKit.Dp(1), 0, 0);
+            lines.AddView(nameLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
-        else
-        {
-            var firstLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            firstLine.SetGravity(GravityFlags.CenterVertical);
-            var game = UiKit.Text(this, gameName, 13f, primary, bold: true);
-            firstLine.AddView(game);
-            if (!string.IsNullOrWhiteSpace(roleName))
-            {
-                var nameLine = UiKit.Text(this, roleName, 12f, secondary);
-                nameLine.SetPadding(UiKit.Dp(6), 0, 0, 0);
-                nameLine.Ellipsize = TextUtils.TruncateAt.End;
-                firstLine.AddView(nameLine, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            }
-            else
-            {
-                firstLine.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-            }
 
-            lines.AddView(firstLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-            if (!string.IsNullOrWhiteSpace(serverUid))
-            {
-                var serverLine = UiKit.Text(this, serverUid, 10.5f, Palette.Text3, mono: true);
-                serverLine.SetPadding(0, UiKit.Dp(2), 0, 0);
-                serverLine.Ellipsize = TextUtils.TruncateAt.End;
-                lines.AddView(serverLine);
-            }
+        if (!string.IsNullOrWhiteSpace(serverUid))
+        {
+            var serverLine = Hierarchy.Truncate(UiKit.Text(this, serverUid, 10.5f, Palette.Text2, mono: true));
+            serverLine.SetPadding(0, UiKit.Dp(1), 0, 0);
+            if (!string.IsNullOrWhiteSpace(uid))
+                AttachUidCopy(serverLine, uid, gameName);
+            lines.AddView(serverLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
         row.AddView(lines, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
@@ -339,6 +306,29 @@ public partial class MainActivity
         check.Click += (_, _) => Toggle();
         row.Click += (_, _) => Toggle();
         return row;
+    }
+
+    /// <summary>UID 文本点击或长按复制：只复制 UID 本身，消费事件避免触发行勾选/账号选择。</summary>
+    private void AttachUidCopy(TextView view, string uid, string label)
+    {
+        var value = (uid ?? string.Empty).Trim();
+        if (value.Length == 0)
+            return;
+        view.Clickable = true;
+        view.LongClickable = true;
+        view.Focusable = true;
+        void Copy()
+        {
+            UiKit.Haptic(view);
+            CopyToClipboard("UID", value);
+            ShowToast($"已复制 UID：{value}");
+        }
+        view.Click += (_, _) => Copy();
+        view.LongClick += (_, e) =>
+        {
+            Copy();
+            e.Handled = true;
+        };
     }
 
     private string AccountSummary(AccountRecord account, SensorStateForSession session, bool showCommunity)

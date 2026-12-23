@@ -14,9 +14,15 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private bool _checkingUpdate;
-    private bool _startupUpdateChecked;
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
+
+    /// <summary>启动/回前台自动检查：上次成功不足该分钟数时直接静默跳过。</summary>
+    private const int AutoUpdateSuccessSkipMinutes = 30;
+    private const string PrefUpdateLastSuccess = "update_last_success_ts";
+    private const string PrefUpdateLastAttempt = "update_last_attempt_ts";
+    private const string PrefUpdateFailCount = "update_fail_count";
+    private const string PrefUpdateRateLimitUntil = "update_rate_limit_until_ts";
 
     private string CurrentVersionName()
     {
@@ -24,21 +30,27 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.6" : name!;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.8" : name!;
         }
         catch
         {
-            return "1.0.6";
+            return "1.0.8";
         }
     }
 
     private async Task CheckForUpdatesAsync(bool manual)
     {
         if (_checkingUpdate)
+        {
+            if (manual)
+                ShowToast("正在检查更新，请稍候…");
             return;
-        if (!manual && _startupUpdateChecked)
+        }
+
+        // 手动检查永远放行；冷却与退避只约束启动/回前台的自动检查。
+        if (!manual && !IsAutoUpdateCheckDue())
             return;
-        _startupUpdateChecked = true;
+
         _checkingUpdate = true;
         var current = CurrentVersionName();
         try
@@ -55,18 +67,27 @@ public partial class MainActivity
 
             if (!string.IsNullOrEmpty(result.Error))
             {
+                RecordUpdateFailure(result);
                 if (manual)
+                {
                     ShowMessageDialog("检查更新失败", result.Error, browserUrl: result.ReleaseUrl);
-                else
+                }
+                else if (!result.IsRateLimited)
+                {
                     SetStatus("检查更新失败：" + result.Error);
+                }
+                // 自动检查遇到 GitHub 限流时静默跳过，等待时间已持久化，避免反复请求。
                 return;
             }
 
+            RecordUpdateSuccess();
             if (result.UpToDate || result.Update == null)
             {
-                SetStatus($"当前已是最新版本 v{current}");
                 if (manual)
+                {
+                    SetStatus($"当前已是最新版本 v{current}");
                     ShowMessageDialog("已是最新版本", $"当前版本 v{current} 已是最新版本。");
+                }
                 return;
             }
 
@@ -74,8 +95,13 @@ public partial class MainActivity
         }
         catch (Exception ex)
         {
+            RecordUpdateFailure(null);
             if (manual)
-                ShowMessageDialog("检查更新失败", ex.Message);
+            {
+                ShowMessageDialog("检查更新失败",
+                    $"连不上 GitHub（{AutoUpdater.ApiHost}）：{ex.Message}",
+                    browserUrl: AutoUpdater.ReleasePageUrl(string.Empty));
+            }
         }
         finally
         {
@@ -83,6 +109,70 @@ public partial class MainActivity
             if (!_running && !_validating)
                 UpdateStatusBar();
         }
+    }
+
+    private bool IsAutoUpdateCheckDue()
+    {
+        try
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var lastSuccess = _prefs.GetLong(PrefUpdateLastSuccess, 0);
+            if (lastSuccess > 0 && now - lastSuccess < AutoUpdateSuccessSkipMinutes * 60L)
+                return false;
+
+            var rateLimitUntil = _prefs.GetLong(PrefUpdateRateLimitUntil, 0);
+            if (rateLimitUntil > now)
+                return false;
+
+            var failCount = _prefs.GetInt(PrefUpdateFailCount, 0);
+            if (failCount > 0)
+            {
+                var lastAttempt = _prefs.GetLong(PrefUpdateLastAttempt, 0);
+                if (lastAttempt > 0 && now - lastAttempt < (long)AutoUpdateFailureBackoff(failCount).TotalSeconds)
+                    return false;
+            }
+        }
+        catch
+        {
+            // 配置读取失败时按可检查处理
+        }
+
+        return true;
+    }
+
+    private static TimeSpan AutoUpdateFailureBackoff(int failCount) => failCount switch
+    {
+        <= 0 => TimeSpan.Zero,
+        1 => TimeSpan.FromMinutes(5),
+        2 => TimeSpan.FromMinutes(15),
+        3 => TimeSpan.FromMinutes(60),
+        _ => TimeSpan.FromHours(3),
+    };
+
+    private void RecordUpdateSuccess()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _prefs.Edit()!
+            .PutLong(PrefUpdateLastSuccess, now)!
+            .PutLong(PrefUpdateLastAttempt, now)!
+            .PutInt(PrefUpdateFailCount, 0)!
+            .PutLong(PrefUpdateRateLimitUntil, 0)!
+            .Apply();
+    }
+
+    private void RecordUpdateFailure(UpdateCheckResult? result)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var failCount = _prefs.GetInt(PrefUpdateFailCount, 0) + 1;
+        var edit = _prefs.Edit()!;
+        edit.PutInt(PrefUpdateFailCount, failCount);
+        edit.PutLong(PrefUpdateLastAttempt, now);
+        if (result is { IsRateLimited: true })
+        {
+            var wait = result.RetryAfterSeconds > 0 ? result.RetryAfterSeconds : 60;
+            edit.PutLong(PrefUpdateRateLimitUntil, now + wait);
+        }
+        edit.Apply();
     }
 
     private void ShowUpdateDialog(UpdateInfo info, string currentVersion)

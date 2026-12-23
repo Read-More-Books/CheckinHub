@@ -21,14 +21,22 @@ public sealed class UpdateCheckResult
     public string Error { get; init; } = string.Empty;
 
     public string ReleaseUrl { get; init; } = string.Empty;
+
+    /// <summary>是否被 GitHub API 限流（HTTP 403 限流 / 429），而非本地节流。</summary>
+    public bool IsRateLimited { get; init; }
+
+    /// <summary>GitHub 建议还需等待的秒数（来自 Retry-After / X-RateLimit-Reset）。</summary>
+    public int RetryAfterSeconds { get; init; }
 }
 
 /// <summary>从 GitHub Releases 检查、下载并校验更新 APK。</summary>
 public static class AutoUpdater
 {
     public const string Repository = "Read-More-Books/CheckinHub";
-    private const string LatestReleaseApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
-    private const string ReleasesApi = "https://api.github.com/repos/" + Repository + "/releases?per_page=10";
+    public const string ApiHost = "api.github.com";
+    private const string LatestReleaseApi = "https://" + ApiHost + "/repos/" + Repository + "/releases/latest";
+    private const string ReleasesApi = "https://" + ApiHost + "/repos/" + Repository + "/releases?per_page=10";
+    private static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
 
     private static readonly HttpClient Http = CreateClient();
     private static readonly HttpClient DownloadHttp = CreateDownloadClient();
@@ -119,13 +127,7 @@ public static class AutoUpdater
             }
 
             if (!response.IsSuccessStatusCode)
-            {
-                var code = (int)response.StatusCode;
-                response.Dispose();
-                if (code == 403 || code == 429)
-                    return new UpdateCheckResult { Error = "检查更新过于频繁，请稍后再试" };
-                return new UpdateCheckResult { Error = $"检查更新失败（HTTP {code}）" };
-            }
+                return await BuildHttpFailureAsync(response, "检查更新", timeout.Token).ConfigureAwait(false);
 
             var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
             response.Dispose();
@@ -133,15 +135,23 @@ public static class AutoUpdater
         }
         catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new UpdateCheckResult { Error = "检查更新超时，请检查网络后重试" };
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 GitHub（{ApiHost}）：请求超时（15 秒），请检查网络后重试",
+                ReleaseUrl = ReleasesPage,
+            };
         }
         catch (HttpRequestException)
         {
-            return new UpdateCheckResult { Error = "无法连接更新服务器，请检查网络后重试" };
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 GitHub（{ApiHost}），请检查网络或代理后重试",
+                ReleaseUrl = ReleasesPage,
+            };
         }
         catch (Exception ex)
         {
-            return new UpdateCheckResult { Error = "检查更新失败：" + ex.Message };
+            return new UpdateCheckResult { Error = "检查更新失败：" + ex.Message, ReleaseUrl = ReleasesPage };
         }
     }
 
@@ -153,7 +163,7 @@ public static class AutoUpdater
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return new UpdateCheckResult { Error = "仓库暂无发布版本" };
             if (!response.IsSuccessStatusCode)
-                return new UpdateCheckResult { Error = $"检查更新失败（HTTP {(int)response.StatusCode}）" };
+                return await BuildHttpFailureAsync(response, "检查更新", cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (JsonNode.Parse(body) is not JsonArray releases || releases.Count == 0)
                 return new UpdateCheckResult { Error = "仓库暂无发布版本" };
@@ -197,12 +207,161 @@ public static class AutoUpdater
         }
         catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new UpdateCheckResult { Error = "检查更新超时，请检查网络后重试" };
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 GitHub（{ApiHost}）：请求超时（15 秒），请检查网络后重试",
+                ReleaseUrl = ReleasesPage,
+            };
         }
         catch (HttpRequestException)
         {
-            return new UpdateCheckResult { Error = "无法连接更新服务器，请检查网络后重试" };
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 GitHub（{ApiHost}），请检查网络或代理后重试",
+                ReleaseUrl = ReleasesPage,
+            };
         }
+    }
+
+    private static async Task<UpdateCheckResult> BuildHttpFailureAsync(
+        HttpResponseMessage response, string action, CancellationToken cancellationToken)
+    {
+        var code = (int)response.StatusCode;
+        var apiMessage = string.Empty;
+        try
+        {
+            var bodyText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            apiMessage = ExtractApiMessage(bodyText);
+        }
+        catch
+        {
+            // 读取错误体失败不影响状态码分类
+        }
+
+        var rateLimited = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+                          || IsRateLimitMessage(apiMessage)
+                          || (code == 403 && HasRateLimitHint(response));
+        var wait = rateLimited ? ComputeRateLimitWaitSeconds(response) : 0;
+        response.Dispose();
+        if (rateLimited)
+        {
+            return new UpdateCheckResult
+            {
+                IsRateLimited = true,
+                RetryAfterSeconds = wait,
+                ReleaseUrl = ReleasesPage,
+                Error = $"GitHub 接口限流（HTTP {code}），还需等待 {FormatWait(wait)} 才能再次检查。未登录 GitHub API 每小时最多 60 次，同一网络出口会共用配额；也可以点「用浏览器打开」直接到 Releases 页面查看。",
+            };
+        }
+
+        var detail = string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $"：{apiMessage}";
+        if (code == 403)
+        {
+            return new UpdateCheckResult
+            {
+                Error = $"GitHub 拒绝{action}请求（HTTP 403）{detail}，这不属于网络断开或限流，请稍后重试",
+                ReleaseUrl = ReleasesPage,
+            };
+        }
+
+        if (code >= 500)
+        {
+            return new UpdateCheckResult
+            {
+                Error = $"GitHub 服务暂时不可用（HTTP {code}）{detail}，请稍后再试",
+                ReleaseUrl = ReleasesPage,
+            };
+        }
+
+        return new UpdateCheckResult
+        {
+            Error = $"{action}失败：GitHub 返回 HTTP {code}{detail}",
+            ReleaseUrl = ReleasesPage,
+        };
+    }
+
+    private static string ExtractApiMessage(string body)
+    {
+        try
+        {
+            return JsonNode.Parse(body)?["message"]?.ToString() ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool IsRateLimitMessage(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+        return message.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("too many requests", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("abuse", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasRateLimitHint(HttpResponseMessage response)
+    {
+        if (response.Headers.RetryAfter != null)
+            return true;
+        if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining)
+            && remaining.Any(v => string.Equals(v.Trim(), "0", StringComparison.Ordinal)))
+            return true;
+        return false;
+    }
+
+    private static int ComputeRateLimitWaitSeconds(HttpResponseMessage response)
+    {
+        try
+        {
+            if (response.Headers.RetryAfter is { } retryAfter)
+            {
+                if (retryAfter.Delta is { } delta && delta.TotalSeconds > 0)
+                    return (int)Math.Ceiling(delta.TotalSeconds);
+                if (retryAfter.Date is { } date)
+                {
+                    var seconds = (int)Math.Ceiling((date - DateTimeOffset.UtcNow).TotalSeconds);
+                    if (seconds > 0)
+                        return seconds;
+                }
+            }
+
+            if (response.Headers.TryGetValues("X-RateLimit-Reset", out var resets))
+            {
+                var raw = resets.FirstOrDefault();
+                if (long.TryParse(raw, out var resetUnix))
+                {
+                    var diff = resetUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    if (diff > 0)
+                        return (int)Math.Min(int.MaxValue, diff);
+                }
+            }
+
+            if (response.Headers.TryGetValues("Retry-After", out var retries))
+            {
+                var raw = retries.FirstOrDefault();
+                if (int.TryParse(raw, out var seconds) && seconds > 0)
+                    return seconds;
+            }
+        }
+        catch
+        {
+            // 解析响应头失败时按默认等待时间提示
+        }
+
+        return 60;
+    }
+
+    private static string FormatWait(int seconds)
+    {
+        if (seconds <= 0)
+            seconds = 60;
+        if (seconds < 60)
+            return $"{seconds} 秒";
+        var minutes = seconds / 60;
+        var rest = seconds % 60;
+        return rest > 0 ? $"{minutes} 分 {rest} 秒" : $"{minutes} 分钟";
     }
 
     private static UpdateCheckResult ParseRelease(string body, string currentVersion)

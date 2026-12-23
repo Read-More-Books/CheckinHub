@@ -41,6 +41,17 @@ public partial class MainActivity
         }
     }
 
+    private void MaybeAutoRefreshGameRecords()
+    {
+        if (_battleLoading || IsBusy)
+            return;
+        if (_profile.Accounts.Count == 0)
+            return;
+        if (_battleLoadedAt.HasValue && DateTimeOffset.Now - _battleLoadedAt.Value < BattleCacheWindow)
+            return;
+        _ = LoadBattleRecordsAsync(force: false, silent: true);
+    }
+
     private async Task LoadBattleRecordsAsync(bool force, bool silent = false)
     {
         EnsureGameRecordServices();
@@ -118,55 +129,51 @@ public partial class MainActivity
 
     // ---------------- 深渊与战绩面板 ----------------
 
-    private View? BuildBattlePanel()
+    private View? BuildBattlePanel(Community? community = null, string? collapseKey = null)
     {
         EnsureGameRecordServices();
-        var snapshots = SelectedBattleSnapshots();
+        if (community == Community.Netease)
+            return null;
+        var snapshots = SelectedBattleSnapshots(community);
         if (!_battleLoading && snapshots.Count == 0)
             return null;
-        if (!_battleLoading && !HasSelectedRoles())
+        if (!_battleLoading && !HasSelectedRoles(community))
             return null;
 
+        var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "battle" : "battle");
         var panel = UiKit.GlassPanel(this);
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(8));
-        head.AddView(UiKit.Text(this, "深渊与战绩", 12.5f, Palette.Text, bold: true));
         var usable = snapshots.Count(s => s.HasAnyData);
-        if (usable > 0)
-        {
-            var pill = UiKit.Text(this, $"{usable} 个角色", 9.5f, Palette.Text3, mono: true);
-            pill.SetPadding(UiKit.Dp(7), UiKit.Dp(1), UiKit.Dp(7), UiKit.Dp(1));
-            pill.Background = UiKit.RoundRect(Palette.InkAlpha(13), 999, Palette.Line, 1);
-            head.AddView(pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-            {
-                LeftMargin = UiKit.Dp(7),
-            });
-        }
-        head.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        var trailing = new List<View>();
         if (_battleLoading)
         {
             var spinner = new SpinnerView(this);
-            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11)) { RightMargin = UiKit.Dp(6) };
-            head.AddView(spinner);
+            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11));
+            trailing.Add(spinner);
         }
         else if (_battleLoadedAt.HasValue)
         {
             var time = UiKit.Text(this, _battleLoadedAt.Value.LocalDateTime.ToString("HH:mm"), 10f, Palette.Text3, mono: true);
-            time.SetPadding(0, 0, UiKit.Dp(6), 0);
-            head.AddView(time);
+            trailing.Add(time);
         }
         var refresh = new AuroraButton(this, "刷新", Resource.Drawable.ic_refresh, ButtonKind.Ghost, small: true);
         refresh.Enabled = !_battleLoading && !IsBusy;
         refresh.Click += (_, _) => _ = LoadBattleRecordsAsync(force: true);
-        head.AddView(refresh, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(30)));
+        trailing.Add(refresh);
+
+        var head = BuildSectionHeader("深渊与战绩", Resource.Drawable.ic_gamepad, Palette.Info,
+            usable > 0 ? $"{usable} 个角色" : null, trailing.ToArray());
+        var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.AddView(head);
+        panel.AddView(body);
+        RegisterSection(key, panel, head, body, quickNav: community == null);
+        if (IsSectionCollapsed(key))
+            return panel;
 
         if (_battleLoading && snapshots.Count == 0)
         {
-            if (!HasSelectedRoles())
+            if (!HasSelectedRoles(community))
                 return null;
-            panel.AddView(BuildInfoLoadingRow("正在读取深渊 / 终局战绩…"));
+            body.AddView(BuildInfoLoadingRow("正在读取深渊 / 终局战绩…"));
             return panel;
         }
 
@@ -174,9 +181,9 @@ public partial class MainActivity
         foreach (var snapshot in snapshots)
         {
             if (!first)
-                panel.AddView(UiKit.Divider(this, Palette.LineTint(16)));
+                body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
             first = false;
-            panel.AddView(BuildBattleSection(snapshot));
+            body.AddView(BuildBattleSection(snapshot));
         }
 
         return panel;
@@ -191,21 +198,10 @@ public partial class MainActivity
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(4));
         head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 17));
-        var title = UiKit.Text(this, snapshot.Game, 12f, Palette.Text, bold: true);
+        var title = Hierarchy.Truncate(UiKit.Text(this, snapshot.Game, 12.5f, Palette.Text, bold: true));
         title.SetPadding(UiKit.Dp(6), 0, 0, 0);
         head.AddView(title);
-        var subtitle = BattleRoleSubtitle(snapshot);
-        if (!string.IsNullOrWhiteSpace(subtitle))
-        {
-            var sub = UiKit.Text(this, subtitle, 10f, Palette.Text3);
-            sub.SetPadding(UiKit.Dp(6), 0, 0, 0);
-            sub.Ellipsize = TextUtils.TruncateAt.End;
-            head.AddView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        }
-        else
-        {
-            head.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        }
+        head.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         if (snapshot.State != InfoState.Ok && !_battleLoading)
         {
             var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
@@ -215,6 +211,15 @@ public partial class MainActivity
             head.AddView(retry);
         }
         section.AddView(head);
+        var subtitle = BattleRoleSubtitle(snapshot);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            var sub = Hierarchy.Truncate(UiKit.Text(this, subtitle, 10.5f, Palette.Text2, mono: true));
+            sub.SetPadding(UiKit.Dp(35), 0, UiKit.Dp(12), UiKit.Dp(3));
+            if (!string.IsNullOrWhiteSpace(snapshot.Uid))
+                AttachUidCopy(sub, snapshot.Uid, snapshot.Game);
+            section.AddView(sub);
+        }
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
@@ -376,7 +381,7 @@ public partial class MainActivity
 
     // ---------------- 抽卡分析面板 ----------------
 
-    private View? BuildGachaPanel()
+    private View? BuildGachaPanel(string? collapseKey = null)
     {
         EnsureGameRecordServices();
         var selectedGames = SelectedGachaGameKeys();
@@ -385,18 +390,16 @@ public partial class MainActivity
         if (!selectedGames.Contains(_gachaGame))
             _gachaGame = GachaGameCatalog.GameKeys.First(selectedGames.Contains);
         var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
+        var sectionKey = collapseKey ?? "gacha";
         var panel = UiKit.GlassPanel(this);
-
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(6));
-        head.AddView(UiKit.Text(this, "抽卡分析", 12.5f, Palette.Text, bold: true));
-        var tip = UiKit.Text(this, "本地统计 · UID / 记录仅保存在本机", 9.5f, Palette.Text3);
-        tip.SetPadding(UiKit.Dp(7), UiKit.Dp(1), UiKit.Dp(7), UiKit.Dp(1));
-        tip.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(18), 1);
-        head.AddView(tip);
+        var head = BuildSectionHeader("抽卡分析", Resource.Drawable.ic_check_circle, Palette.Violet, "本地统计");
         panel.AddView(head);
+        var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
 
+        panel.AddView(body);
+        RegisterSection(sectionKey, panel, head, body, quickNav: true);
+        if (IsSectionCollapsed(sectionKey))
+            return panel;
         var chips = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         chips.SetPadding(UiKit.Dp(10), UiKit.Dp(2), UiKit.Dp(10), UiKit.Dp(4));
         foreach (var gameKey in GachaGameCatalog.GameKeys)
@@ -424,7 +427,7 @@ public partial class MainActivity
             }
             chips.AddView(chip);
         }
-        panel.AddView(chips);
+        body.AddView(chips);
 
         var inputRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         inputRow.SetGravity(GravityFlags.CenterVertical);
@@ -451,49 +454,49 @@ public partial class MainActivity
         fetchButton.Click += (_, _) => _ = FetchGachaAsync();
         var fetchLp = new LinearLayout.LayoutParams(UiKit.Dp(88), UiKit.Dp(36)) { LeftMargin = UiKit.Dp(8) };
         inputRow.AddView(fetchButton, fetchLp);
-        panel.AddView(inputRow);
+        body.AddView(inputRow);
 
         var hint = UiKit.Text(this,
             rule.AuthHint + (rule.AuthKind == "wuwa"
                 ? "；记录保存在本机，链接过期不影响已拉取记录。"
                 : "；authkey 约 24 小时过期，仅拉取时使用、不保存到本地。"),
-            10f, Palette.Text3);
+            11f, Palette.Text2);
         hint.SetLineSpacing(0, 1.4f);
         hint.SetPadding(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
-        panel.AddView(hint);
+        body.AddView(hint);
 
         if (_gachaFetching)
         {
-            panel.AddView(BuildInfoLoadingRow("正在读取抽卡记录，请稍候…"));
+            body.AddView(BuildInfoLoadingRow("正在读取抽卡记录，请稍候…"));
         }
 
         if (!string.IsNullOrWhiteSpace(_gachaMessage))
         {
-            var msg = UiKit.Text(this, _gachaMessage, 10.5f, _gachaMessageError ? Palette.Danger : Palette.Text2);
+            var msg = UiKit.Text(this, _gachaMessage, 11f, _gachaMessageError ? Palette.Danger : Palette.Text2);
             msg.SetLineSpacing(0, 1.4f);
             msg.SetPadding(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
-            panel.AddView(msg);
+            body.AddView(msg);
         }
 
         var summary = _gachaService!.LoadLatestSummary(_gachaGame);
         if (summary != null && summary.Pools.Count > 0)
         {
-            panel.AddView(UiKit.Divider(this, Palette.LineTint(16)));
+            body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
             var topLabel = summary.TopRank == 4 ? "S" : "金";
             var info = $"UID {summary.Uid} · 更新 {summary.UpdatedAt.LocalDateTime:MM-dd HH:mm} · 共 {summary.TotalPulls} 抽";
-            var infoView = UiKit.Text(this, info, 10.5f, Palette.Text3, mono: true);
+            var infoView = Hierarchy.Truncate(Hierarchy.Truncate(UiKit.Text(this, info, 10.5f, Palette.Text3, mono: true), 2));
             infoView.SetPadding(UiKit.Dp(12), UiKit.Dp(7), UiKit.Dp(12), UiKit.Dp(3));
-            panel.AddView(infoView);
+            body.AddView(infoView);
 
             foreach (var pool in summary.Pools)
-                panel.AddView(BuildGachaPoolCard(pool, topLabel));
+                body.AddView(BuildGachaPoolCard(pool, topLabel));
         }
         else if (!_gachaFetching && string.IsNullOrWhiteSpace(_gachaMessage))
         {
-            var empty = UiKit.Text(this, "还没有本地抽卡记录。粘贴上方分享链接并点击「拉取分析」后，会按卡池统计保底、出金率与平均抽数。", 10.5f, Palette.Text3);
+            var empty = UiKit.Text(this, "还没有本地抽卡记录。粘贴上方分享链接并点击「拉取分析」后，会按卡池统计保底、出金率与平均抽数。", 11f, Palette.Text2);
             empty.SetLineSpacing(0, 1.45f);
             empty.SetPadding(UiKit.Dp(12), UiKit.Dp(4), UiKit.Dp(12), UiKit.Dp(12));
-            panel.AddView(empty);
+            body.AddView(empty);
         }
 
         return panel;

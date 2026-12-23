@@ -13,15 +13,31 @@ namespace CheckinHub.Android.Ui;
 /// <summary>L0 极光背景：深墨底 + 低饱和径向光斑 + 星屑，低速漂移。</summary>
 public sealed class AuroraBackgroundView : View
 {
-    private readonly Paint _basePaint = new(PaintFlags.AntiAlias);
+    private readonly Paint _basePaint = new(PaintFlags.AntiAlias) { Dither = true };
+    private readonly Paint _blobPaint = new(PaintFlags.AntiAlias) { Dither = true };
+    private readonly Paint _starPaint = new(PaintFlags.AntiAlias);
+    private readonly Matrix _shaderMatrix = new();
+    private LinearGradient? _baseGradient;
+    private RadialGradient? _blobTealGradient;
+    private RadialGradient? _blobSkyGradient;
+    private RadialGradient? _blobAmberGradient;
+    private (float X, float Y, float R)[] _stars = Array.Empty<(float, float, float)>();
+    private int _cacheWidth;
+    private int _cacheHeight;
+    private bool _cacheLight;
     private float _phase;
     private ValueAnimator? _animator;
     private bool _motionEnabled = true;
+    private bool _appActive = true;
+    private bool _scrollPaused;
+    private bool _attached;
+    private long _lastFrameMs;
 
     public AuroraBackgroundView(Context context) : base(context)
     {
         Focusable = false;
         Clickable = false;
+        SetLayerType(LayerType.Hardware, null);
     }
 
     public bool MotionEnabled
@@ -30,25 +46,66 @@ public sealed class AuroraBackgroundView : View
         set
         {
             _motionEnabled = value;
-            if (value)
-                StartAnimator();
-            else
-                StopAnimator();
+            UpdateAnimator();
             Invalidate();
+        }
+    }
+
+    /// <summary>应用进入后台/不可见时暂停持续重绘。</summary>
+    public bool AppActive
+    {
+        get => _appActive;
+        set
+        {
+            if (_appActive == value)
+                return;
+            _appActive = value;
+            UpdateAnimator();
+        }
+    }
+
+    /// <summary>滚动或布局期间暂停极光重绘，避免和滚动抢主线程。</summary>
+    public bool ScrollPaused
+    {
+        get => _scrollPaused;
+        set
+        {
+            if (_scrollPaused == value)
+                return;
+            _scrollPaused = value;
+            UpdateAnimator();
+            if (!value)
+                Invalidate();
         }
     }
 
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        if (_motionEnabled)
-            StartAnimator();
+        _attached = true;
+        UpdateAnimator();
     }
 
     protected override void OnDetachedFromWindow()
     {
-        StopAnimator();
+        _attached = false;
+        UpdateAnimator();
         base.OnDetachedFromWindow();
+    }
+
+    protected override void OnWindowVisibilityChanged(ViewStates visibility)
+    {
+        base.OnWindowVisibilityChanged(visibility);
+        AppActive = visibility == ViewStates.Visible;
+    }
+
+    private void UpdateAnimator()
+    {
+        var shouldRun = _motionEnabled && _appActive && !_scrollPaused && _attached;
+        if (shouldRun)
+            StartAnimator();
+        else
+            StopAnimator();
     }
 
     private void StartAnimator()
@@ -60,8 +117,14 @@ public sealed class AuroraBackgroundView : View
         _animator.RepeatCount = ValueAnimator.Infinite;
         _animator.RepeatMode = ValueAnimatorRepeatMode.Reverse;
         _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        _lastFrameMs = 0;
         _animator.Update += (_, e) =>
         {
+            // 极光只是背景装饰，限制到约 30fps，避免高刷屏每帧重绘整屏。
+            var now = global::Android.OS.SystemClock.ElapsedRealtime();
+            if (now - _lastFrameMs < 32)
+                return;
+            _lastFrameMs = now;
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
@@ -75,6 +138,39 @@ public sealed class AuroraBackgroundView : View
         _animator = null;
     }
 
+    private void EnsureCaches(int w, int h)
+    {
+        if (_baseGradient != null && _cacheWidth == w && _cacheHeight == h && _cacheLight == Palette.IsLight)
+            return;
+        _cacheWidth = w;
+        _cacheHeight = h;
+        _cacheLight = Palette.IsLight;
+        _baseGradient = new LinearGradient(0, 0, 0, h,
+            new[] { Palette.AuroraBase0.ToArgb(), Palette.AuroraBase1.ToArgb(), Palette.AuroraBase2.ToArgb() },
+            new[] { 0f, 0.62f, 1f }, Shader.TileMode.Clamp!);
+        _blobTealGradient = CreateBlobGradient(w * 0.72f, Palette.AuroraBlobTeal);
+        _blobSkyGradient = CreateBlobGradient(w * 0.62f, Palette.AuroraBlobSky);
+        _blobAmberGradient = CreateBlobGradient(w * 0.78f, Palette.AuroraBlobAmber);
+
+        if (Palette.IsLight)
+        {
+            _stars = Array.Empty<(float, float, float)>();
+        }
+        else
+        {
+            var count = Math.Clamp((int)(w * h / (UiKit.Dpf(1) * UiKit.Dpf(1)) / 26000f), 8, 40);
+            var random = new Random(20261221);
+            var stars = new (float, float, float)[count];
+            for (var i = 0; i < count; i++)
+                stars[i] = ((float)random.NextDouble() * w, (float)random.NextDouble() * h, UiKit.Dpf(random.Next(1, 2)));
+            _stars = stars;
+        }
+    }
+
+    private static RadialGradient CreateBlobGradient(float radius, Color color)
+        => new(0, 0, Math.Max(1f, radius),
+            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() }, new[] { 0f, 1f }, Shader.TileMode.Clamp!);
+
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
@@ -83,37 +179,45 @@ public sealed class AuroraBackgroundView : View
         if (w <= 0 || h <= 0)
             return;
 
-        using var basePaint = new Paint();
-        basePaint.SetShader(new LinearGradient(0, 0, 0, h,
-            new[] { Palette.AuroraBase0.ToArgb(), Palette.AuroraBase1.ToArgb(), Palette.AuroraBase2.ToArgb() },
-            new[] { 0f, 0.62f, 1f }, Shader.TileMode.Clamp!));
-        canvas.DrawRect(0, 0, w, h, basePaint);
+        EnsureCaches((int)w, (int)h);
+        _basePaint.SetShader(_baseGradient);
+        canvas.DrawRect(0, 0, w, h, _basePaint);
 
         float drift = _motionEnabled ? _phase : 0.35f;
         float dx = (float)Math.Sin(drift * Math.PI * 2) * UiKit.Dpf(22);
         float dy = (float)Math.Cos(drift * Math.PI * 2) * UiKit.Dpf(14) + _parallax;
-        DrawBlob(canvas, w * 0.82f + dx, -h * 0.02f + dy, w * 0.72f, Palette.AuroraBlobTeal);
-        DrawBlob(canvas, w * 0.08f - dx * 0.8f, h * 0.32f - dy, w * 0.62f, Palette.AuroraBlobSky);
-        DrawBlob(canvas, w * 0.48f + dy, h * 1.02f + dx * 0.5f, w * 0.78f, Palette.AuroraBlobAmber);
+        DrawBlob(canvas, _blobTealGradient, w * 0.82f + dx, -h * 0.02f + dy, w * 0.72f);
+        DrawBlob(canvas, _blobSkyGradient, w * 0.08f - dx * 0.8f, h * 0.32f - dy, w * 0.62f);
+        DrawBlob(canvas, _blobAmberGradient, w * 0.48f + dy, h * 1.02f + dx * 0.5f, w * 0.78f);
 
-        if (!Palette.IsLight)
+        if (_stars.Length > 0)
         {
-            using var star = new Paint(PaintFlags.AntiAlias);
-            int count = Math.Clamp((int)(w * h / (UiKit.Dpf(1) * UiKit.Dpf(1)) / 26000f), 8, 40);
-            var random = new Random(20261221);
             var starBase = Palette.AuroraStar;
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < _stars.Length; i++)
             {
-                float sx = (float)random.NextDouble() * w;
-                float sy = (float)random.NextDouble() * h;
+                var (sx, sy, r) = _stars[i];
                 float pulse = _motionEnabled ? (float)(0.35 + 0.35 * Math.Sin(drift * Math.PI * 2 + i)) : 0.4f;
-                star.Color = Color.Argb((int)(60 * pulse), starBase.R, starBase.G, starBase.B);
-                canvas.DrawCircle(sx, sy, UiKit.Dpf(random.Next(1, 2)), star);
+                _starPaint.Color = Color.Argb((int)(60 * pulse), starBase.R, starBase.G, starBase.B);
+                canvas.DrawCircle(sx, sy, r, _starPaint);
             }
         }
     }
 
     private float _parallax;
+    private int _scrollGeneration;
+
+    /// <summary>滚动期间暂停极光动画，停止滚动约 160ms 后恢复。</summary>
+    public void NotifyScrollActivity()
+    {
+        _scrollGeneration++;
+        var generation = _scrollGeneration;
+        ScrollPaused = true;
+        PostDelayed(() =>
+        {
+            if (generation == _scrollGeneration)
+                ScrollPaused = false;
+        }, 160);
+    }
 
     /// <summary>M13 滚动视差：背景以 0.08 系数缓慢上移，限幅 24dp。</summary>
     public void SetScrollParallax(int scrollY)
@@ -124,15 +228,18 @@ public sealed class AuroraBackgroundView : View
         if (Math.Abs(target - _parallax) < 0.5f)
             return;
         _parallax = target;
-        Invalidate();
+        if (!_scrollPaused)
+            Invalidate();
     }
 
-    private static void DrawBlob(Canvas canvas, float cx, float cy, float radius, Color color)
+    private void DrawBlob(Canvas canvas, RadialGradient? gradient, float cx, float cy, float radius)
     {
-        using var paint = new Paint(PaintFlags.AntiAlias);
-        paint.SetShader(new RadialGradient(cx, cy, radius,
-            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() }, new[] { 0f, 1f }, Shader.TileMode.Clamp!));
-        canvas.DrawCircle(cx, cy, radius, paint);
+        if (gradient == null)
+            return;
+        _shaderMatrix.SetTranslate(cx, cy);
+        gradient.SetLocalMatrix(_shaderMatrix);
+        _blobPaint.SetShader(gradient);
+        canvas.DrawCircle(cx, cy, radius, _blobPaint);
     }
 }
 

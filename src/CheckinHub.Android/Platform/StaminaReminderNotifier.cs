@@ -124,7 +124,7 @@ public static class StaminaReminderNotifier
 
     private static ResourceStat? PickStamina(GameInfoSnapshot snapshot)
         => snapshot.Resources.FirstOrDefault(r => r.IsPrimary)
-           ?? snapshot.Resources.FirstOrDefault(r => r.Max > 0)
+           ?? snapshot.Resources.FirstOrDefault(r => r.Max.HasValue && r.Max.Value > 0)
            ?? snapshot.Resources.FirstOrDefault();
 
     // ---------------- 拉取结果处理 ----------------
@@ -141,14 +141,14 @@ public static class StaminaReminderNotifier
         foreach (var snapshot in snapshots)
         {
             var resource = PickStamina(snapshot);
-            if (resource == null || resource.Max <= 0)
+            if (resource == null || !resource.Max.HasValue || resource.Max.Value <= 0 || !resource.Current.HasValue)
                 continue;
             if (snapshot.State is InfoState.Error or InfoState.AuthExpired or InfoState.VerificationRequired)
                 continue;
             var roleKey = RoleKey(snapshot);
             if (string.IsNullOrWhiteSpace(roleKey))
                 continue;
-            var full = resource.Current >= resource.Max;
+            var full = resource.Current.Value >= resource.Max.Value;
             var fullAt = full
                 ? nowUnix
                 : resource.RecoverSeconds > 0 ? nowUnix + resource.RecoverSeconds : 0;
@@ -161,8 +161,8 @@ public static class StaminaReminderNotifier
                 Game = snapshot.Game,
                 RoleName = snapshot.RoleName,
                 Label = string.IsNullOrWhiteSpace(resource.Label) ? "体力" : resource.Label,
-                Current = resource.Current,
-                Max = resource.Max,
+                Current = resource.Current.Value,
+                Max = resource.Max.Value,
                 FullAt = fullAt,
                 FullNotified = old?.FullNotified ?? false,
                 Page = CommunityPage(snapshot.Community),

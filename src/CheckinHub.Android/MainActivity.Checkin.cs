@@ -803,9 +803,10 @@ public partial class MainActivity
 
     // ---------------- 结果面板 ----------------
 
-    private LinearLayout BuildResultsPanel(Community? community)
+    private LinearLayout BuildResultsPanel(Community? community = null, string? collapseKey = null)
     {
         var panel = UiKit.GlassPanel(this);
+        var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "results" : "results");
         var outcomes = _currentOutcomes
             .Where(o => community == null || o.Community == community.Value)
             .ToList();
@@ -813,17 +814,15 @@ public partial class MainActivity
         var title = community.HasValue ? "本社区签到" : "本次签到";
         _liveLabel = null;
 
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(12), UiKit.Dp(6), UiKit.Dp(12), UiKit.Dp(6));
-        var titleView = UiKit.Text(this, title, 12.5f, Palette.Text, bold: true);
-        head.AddView(titleView);
         var summary = BuildRunSummary(outcomes);
-        var summaryView = UiKit.Text(this, summary, 10.5f, Palette.Text3);
-        summaryView.SetPadding(UiKit.Dp(8), 0, 0, 0);
-        summaryView.Ellipsize = TextUtils.TruncateAt.End;
-        head.AddView(summaryView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var head = BuildSectionHeader(title, Resource.Drawable.ic_checkin, Palette.Success,
+            string.IsNullOrWhiteSpace(summary) ? null : summary);
         panel.AddView(head);
+        var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        panel.AddView(body);
+        RegisterSection(key, panel, head, body, quickNav: community == null);
+        if (IsSectionCollapsed(key))
+            return panel;
 
         var tools = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         tools.SetGravity(GravityFlags.CenterVertical);
@@ -841,8 +840,8 @@ public partial class MainActivity
             tools.AddView(retry);
         }
 
-        panel.AddView(tools);
-        panel.AddView(UiKit.Divider(this));
+        body.AddView(tools);
+        body.AddView(UiKit.Divider(this));
 
         if (_running)
         {
@@ -884,8 +883,8 @@ public partial class MainActivity
             }
 
             live.AddView(progress, new LinearLayout.LayoutParams(UiKit.Dp(76), UiKit.Dp(5)));
-            panel.AddView(live);
-            panel.AddView(UiKit.Divider(this));
+            body.AddView(live);
+            body.AddView(UiKit.Divider(this));
         }
 
         var filtered = outcomes.Where(o => _resultFilter switch
@@ -915,7 +914,7 @@ public partial class MainActivity
                 emptyHint = "本次签到的结果均为新成功或失败。";
             }
 
-            panel.AddView(BuildEmptyState(Resource.Drawable.ic_history, Palette.Text4, emptyTitle, emptyHint, 150));
+            body.AddView(BuildEmptyState(Resource.Drawable.ic_history, Palette.Text4, emptyTitle, emptyHint, 150));
             return panel;
         }
 
@@ -937,13 +936,13 @@ public partial class MainActivity
             var sp = new View(this);
             groupHead.AddView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
             groupHead.AddView(UiKit.Text(this, $"{group.Count()} 项", 9.5f, Palette.Text3, mono: true));
-            panel.AddView(groupHead);
-            panel.AddView(UiKit.Divider(this, Palette.LineTint(14)));
+            body.AddView(groupHead);
+            body.AddView(UiKit.Divider(this, Palette.LineTint(14)));
 
             foreach (var outcome in group)
             {
                 var row = BuildOutcomeRow(outcome, community);
-                panel.AddView(row);
+                body.AddView(row);
                 if (_animateResults && _motionEnabled)
                 {
                     row.Alpha = 0f;
@@ -1046,9 +1045,16 @@ public partial class MainActivity
         var state = UiKit.Text(this, stateLabel, 11f, stateColor, bold: true);
         state.SetPadding(UiKit.Dp(4), 0, UiKit.Dp(8), 0);
         top.AddView(state);
+        top.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        var time = UiKit.Text(this, outcome.Time.LocalDateTime.ToString("HH:mm:ss"), 10f, Palette.Text3, mono: true);
+        top.AddView(time);
+        row.AddView(top);
 
         var outcomeCommunity = community ?? outcome.Community;
-        // 账号级 / 社区级结果使用社区官方图标；具体游戏级结果保留游戏官方图标。
+        // 分行：图标 + 步骤/游戏标题、角色、说明各自成行，超长按可用宽度省略，不挤在同一行。
+        var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        titleRow.SetGravity(GravityFlags.CenterVertical);
+        titleRow.SetPadding(0, UiKit.Dp(4), 0, 0);
         var isCommunityLevel = string.IsNullOrWhiteSpace(outcome.Game)
                                || outcome.Game.Contains("社区", StringComparison.Ordinal)
                                || outcome.Game.Equals(outcomeCommunity.DisplayName(), StringComparison.Ordinal)
@@ -1056,32 +1062,26 @@ public partial class MainActivity
                                || outcome.Game.Equals("库街区", StringComparison.Ordinal)
                                || outcome.Game.Equals("森空岛", StringComparison.Ordinal)
                                || outcome.Game.Equals("网易大神", StringComparison.Ordinal);
-        if (isCommunityLevel)
-        {
-            top.AddView(new CommunityIconView(this, outcomeCommunity, 16));
-        }
-        else
-        {
-            var gameKey = GameCatalog.IconKeyFor(outcome.Game, string.Empty);
-            top.AddView(new GameIconView(this, gameKey, 16));
-        }
-
+        titleRow.AddView(isCommunityLevel
+            ? new CommunityIconView(this, outcomeCommunity, 16)
+            : new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 16));
         var scopeText = string.IsNullOrWhiteSpace(outcome.Game)
             ? (string.IsNullOrWhiteSpace(outcome.Step) ? outcome.Community.DisplayName() + "签到" : outcome.Step)
             : (string.IsNullOrWhiteSpace(outcome.Step) ? outcome.Game : $"{outcome.Step} · {outcome.Game}");
-        if (!string.IsNullOrWhiteSpace(outcome.Role))
-            scopeText += $" · {outcome.Role}";
-        var scope = UiKit.Text(this, scopeText, 11.5f, Palette.Text, bold: true);
-        scope.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(6), 0);
-        scope.Ellipsize = TextUtils.TruncateAt.End;
-        top.AddView(scope, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var scope = Hierarchy.Truncate(UiKit.Text(this, scopeText, 12f, Palette.Text, bold: true));
+        scope.SetPadding(UiKit.Dp(6), 0, 0, 0);
+        titleRow.AddView(scope, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        row.AddView(titleRow);
 
-        var time = UiKit.Text(this, outcome.Time.LocalDateTime.ToString("HH:mm:ss"), 10f, Palette.Text3, mono: true);
-        top.AddView(time);
-        row.AddView(top);
+        if (!string.IsNullOrWhiteSpace(outcome.Role))
+        {
+            var roleView = Hierarchy.Truncate(UiKit.Text(this, outcome.Role, 11f, Palette.Text2, mono: true));
+            roleView.SetPadding(UiKit.Dp(22), UiKit.Dp(2), 0, 0);
+            row.AddView(roleView);
+        }
 
         var message = UiKit.Text(this, outcome.Message, 11f, outcome.Success ? Palette.Text2 : Palette.Danger);
-        message.SetPadding(UiKit.Dp(17 + 4 + 8), UiKit.Dp(3), 0, 0);
+        message.SetPadding(UiKit.Dp(22), UiKit.Dp(3), 0, 0);
         message.SetLineSpacing(0, 1.35f);
         row.AddView(message);
 

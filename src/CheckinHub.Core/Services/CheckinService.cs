@@ -51,8 +51,8 @@ public sealed class CheckinService
         _registry = registry;
     }
 
-    /// <summary>单个账号的签到总超时，避免网络异常时界面无限等待。</summary>
-    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(75);
+    /// <summary>单个账号的签到总超时：统一放宽到 180 秒，给多步骤平台（网易大神）与慢网留余量。</summary>
+    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(180);
 
     public async Task<IReadOnlyList<CheckinOutcome>> RunAccountAsync(
         AccountRecord account, CancellationToken cancellationToken)
@@ -90,6 +90,7 @@ public sealed class CheckinService
         {
             account.LastCheckinAt = DateTimeOffset.Now;
             account.LastCheckinSummary = "签到超时";
+            var accountLabel = string.IsNullOrWhiteSpace(account.DisplayName) ? "未命名账号" : account.DisplayName.Trim();
             return new[]
             {
                 new CheckinOutcome
@@ -98,7 +99,7 @@ public sealed class CheckinService
                     Community = account.Community,
                     AccountName = account.DisplayName,
                     Success = false,
-                    Message = $"签到超时（{(int)AccountTimeout.TotalSeconds} 秒未完成），请检查网络后重试",
+                    Message = $"签到超时：{account.Community.DisplayName()}（{accountLabel}）超过 {(int)AccountTimeout.TotalSeconds} 秒未完成，请检查网络后重试",
                 },
             };
         }

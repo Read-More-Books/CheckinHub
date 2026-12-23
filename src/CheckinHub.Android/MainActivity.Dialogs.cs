@@ -37,10 +37,10 @@ public partial class MainActivity
 
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(iconRes.HasValue ? UiKit.Dp(10) : 0, 0, 0, 0);
-        col.AddView(UiKit.Text(this, title, 17f, Palette.Text, bold: true));
+        col.AddView(UiKit.Text(this, title, Hierarchy.ModalTitleSize, Palette.Text, bold: true));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var sub = UiKit.Text(this, subtitle!, 11.5f, Palette.Text3);
+            var sub = UiKit.Text(this, subtitle!, Hierarchy.DescriptionSize, Palette.Text2);
             sub.SetLineSpacing(0, 1.4f);
             sub.SetPadding(0, UiKit.Dp(3), 0, 0);
             col.AddView(sub);
@@ -58,10 +58,10 @@ public partial class MainActivity
         header.AddView(new CommunityIconView(this, community, 32));
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(10), 0, 0, 0);
-        col.AddView(UiKit.Text(this, title, 17f, Palette.Text, bold: true));
+        col.AddView(UiKit.Text(this, title, Hierarchy.ModalTitleSize, Palette.Text, bold: true));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var sub = UiKit.Text(this, subtitle!, 11.5f, Palette.Text3);
+            var sub = UiKit.Text(this, subtitle!, Hierarchy.DescriptionSize, Palette.Text2);
             sub.SetLineSpacing(0, 1.4f);
             sub.SetPadding(0, UiKit.Dp(3), 0, 0);
             col.AddView(sub);

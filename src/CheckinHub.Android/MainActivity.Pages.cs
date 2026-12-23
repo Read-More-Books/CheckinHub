@@ -1,6 +1,8 @@
 ﻿using System.Text;
 using Android.Graphics;
+using Android.OS;
 using Android.Text;
+using Android.Util;
 using Android.Views;
 using Path = System.IO.Path;
 using Android.Widget;
@@ -18,11 +20,39 @@ public partial class MainActivity
 
     private void RenderPage(bool animate = false)
     {
+        var perfStart = SystemClock.ElapsedRealtime();
         var savedScroll = _pageScroll?.ScrollY ?? 0;
+        var overviewSignature = _page == AppPage.Overview ? ComputeOverviewSignature() : string.Empty;
+        var reuseOverview = _page == AppPage.Overview
+                            && _overviewCacheRoot != null
+                            && _overviewCacheScroll != null
+                            && overviewSignature.Length > 0
+                            && overviewSignature == _overviewCacheSignature;
         _pageHost.RemoveAllViews();
         _pageScroll = null;
         _pulseView = null;
         _entranceAnimate = animate && _motionEnabled && UiKit.MotionEnabled;
+
+        if (reuseOverview)
+        {
+            _pageHost.AddView(_overviewCacheRoot!, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+            _pageScroll = _overviewCacheScroll;
+            _pulseView = _overviewCachePulse;
+            _entranceAnimate = false;
+            if (_pulseView != null)
+            {
+                _pulseView.MotionEnabled = _motionEnabled;
+                _pulseView.Update(ComputePulseStats(), _running, animate: false, dayStates: ComputeSevenDayStates());
+            }
+
+            Log.Info("CheckinHubPerf",
+                $"RenderPage page={_page} reuse=1 elapsed={SystemClock.ElapsedRealtime() - perfStart}ms");
+            _animateResults = false;
+            UpdateStatusBar();
+            UpdateDock();
+            return;
+        }
 
         var scroll = new PageScrollView(this)
         {
@@ -58,6 +88,7 @@ public partial class MainActivity
         scroll.AddView(content, contentParams);
         scroll.Scrolled += (y, oldY) =>
         {
+            _aurora.NotifyScrollActivity();
             _aurora.SetScrollParallax(y);
             if (_pulseView != null && _motionEnabled && UiKit.MotionEnabled)
                 _pulseView.TranslationY = Math.Min(y * 0.05f, UiKit.Dpf(18));
@@ -72,6 +103,13 @@ public partial class MainActivity
         _pageScroll = scroll;
         var refresher = new PullRefreshLayout(this, scroll, RefreshFromPullAsync);
         _pageHost.AddView(refresher, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        if (_page == AppPage.Overview)
+        {
+            _overviewCacheRoot = refresher;
+            _overviewCacheScroll = scroll;
+            _overviewCachePulse = _pulseView;
+            _overviewCacheSignature = overviewSignature.Length > 0 ? overviewSignature : ComputeOverviewSignature();
+        }
 
         if (animate && _motionEnabled && UiKit.MotionEnabled)
         {
@@ -96,6 +134,8 @@ public partial class MainActivity
             _pulseView.Update(ComputePulseStats(), _running, animate: true, dayStates: ComputeSevenDayStates());
         }
 
+        Log.Info("CheckinHubPerf",
+            $"RenderPage page={_page} reuse=0 elapsed={SystemClock.ElapsedRealtime() - perfStart}ms");
         _animateResults = false;
         _entranceAnimate = false;
         UpdateStatusBar();
@@ -155,7 +195,7 @@ public partial class MainActivity
             titleRow.AddView(icon);
         }
 
-        titleRow.AddView(UiKit.Text(this, title, 21f, Palette.Text, bold: true));
+        titleRow.AddView(Hierarchy.Truncate(UiKit.Text(this, title, Hierarchy.PageTitleSize, Palette.Text, bold: true)));
         col.AddView(titleRow);
 
         var subRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -164,7 +204,7 @@ public partial class MainActivity
         var dot = new View(this);
         dot.Background = UiKit.RoundRect(StatusColor(), 999);
         subRow.AddView(dot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)));
-        var sub = UiKit.Text(this, subtitle, 11.5f, Palette.Text3);
+        var sub = UiKit.Text(this, subtitle, Hierarchy.DescriptionSize, Palette.Text2);
         sub.SetPadding(UiKit.Dp(6), 0, 0, 0);
         sub.Ellipsize = TextUtils.TruncateAt.End;
         subRow.AddView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
@@ -269,46 +309,92 @@ public partial class MainActivity
         if (header != null)
             content.AddView(header);
 
+        foreach (var key in OverviewSectionOrder)
+        {
+            _overviewSections.Remove(key);
+            _collapsibleSections.Remove(key);
+        }
+
+        var staggerViews = new List<View>();
+        if (header != null)
+            staggerViews.Add(header);
+        var quickNavHost = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        content.AddView(quickNavHost);
+
+        // 账号区块置顶，其次是今日日签；其余区块沿用统一折叠外壳。
+        var accountsPanel = BuildAccountsPanel(null);
+        AddWithTopMargin(content, accountsPanel, 10);
+        staggerViews.Add(accountsPanel);
+
+        var pulseStats = ComputePulseStats();
+        var pulsePanel = UiKit.GlassPanel(this);
+        var pulseHeader = BuildSectionHeader("今日日签", Resource.Drawable.ic_calendar_check, Palette.Accent,
+            pulseStats.Total > 0 ? $"{pulseStats.Settled}/{pulseStats.Total}" : null);
+        var pulseBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _pulseView = new PulseDeckView(this) { MotionEnabled = _motionEnabled };
-        AddWithTopMargin(content, _pulseView, header == null ? 0 : 12);
+        pulseBody.AddView(_pulseView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, UiKit.Dp(128)));
+        pulsePanel.AddView(pulseHeader);
+        pulsePanel.AddView(pulseBody);
+        RegisterSection("pulse", pulsePanel, pulseHeader, pulseBody, quickNav: true);
+        AddWithTopMargin(content, pulsePanel, 12);
+        staggerViews.Add(pulsePanel);
+
         var displayScopeEntry = BuildDisplaySelectionEntry();
         AddWithTopMargin(content, displayScopeEntry, 12);
-        var resourcePanel = BuildResourcePanel();
+        staggerViews.Add(displayScopeEntry);
+
+        var resourcePanel = BuildResourcePanel(null, "resource");
         if (resourcePanel != null)
+        {
             AddWithTopMargin(content, resourcePanel, 12);
-        var activityPanel = BuildActivityPanel();
+            staggerViews.Add(resourcePanel);
+        }
+
+        var activityPanel = BuildActivityPanel(null, "activity");
         if (activityPanel != null)
+        {
             AddWithTopMargin(content, activityPanel, 12);
+            staggerViews.Add(activityPanel);
+        }
+
         var reminderHint = BuildReminderHintBanner();
         if (reminderHint != null)
+        {
             AddWithTopMargin(content, reminderHint, 12);
-        var battlePanel = BuildBattlePanel();
+            staggerViews.Add(reminderHint);
+        }
+
+        var battlePanel = BuildBattlePanel(null, "battle");
         if (battlePanel != null)
+        {
             AddWithTopMargin(content, battlePanel, 12);
-        var gachaPanel = BuildGachaPanel();
+            staggerViews.Add(battlePanel);
+        }
+
+        var gachaPanel = BuildGachaPanel("gacha");
         if (gachaPanel != null)
+        {
             AddWithTopMargin(content, gachaPanel, 12);
-        var accountsPanel = BuildAccountsPanel(null);
-        AddWithTopMargin(content, accountsPanel, 12);
-        var resultsPanel = BuildResultsPanel(null);
+            staggerViews.Add(gachaPanel);
+        }
+
+        var resultsPanel = BuildResultsPanel(null, "results");
         AddWithTopMargin(content, resultsPanel, 12);
+        staggerViews.Add(resultsPanel);
+
+        var quickNav = BuildOverviewQuickNav();
+        if (quickNav != null)
+        {
+            quickNavHost.AddView(quickNav);
+            staggerViews.Insert(header != null ? 1 : 0, quickNav);
+        }
+
         if (_entranceAnimate)
         {
             var stagger = 0;
-            if (header != null)
-                UiKit.StaggerIn(header, stagger++, true);
-            UiKit.StaggerIn(_pulseView, stagger++, true);
-            UiKit.StaggerIn(displayScopeEntry, stagger++, true);
-            if (resourcePanel != null)
-                UiKit.StaggerIn(resourcePanel, stagger++, true);
-            if (activityPanel != null)
-                UiKit.StaggerIn(activityPanel, stagger++, true);
-            if (battlePanel != null)
-                UiKit.StaggerIn(battlePanel, stagger++, true);
-            if (gachaPanel != null)
-                UiKit.StaggerIn(gachaPanel, stagger++, true);
-            UiKit.StaggerIn(accountsPanel, stagger++, true);
-            UiKit.StaggerIn(resultsPanel, stagger, true);
+            foreach (var view in staggerViews)
+                UiKit.StaggerIn(view, stagger++, true);
         }
     }
 
@@ -360,15 +446,42 @@ public partial class MainActivity
             return;
         }
 
+        // 社区页与总览共用同一套区块组件与数据，只传入社区范围；各区块可独立折叠。
+        var scope = ScopePrefix(community);
+        var sectionIndex = staggerIndex;
         var accountsPanel = BuildAccountsPanel(community);
         AddWithTopMargin(content, accountsPanel, 12);
-        var resultsPanel = BuildResultsPanel(community);
+        if (_entranceAnimate)
+            UiKit.StaggerIn(accountsPanel, sectionIndex++, true);
+
+        var resourcePanel = BuildResourcePanel(community, scope + "resource");
+        if (resourcePanel != null)
+        {
+            AddWithTopMargin(content, resourcePanel, 12);
+            if (_entranceAnimate)
+                UiKit.StaggerIn(resourcePanel, sectionIndex++, true);
+        }
+
+        var activityPanel = BuildActivityPanel(community, scope + "activity");
+        if (activityPanel != null)
+        {
+            AddWithTopMargin(content, activityPanel, 12);
+            if (_entranceAnimate)
+                UiKit.StaggerIn(activityPanel, sectionIndex++, true);
+        }
+
+        var battlePanel = BuildBattlePanel(community, scope + "battle");
+        if (battlePanel != null)
+        {
+            AddWithTopMargin(content, battlePanel, 12);
+            if (_entranceAnimate)
+                UiKit.StaggerIn(battlePanel, sectionIndex++, true);
+        }
+
+        var resultsPanel = BuildResultsPanel(community, scope + "results");
         AddWithTopMargin(content, resultsPanel, 12);
         if (_entranceAnimate)
-        {
-            UiKit.StaggerIn(accountsPanel, staggerIndex++, true);
-            UiKit.StaggerIn(resultsPanel, staggerIndex, true);
-        }
+            UiKit.StaggerIn(resultsPanel, sectionIndex, true);
     }
 
     private View BuildSupportGamesStrip(Community community)
@@ -936,13 +1049,14 @@ public partial class MainActivity
         return bar;
     }
 
-    private LinearLayout BuildSettingsGroup(string title)
+    private LinearLayout BuildSettingsGroup(
+        string title, int? iconRes = null, Color? accent = null, string? subtitle = null)
     {
         var group = UiKit.GlassPanel(this);
-        var head = UiKit.Text(this, title, 12f, Palette.Text3, bold: true);
-        head.LetterSpacing = 0.08f;
-        head.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(4));
-        group.AddView(head);
+        var theme = Hierarchy.ThemeForGroup(title);
+        group.AddView(Hierarchy.BuildGroupHeader(this, title, subtitle ?? theme.Subtitle,
+            iconRes ?? theme.Icon, accent ?? theme.Accent));
+        group.AddView(UiKit.Divider(this, Palette.LineTint(18)));
         return group;
     }
 
@@ -950,18 +1064,26 @@ public partial class MainActivity
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
-        row.SetMinimumHeight(UiKit.Dp(56));
-        row.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12));
+        row.SetMinimumHeight(UiKit.Dp(62));
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(13), UiKit.Dp(12), UiKit.Dp(13));
+
+        // 可交互项（开关 / 按钮 / 选择器）保留控件形态；纯展示项使用 Badge，不伪装成可点击行。
+        var interactive = trailing is ToggleSwitch or AuroraButton || trailing.Clickable;
+        if (interactive)
+            row.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 0), Palette.InkAlpha(10), 0);
+
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        col.AddView(UiKit.Text(this, title, 14f, Palette.Text, bold: true));
-        var desc = UiKit.Text(this, description, 12f, Palette.Text3);
-        desc.SetLineSpacing(0, 1.45f);
+        var titleView = Hierarchy.Truncate(UiKit.Text(this, title, Hierarchy.ItemTitleSize, Palette.Text, bold: true));
+        col.AddView(titleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var desc = UiKit.Text(this, description, Hierarchy.DescriptionSize, Palette.Text2);
+        desc.SetLineSpacing(0, 1.4f);
         desc.SetPadding(0, UiKit.Dp(3), 0, 0);
-        col.AddView(desc);
+        col.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         row.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (trailing.LayoutParameters is LinearLayout.LayoutParams existingLp)
         {
             existingLp.LeftMargin = UiKit.Dp(10);
+            existingLp.Gravity = GravityFlags.CenterVertical;
             row.AddView(trailing, existingLp);
         }
         else
@@ -970,11 +1092,12 @@ public partial class MainActivity
                 ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
             {
                 LeftMargin = UiKit.Dp(10),
+                Gravity = GravityFlags.CenterVertical,
             });
         }
 
         group.AddView(row);
-        group.AddView(UiKit.Divider(this));
+        group.AddView(UiKit.Divider(this, Palette.LineTint(16)));
     }
 
     private TextView BuildBadge(string text, bool accent, Color? colorOverride = null)

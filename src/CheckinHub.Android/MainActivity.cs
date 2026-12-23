@@ -231,10 +231,21 @@ public partial class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        if (_aurora != null)
+            _aurora.AppActive = true;
         UiKit.MotionEnabled = _motionEnabled;
         UiKit.HapticsEnabled = _hapticsEnabled;
         ResumePendingInstall();
         MaybeAutoRefreshInfo();
+        if (_autoUpdateEnabled)
+            _ = CheckForUpdatesAsync(manual: false);
+    }
+
+    protected override void OnPause()
+    {
+        if (_aurora != null)
+            _aurora.AppActive = false;
+        base.OnPause();
     }
 
     protected override void OnDestroy()
@@ -367,8 +378,11 @@ public partial class MainActivity : Activity
         CloseDrawerImmediate();
         RebuildNav();
         RenderPage(animate: _motionEnabled);
-        if (page == AppPage.Overview)
+        if (page != AppPage.Records && page != AppPage.Settings)
+        {
             MaybeAutoRefreshInfo();
+            MaybeAutoRefreshGameRecords();
+        }
     }
 
     private void SetStatus(string text)

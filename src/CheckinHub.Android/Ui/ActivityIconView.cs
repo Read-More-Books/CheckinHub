@@ -63,7 +63,8 @@ public sealed class ActivityIconView : View
     {
         try
         {
-            var bytes = TryReadDisk(cacheKey);
+            // 磁盘读取与解码都放到后台线程，避免切回总览时在 UI 线程读文件/解码图片。
+            var bytes = await Task.Run(() => TryReadDisk(cacheKey)).ConfigureAwait(false);
             if (bytes == null)
             {
                 lock (Sync)

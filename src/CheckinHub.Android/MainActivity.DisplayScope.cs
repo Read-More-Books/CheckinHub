@@ -24,12 +24,14 @@ public partial class MainActivity
         return match?.Selected ?? false;
     }
 
-    private List<GameInfoSnapshot> SelectedInfoSnapshots()
-        => _infoSnapshots.Where(IsSnapshotSelected).ToList();
+    private List<GameInfoSnapshot> SelectedInfoSnapshots(Community? community = null)
+        => _infoSnapshots.Where(s => (!community.HasValue || s.Community == community.Value) && IsSnapshotSelected(s)).ToList();
 
-    private List<BattleRecordSnapshot> SelectedBattleSnapshots()
+    private List<BattleRecordSnapshot> SelectedBattleSnapshots(Community? community = null)
         => _battleSnapshots.Where(s =>
         {
+            if (community.HasValue && s.Community != community.Value)
+                return false;
             var account = _profile.Accounts.FirstOrDefault(a => a.Id == s.AccountId);
             if (account == null)
                 return false;
@@ -41,8 +43,8 @@ public partial class MainActivity
             return match?.Selected ?? false;
         }).ToList();
 
-    private bool HasSelectedRoles()
-        => _profile.Accounts.Any(a => a.Roles.Any(r => r.Selected));
+    private bool HasSelectedRoles(Community? community = null)
+        => _profile.Accounts.Any(a => (!community.HasValue || a.Community == community.Value) && a.Roles.Any(r => r.Selected));
 
     private int TotalRoleCount()
         => _profile.Accounts.Sum(a => a.Roles.Count);

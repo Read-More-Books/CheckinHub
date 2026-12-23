@@ -1127,6 +1127,58 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         return snapshots;
     }
 
+    private static string FindActivityImage(JsonNode? node)
+    {
+        if (node is not JsonObject obj)
+            return string.Empty;
+        foreach (var key in new[]
+                 {
+                     "icon", "icon_url", "iconUrl", "poster", "poster_url", "posterUrl",
+                     "cover", "cover_url", "coverUrl", "banner", "banner_url", "bannerUrl",
+                     "image", "image_url", "imageUrl", "img", "picUrl", "pic_url",
+                     "title_image", "titleImage", "background", "background_url",
+                 })
+        {
+            var direct = InfoText.NormalizeImageUrl(Str(obj[key]));
+            if (direct.Length > 0)
+                return direct;
+            if (obj[key] is JsonObject nestedObj)
+            {
+                var nestedUrl = InfoText.NormalizeImageUrl(Str(nestedObj["url"]));
+                if (nestedUrl.Length > 0)
+                    return nestedUrl;
+            }
+        }
+
+        foreach (var key in new[]
+                 {
+                     "hard_challenge_detail", "detail", "act_detail", "activity_detail",
+                     "strategy_detail", "cover_info", "poster_info", "header",
+                 })
+        {
+            if (obj[key] is JsonObject nested)
+            {
+                var found = FindActivityImage(nested);
+                if (found.Length > 0)
+                    return found;
+            }
+        }
+
+        // 个别活动把封面地址写在 strategy / panel_desc 文本里；只提取明确的图片 URL，避免抓成奖励物品图标。
+        foreach (var key in new[] { "strategy", "panel_desc", "desc" })
+        {
+            var text = Str(obj[key]);
+            if (text.Length == 0)
+                continue;
+            var match = Regex.Match(text, @"https?://[^\s""'<>]+\.(?:png|jpg|jpeg|webp)(?:\?[^\s""'<>]*)?",
+                RegexOptions.IgnoreCase);
+            if (match.Success)
+                return InfoText.NormalizeImageUrl(match.Value);
+        }
+
+        return string.Empty;
+    }
+
     private static string SortedQuery(params (string Key, string Value)[] pairs)
         => string.Join("&", pairs
             .OrderBy(p => p.Key, StringComparer.Ordinal)
@@ -1903,30 +1955,31 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     {
         if (data == null)
             return (InfoState.Error, "实时便笺返回数据为空");
-        var currentResin = ReadInt(data["current_resin"]);
-        var maxResin = ReadInt(data["max_resin"]);
-        if (maxResin <= 0)
-            return (InfoState.Error, "实时便笺缺少树脂数据");
-
+        var currentResin = ReadIntOrNull(data["current_resin"]);
+        var maxResin = ReadIntOrNull(data["max_resin"]);
         snapshot.Resources.Add(new ResourceStat
         {
             Label = "原粹树脂",
             Current = currentResin,
             Max = maxResin,
-            RecoverSeconds = currentResin >= maxResin ? 0 : ReadInt(data["resin_recovery_time"]),
+            RecoverSeconds = currentResin.HasValue && maxResin.HasValue && maxResin.Value > 0 && currentResin.Value < maxResin.Value
+                ? ReadInt(data["resin_recovery_time"]) : 0,
+            Detail = currentResin.HasValue && maxResin.HasValue && maxResin.Value > 0 ? string.Empty : "接口未返回树脂字段（current_resin / max_resin）",
             IsPrimary = true,
         });
 
-        var homeCoin = ReadInt(data["current_home_coin"]);
-        var maxHomeCoin = ReadInt(data["max_home_coin"]);
-        if (maxHomeCoin > 0)
+        var homeCoin = ReadIntOrNull(data["current_home_coin"]);
+        var maxHomeCoin = ReadIntOrNull(data["max_home_coin"]);
+        if (maxHomeCoin.HasValue || homeCoin.HasValue)
         {
             snapshot.Resources.Add(new ResourceStat
             {
                 Label = "洞天宝钱",
                 Current = homeCoin,
                 Max = maxHomeCoin,
-                RecoverSeconds = homeCoin >= maxHomeCoin ? 0 : ReadInt(data["home_coin_recovery_time"]),
+                RecoverSeconds = homeCoin.HasValue && maxHomeCoin.HasValue && maxHomeCoin.Value > 0 && homeCoin.Value < maxHomeCoin.Value
+                    ? ReadInt(data["home_coin_recovery_time"]) : 0,
+                Detail = homeCoin.HasValue && maxHomeCoin.HasValue ? string.Empty : "接口未返回洞天宝钱完整字段",
             });
         }
 
@@ -2002,30 +2055,29 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     {
         if (data == null)
             return (InfoState.Error, "实时便笺返回数据为空");
-        var current = ReadInt(data["current_stamina"]);
-        var max = ReadInt(data["max_stamina"]);
-        if (max <= 0)
-            return (InfoState.Error, "实时便笺缺少体力数据");
-
+        var current = ReadIntOrNull(data["current_stamina"]);
+        var max = ReadIntOrNull(data["max_stamina"]);
         snapshot.Resources.Add(new ResourceStat
         {
             Label = "开拓力",
             Current = current,
             Max = max,
-            RecoverSeconds = current >= max ? 0 : ReadInt(data["stamina_recover_time"]),
+            RecoverSeconds = current.HasValue && max.HasValue && max.Value > 0 && current.Value < max.Value
+                ? ReadInt(data["stamina_recover_time"]) : 0,
+            Detail = current.HasValue && max.HasValue && max.Value > 0 ? string.Empty : "接口未返回体力字段（current_stamina / max_stamina）",
             IsPrimary = true,
         });
 
-        if (data["current_reserve_stamina"] != null)
+        if (data["current_reserve_stamina"] != null || data["is_reserve_stamina_full"] != null)
         {
-            var reserve = ReadInt(data["current_reserve_stamina"]);
+            var reserve = ReadIntOrNull(data["current_reserve_stamina"]);
             var full = ReadBool(data["is_reserve_stamina_full"]);
             snapshot.Resources.Add(new ResourceStat
             {
                 Label = "后备开拓力",
                 Current = reserve,
-                Text = reserve.ToString(),
-                Detail = full ? "已满" : "未满",
+                Text = reserve.HasValue ? reserve.Value.ToString() : "—",
+                Detail = reserve.HasValue ? (full ? "已满" : "未满") : "接口未返回后备开拓力",
             });
         }
 
@@ -2123,20 +2175,19 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return (InfoState.Error, "实时便笺返回数据为空");
 
         var energy = data["energy"] ?? data["battery_charge"];
-        var energyCurrent = ReadNestedInt(energy, "current");
-        var energyMax = ReadNestedInt(energy, "max");
+        var energyCurrent = ReadNestedIntOrNull(energy, "current");
+        var energyMax = ReadNestedIntOrNull(energy, "max");
         var restore = ReadInt(energy?["restore"]);
-        if (energyMax > 0)
+        snapshot.Resources.Add(new ResourceStat
         {
-            snapshot.Resources.Add(new ResourceStat
-            {
-                Label = "电量",
-                Current = energyCurrent,
-                Max = energyMax,
-                RecoverSeconds = energyCurrent >= energyMax ? 0 : restore,
-                IsPrimary = true,
-            });
-        }
+            Label = "电量",
+            Current = energyCurrent,
+            Max = energyMax,
+            RecoverSeconds = energyCurrent.HasValue && energyMax.HasValue && energyMax.Value > 0 && energyCurrent.Value < energyMax.Value
+                ? restore : 0,
+            Detail = energyCurrent.HasValue && energyMax.HasValue && energyMax.Value > 0 ? string.Empty : "接口未返回电量字段（energy.current / energy.max）",
+            IsPrimary = true,
+        });
 
         var vitality = data["vitality"] ?? data["engagement"];
         var vitalityCurrent = ReadNestedInt(vitality, "current");
@@ -2403,9 +2454,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                         detail = $"探索 {percent:0.#}%";
                 }
 
-                var actIcon = Str(obj["icon"]);
-                if (actIcon.Length == 0)
-                    actIcon = Str(obj["hard_challenge_detail"]?["icon"]);
                 events.Add(new ProgressStat
                 {
                     Label = name,
@@ -2413,7 +2461,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = detail,
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
-                    IconUrl = InfoText.NormalizeImageUrl(actIcon),
+                    IconUrl = FindActivityImage(obj),
                 });
             }
         }
@@ -2441,7 +2489,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = finished ? "本期已完成" : "进行中",
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
-                    IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
+                    IconUrl = FindActivityImage(obj),
                 });
             }
         }
@@ -2507,7 +2555,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = detail,
                     StartTimestamp = start,
                     EndTimestamp = end,
-                    IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
+                    IconUrl = FindActivityImage(obj),
                 });
             }
         }
@@ -2584,7 +2632,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Detail = max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
                 StartTimestamp = start,
                 EndTimestamp = end,
-                IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
+                IconUrl = FindActivityImage(obj),
             });
         }
 
@@ -2642,7 +2690,36 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     }
 
     private static int ReadNestedInt(JsonNode? node, string key)
-        => ReadInt(node?[key] ?? node?["progress"]?[key]);
+        => ReadNestedIntOrNull(node, key) ?? 0;
+
+    private static int? ReadNestedIntOrNull(JsonNode? node, string key)
+        => ReadIntOrNull(node?[key] ?? node?["progress"]?[key]);
+
+    private static int? ReadIntOrNull(JsonNode? node)
+    {
+        if (node == null)
+            return null;
+        try
+        {
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<int>(out var i))
+                    return i;
+                if (value.TryGetValue<long>(out var l))
+                    return (int)l;
+                if (value.TryGetValue<double>(out var d))
+                    return (int)d;
+                if (value.TryGetValue<string>(out var s) && int.TryParse(s, out var parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+            // 忽略无法解析的数字
+        }
+
+        return null;
+    }
 
     /// <summary>查询当日游戏签到奖励：awards 数组按本月日期排列（下标 = 日期 - 1）。</summary>
     private async Task<string> TodayGameRewardAsync(
