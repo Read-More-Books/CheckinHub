@@ -23,7 +23,7 @@ public partial class MainActivity
 
     private static readonly string[] OverviewSectionOrder =
     {
-        "accounts", "pulse", "resource", "activity", "battle", "gacha", "results",
+        "accounts", "pulse", "resource", "activity", "battle", "results",
     };
 
     private readonly Dictionary<string, CollapsibleSection> _collapsibleSections = new(StringComparer.Ordinal);
@@ -38,6 +38,15 @@ public partial class MainActivity
     private string _overviewCacheSignature = string.Empty;
 
     private static readonly string SectionCollapsedPrefix = "overview_section_collapsed_";
+
+    private void InvalidateOverviewCache()
+    {
+        _overviewCacheRoot = null;
+        _overviewCacheScroll = null;
+        _overviewCachePulse = null;
+        _overviewCacheSignature = string.Empty;
+        _overviewSections.Clear();
+    }
 
     private bool IsSectionCollapsed(string key)
         => _prefs.GetBoolean(SectionCollapsedPrefix + key, false);
@@ -57,7 +66,6 @@ public partial class MainActivity
             "resource" => ("实时资源", Resource.Drawable.ic_circle_dashed, Palette.Sky),
             "activity" => ("日常与活动", Resource.Drawable.ic_history, Palette.Amber),
             "battle" => ("深渊与战绩", Resource.Drawable.ic_gamepad, Palette.Info),
-            "gacha" => ("抽卡分析", Resource.Drawable.ic_check_circle, Palette.Violet),
             "results" => ("签到结果", Resource.Drawable.ic_checkin, Palette.Success),
             _ => ("区块", Resource.Drawable.ic_overview, Palette.Accent),
         };

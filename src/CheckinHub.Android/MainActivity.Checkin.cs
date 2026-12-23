@@ -58,6 +58,8 @@ public partial class MainActivity
 
     // ---------------- 登录态校验 ----------------
 
+    private bool _retryValidationAfterRun;
+
     private async Task ValidateAllAsync(bool silent = false)
     {
         if (_running || _validating)
@@ -748,6 +750,15 @@ public partial class MainActivity
         {
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Error);
             ShowToast($"签到完成 · {failedCount} 个失败项可重试");
+        }
+
+        if (_retryValidationAfterRun)
+        {
+            _retryValidationAfterRun = false;
+            _validationNotice = "slow";
+            _validationDetail = "正在重新校验登录状态，请稍候…";
+            UpdateStatusBar();
+            _ = ValidateAllAsync();
         }
     }
 

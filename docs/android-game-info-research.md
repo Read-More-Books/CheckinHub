@@ -536,3 +536,37 @@
 - 版本：`1.0.8`（versionCode `10`）
 - 构建：0 个错误
 - 产物：`dist/android/CheckinHub-1.0.8.apk`，大小 57,204,568 bytes，SHA-256 `67e8e2d75cdaf23ac842df13eea476f71e941bae1ce90d1f6bd9d04b9e100e80`（与 Signed APK 一致）
+
+---
+
+## 13. 1.0.9 修复记录（2026-12-23）
+
+### 13.1 「选择显示游戏」保存闪退与勾选层级
+- 根因排查：保存回调里直接在弹层按钮事件内同步 `CloseModal()` + 全量 `RenderPage()`，同时总览存在整页缓存与弹层退场动画（`_overlay.PostDelayed` 清理卡片），会销毁/重建仍在事件分发与动画中的视图树；且 `pending` 直接遍历写入、未对共享缓存做失效处理。账户选择弹层使用同一保存模式，存在同类风险。
+- 修复：
+  - 保存前先 `pending.ToList()` 快照；写入 `RoleInfo.Selected` 后 `InvalidateOverviewCache()` 清理总览缓存引用；
+  - `CloseModal()` 后把 `RenderPage()` 延迟到 `_pageHost.Post` 下一帧执行，避免在弹层事件/退场动画期间重建视图；
+  - 总览与账户页「选择签到游戏」两个弹层统一同一套安全保存流程；其余 `CloseModal + RenderPage` 弹层核对后不受该顺序影响。
+- 勾选层级：两个选择弹层都改为「每个游戏条目一个勾选框」，移除角色/UID 行的独立勾选框，角色行只展示名称与 UID/复制入口；勾选游戏行即全选/取消该游戏全部角色，保存按角色 `Selected` 生效。
+- UID 复制入口全量改为可发现形态：账号级 UID、角色级 UID、战绩角色 UID 均使用统一的 `BuildUidCopyLine` = 等宽 UID 文本（点击/长按复制）+ 明确复制图标按钮（`ic_copy`，点击复制并 Toast「已复制 UID：xxx」），复制事件被消费，不影响行勾选/展开。
+
+### 13.2 网易大神同步失败定位与日志
+- 新增逐步日志：`NeteaseAdapter.LogSink` 在 Android 端输出到 logcat（tag `CheckinHubNetease`），每个请求记录 `step=步骤 elapsed=毫秒 code=业务码/HTTP msg=错误信息`，成功/失败/超时都会记录。
+- 修复一个并发会话问题：并行执行通宝信息与签到状态时，873 过期响应里的 Set-Cookie 可能覆盖刚刷新好的会话；现在过期响应不合并 Cookie，且并发 873 只刷新一次。
+- 失败文案全部写明步骤 + 返回码 + 错误信息（`StepFailure`），例如「步骤『校验大神登录态』返回 code=xxx：…」「步骤『拉取阴阳师福利列表』返回 code=xxx：…」「步骤『领取阴阳师福利「xxx」』返回 code=xxx：…」；会话过期明确写 code=873 并提示重新登录。
+- 网易数据查询失败在「日常与活动」区块直接展示失败行（含失败步骤/返回码与重试按钮），不再因没有活动数据被隐藏；重试按钮会给出进行中/忙碌提示并真正触发新请求。
+
+### 13.3 网易超时提示被遮挡 / 重试无反应
+- 慢网/超时提示条改为明确位于 Compact 顶栏（56dp）下方 8dp，`TranslationZ=24dp` 并 `BringToFront()`，避免被页头/顶栏压住；整条提示可点击触发重试（不再只有小字区域可点）。
+- 重试逻辑：立即显示「正在重新校验登录状态，请稍候…」；校验中则取消并按 `_validationRetry` 重新发起；签到/同步进行中则提示并加入 `_retryValidationAfterRun` 队列，结束后自动发起新校验；信息失败行的重试同样给出进行中/忙碌反馈。
+
+### 13.4 检查更新失败显示网址并支持复制
+- `ShowMessageDialog` 支持网址块：失败弹窗直接显示完整 URL（等宽高对比色块），并新增「复制网址」按钮；网址文本本身点击/长按也复制并 Toast；「用浏览器打开」保留；检查失败与下载失败均生效。
+
+### 13.5 删除抽卡分析功能
+- 移除总览抽卡区块/快捷入口/布局调用、`BuildGachaPanel` 与 `FetchGachaAsync` 等 Android 代码、`SelectedGachaGameKeys`；删除 Core 抽卡模型与服务（`GachaRecord.cs`、`GachaAnalyzer.cs`、`GachaClient.cs`、`GachaRecordStore.cs`、`GachaService.cs`、`GachaShareLink.cs`）；无任何签到记录/历史数据依赖抽卡模块（已全仓检索无残留引用），启动时额外清理旧 `FilesDir/gacha` 目录。
+
+### 13.6 构建与产物
+- 版本：`1.0.9`（versionCode `11`）
+- 构建：0 个错误
+- 产物：`dist/android/CheckinHub-1.0.9.apk`，大小 57,151,320 bytes，SHA-256 `4a97627bc199c8c85c66223cbaee4cb52fe6950a3f4fea4f1da5a914c672bfa9`

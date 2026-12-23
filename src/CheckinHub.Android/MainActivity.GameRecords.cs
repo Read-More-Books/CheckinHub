@@ -1,4 +1,4 @@
-using Android.Graphics;
+﻿using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -21,24 +21,10 @@ public partial class MainActivity
     private int _battleGeneration;
     private static readonly TimeSpan BattleCacheWindow = TimeSpan.FromMinutes(10);
 
-    private GachaService? _gachaService;
-    private string _gachaGame = "genshin";
-    private string _gachaLinkInput = string.Empty;
-    private bool _gachaFetching;
-    private string _gachaMessage = string.Empty;
-    private bool _gachaMessageError;
-    private CancellationTokenSource? _gachaCts;
-    private int _gachaGeneration;
-
     private void EnsureGameRecordServices()
     {
         if (_battleService == null)
             _battleService = new BattleRecordService(_registry);
-        if (_gachaService == null)
-        {
-            var dir = Path.Combine(FilesDir?.AbsolutePath ?? CacheDir?.AbsolutePath ?? ".", "gacha");
-            _gachaService = new GachaService(new GachaRecordStore(dir));
-        }
     }
 
     private void MaybeAutoRefreshGameRecords()
@@ -214,11 +200,9 @@ public partial class MainActivity
         var subtitle = BattleRoleSubtitle(snapshot);
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var sub = Hierarchy.Truncate(UiKit.Text(this, subtitle, 10.5f, Palette.Text2, mono: true));
-            sub.SetPadding(UiKit.Dp(35), 0, UiKit.Dp(12), UiKit.Dp(3));
-            if (!string.IsNullOrWhiteSpace(snapshot.Uid))
-                AttachUidCopy(sub, snapshot.Uid, snapshot.Game);
-            section.AddView(sub);
+            var subLine = BuildUidCopyLine(subtitle, snapshot.Uid, snapshot.Game, 10.5f);
+            subLine.SetPadding(UiKit.Dp(35), 0, UiKit.Dp(12), UiKit.Dp(3));
+            section.AddView(subLine);
         }
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
@@ -379,258 +363,4 @@ public partial class MainActivity
         return string.Join(" · ", parts);
     }
 
-    // ---------------- 抽卡分析面板 ----------------
-
-    private View? BuildGachaPanel(string? collapseKey = null)
-    {
-        EnsureGameRecordServices();
-        var selectedGames = SelectedGachaGameKeys();
-        if (selectedGames.Count == 0)
-            return null;
-        if (!selectedGames.Contains(_gachaGame))
-            _gachaGame = GachaGameCatalog.GameKeys.First(selectedGames.Contains);
-        var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
-        var sectionKey = collapseKey ?? "gacha";
-        var panel = UiKit.GlassPanel(this);
-        var head = BuildSectionHeader("抽卡分析", Resource.Drawable.ic_check_circle, Palette.Violet, "本地统计");
-        panel.AddView(head);
-        var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
-
-        panel.AddView(body);
-        RegisterSection(sectionKey, panel, head, body, quickNav: true);
-        if (IsSectionCollapsed(sectionKey))
-            return panel;
-        var chips = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        chips.SetPadding(UiKit.Dp(10), UiKit.Dp(2), UiKit.Dp(10), UiKit.Dp(4));
-        foreach (var gameKey in GachaGameCatalog.GameKeys)
-        {
-            if (!selectedGames.Contains(gameKey))
-                continue;
-            var gameRule = GachaGameCatalog.Get(gameKey);
-            if (gameRule == null)
-                continue;
-            var key = gameKey;
-            var chip = BuildFilterChipSmall(gameRule.DisplayName, _gachaGame == key, () =>
-            {
-                if (_gachaFetching)
-                    return;
-                _gachaGame = key;
-                _gachaMessage = string.Empty;
-                _gachaMessageError = false;
-                RenderPage();
-            });
-            if (chips.ChildCount > 0)
-            {
-                var lp = (LinearLayout.LayoutParams)chip.LayoutParameters;
-                lp.LeftMargin = UiKit.Dp(6);
-                chip.LayoutParameters = lp;
-            }
-            chips.AddView(chip);
-        }
-        body.AddView(chips);
-
-        var inputRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        inputRow.SetGravity(GravityFlags.CenterVertical);
-        inputRow.SetPadding(UiKit.Dp(10), UiKit.Dp(4), UiKit.Dp(10), UiKit.Dp(2));
-        var input = new EditText(this)
-        {
-            Hint = rule.AuthKind == "wuwa" ? "粘贴唤取记录分享链接（含 record_id / player_id）" : "粘贴抽卡记录分享链接（含 authkey）",
-            Text = _gachaLinkInput,
-            TextSize = 11.5f,
-            InputType = InputTypes.ClassText | InputTypes.TextFlagNoSuggestions,
-        };
-        input.SetTextColor(Palette.Text);
-        input.SetHintTextColor(Palette.Text4);
-        input.SetPadding(UiKit.Dp(10), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
-        input.Background = UiKit.RoundRect(Palette.InkAlpha(8), 10, Palette.LineTint(22), 1);
-        input.SetSingleLine(false);
-        input.SetMaxLines(3);
-        input.TextChanged += (_, e) => _gachaLinkInput = e.Text?.ToString() ?? string.Empty;
-        inputRow.AddView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-
-        var fetchButton = new AuroraButton(this, _gachaFetching ? "读取中" : "拉取分析",
-            Resource.Drawable.ic_refresh, ButtonKind.Primary, small: true);
-        fetchButton.Enabled = !_gachaFetching;
-        fetchButton.Click += (_, _) => _ = FetchGachaAsync();
-        var fetchLp = new LinearLayout.LayoutParams(UiKit.Dp(88), UiKit.Dp(36)) { LeftMargin = UiKit.Dp(8) };
-        inputRow.AddView(fetchButton, fetchLp);
-        body.AddView(inputRow);
-
-        var hint = UiKit.Text(this,
-            rule.AuthHint + (rule.AuthKind == "wuwa"
-                ? "；记录保存在本机，链接过期不影响已拉取记录。"
-                : "；authkey 约 24 小时过期，仅拉取时使用、不保存到本地。"),
-            11f, Palette.Text2);
-        hint.SetLineSpacing(0, 1.4f);
-        hint.SetPadding(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
-        body.AddView(hint);
-
-        if (_gachaFetching)
-        {
-            body.AddView(BuildInfoLoadingRow("正在读取抽卡记录，请稍候…"));
-        }
-
-        if (!string.IsNullOrWhiteSpace(_gachaMessage))
-        {
-            var msg = UiKit.Text(this, _gachaMessage, 11f, _gachaMessageError ? Palette.Danger : Palette.Text2);
-            msg.SetLineSpacing(0, 1.4f);
-            msg.SetPadding(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
-            body.AddView(msg);
-        }
-
-        var summary = _gachaService!.LoadLatestSummary(_gachaGame);
-        if (summary != null && summary.Pools.Count > 0)
-        {
-            body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
-            var topLabel = summary.TopRank == 4 ? "S" : "金";
-            var info = $"UID {summary.Uid} · 更新 {summary.UpdatedAt.LocalDateTime:MM-dd HH:mm} · 共 {summary.TotalPulls} 抽";
-            var infoView = Hierarchy.Truncate(Hierarchy.Truncate(UiKit.Text(this, info, 10.5f, Palette.Text3, mono: true), 2));
-            infoView.SetPadding(UiKit.Dp(12), UiKit.Dp(7), UiKit.Dp(12), UiKit.Dp(3));
-            body.AddView(infoView);
-
-            foreach (var pool in summary.Pools)
-                body.AddView(BuildGachaPoolCard(pool, topLabel));
-        }
-        else if (!_gachaFetching && string.IsNullOrWhiteSpace(_gachaMessage))
-        {
-            var empty = UiKit.Text(this, "还没有本地抽卡记录。粘贴上方分享链接并点击「拉取分析」后，会按卡池统计保底、出金率与平均抽数。", 11f, Palette.Text2);
-            empty.SetLineSpacing(0, 1.45f);
-            empty.SetPadding(UiKit.Dp(12), UiKit.Dp(4), UiKit.Dp(12), UiKit.Dp(12));
-            body.AddView(empty);
-        }
-
-        return panel;
-    }
-
-    private View BuildGachaPoolCard(GachaPoolStats pool, string topLabel)
-    {
-        var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        card.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(10));
-
-        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        top.SetGravity(GravityFlags.CenterVertical);
-        var label = UiKit.Text(this, pool.Label, 12f, Palette.Text, bold: true);
-        label.Ellipsize = TextUtils.TruncateAt.End;
-        top.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        var summary = $"{pool.TopCount} {topLabel} · {pool.TopRate:0.00}% · 均 {pool.AverageTop:0.0} 抽";
-        var stats = UiKit.Text(this, summary, 10.5f, Palette.Text2, bold: true, mono: true);
-        stats.SetPadding(UiKit.Dp(8), 0, 0, 0);
-        top.AddView(stats);
-        card.AddView(top);
-
-        var subText = pool.HardPity > 0
-            ? $"已垫 {pool.CurrentPity}/{pool.HardPity} 保底 · 四星 {pool.FourCount} · 共 {pool.Total} 抽"
-            : $"已垫 {pool.CurrentPity} 抽 · 四星 {pool.FourCount} · 共 {pool.Total} 抽";
-        var sub = UiKit.Text(this, subText, 10.5f, Palette.Text3);
-        sub.SetPadding(0, UiKit.Dp(4), 0, 0);
-        card.AddView(sub);
-
-        if (pool.HardPity > 0)
-        {
-            var nearPity = pool.CurrentPity >= pool.HardPity - 10;
-            var progress = BuildInfoProgress(pool.CurrentPity, pool.HardPity, nearPity ? Palette.Warning : Palette.Accent);
-            card.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(4))
-            {
-                TopMargin = UiKit.Dp(6),
-            });
-        }
-
-        if (pool.FiveStars.Count == 0)
-        {
-            var none = UiKit.Text(this, "暂无出金记录", 10f, Palette.Text3);
-            none.SetPadding(0, UiKit.Dp(6), 0, 0);
-            card.AddView(none);
-        }
-        else
-        {
-            var recent = pool.FiveStars.Take(5).ToList();
-            var list = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            list.SetPadding(0, UiKit.Dp(5), 0, 0);
-            foreach (var gold in recent)
-            {
-                var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-                line.SetPadding(0, UiKit.Dp(2), 0, UiKit.Dp(2));
-                var name = UiKit.Text(this, "· " + gold.Name, 10.5f, Palette.Text);
-                name.Ellipsize = TextUtils.TruncateAt.End;
-                line.AddView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-                var detail = UiKit.Text(this, $"第 {gold.Pity} 抽 · {gold.Time}", 10f, Palette.Text3, mono: true);
-                detail.SetPadding(UiKit.Dp(6), 0, 0, 0);
-                line.AddView(detail);
-                list.AddView(line);
-            }
-            card.AddView(list);
-            if (pool.FiveStars.Count > recent.Count)
-            {
-                var more = UiKit.Text(this, $"另有 {pool.FiveStars.Count - recent.Count} 条出金记录未展示", 10f, Palette.Text4);
-                more.SetPadding(0, UiKit.Dp(3), 0, 0);
-                card.AddView(more);
-            }
-        }
-
-        return card;
-    }
-
-    private async Task FetchGachaAsync()
-    {
-        if (_gachaFetching)
-            return;
-        EnsureGameRecordServices();
-        var rule = GachaGameCatalog.Get(_gachaGame);
-        if (rule == null)
-            return;
-
-        var input = _gachaLinkInput.Trim();
-        if (input.Length == 0)
-        {
-            _gachaMessage = rule.AuthHint;
-            _gachaMessageError = true;
-            RenderPage();
-            return;
-        }
-
-        _gachaFetching = true;
-        _gachaMessage = "正在读取抽卡记录…";
-        _gachaMessageError = false;
-        _gachaCts?.Dispose();
-        _gachaCts = new CancellationTokenSource();
-        var token = _gachaCts.Token;
-        var generation = ++_gachaGeneration;
-        var gameKey = _gachaGame;
-        RenderPage();
-
-        try
-        {
-            var result = await _gachaService!.FetchAndUpdateAsync(gameKey, input, token);
-            if (generation != _gachaGeneration)
-                return;
-            _gachaMessage = result.Message;
-            _gachaMessageError = result.State is not GachaFetchState.Ok;
-            if (result.State == GachaFetchState.Ok)
-            {
-                _gachaLinkInput = string.Empty;
-                UiKit.HideSoftKeyboard(this);
-            }
-            SetStatus(result.Message);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            if (generation == _gachaGeneration)
-            {
-                _gachaMessage = "拉取失败：" + ex.Message;
-                _gachaMessageError = true;
-            }
-        }
-        finally
-        {
-            if (generation == _gachaGeneration)
-            {
-                _gachaFetching = false;
-                RenderPage();
-            }
-        }
-    }
 }

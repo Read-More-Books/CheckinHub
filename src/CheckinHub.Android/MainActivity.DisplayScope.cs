@@ -52,37 +52,6 @@ public partial class MainActivity
     private int SelectedRoleCount()
         => _profile.Accounts.Sum(a => a.Roles.Count(r => r.Selected));
 
-    private HashSet<string> SelectedGachaGameKeys()
-    {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var account in _profile.Accounts)
-        {
-            var roles = account.Roles.Count > 0
-                ? account.Roles.Where(r => r.Selected).ToList()
-                : account.Roles.ToList();
-            foreach (var role in roles)
-            {
-                if (account.Community == Community.Kuro)
-                {
-                    if (role.GameKey == "3" || (role.Game ?? string.Empty).Contains("鸣潮", StringComparison.Ordinal))
-                        keys.Add("wuwa");
-                    continue;
-                }
-                if (account.Community != Community.MiHoYo)
-                    continue;
-                var biz = role.GameKey;
-                var game = role.Game ?? string.Empty;
-                if (biz == "hk4e_cn" || game.Contains("原神", StringComparison.Ordinal))
-                    keys.Add("genshin");
-                else if (biz == "hkrpg_cn" || game.Contains("星穹", StringComparison.Ordinal))
-                    keys.Add("hsr");
-                else if (biz == "nap_cn" || game.Contains("绝区零", StringComparison.Ordinal))
-                    keys.Add("zzz");
-            }
-        }
-        return keys;
-    }
-
     // ---------------- 总览顶部：选择显示游戏 ----------------
 
     private View BuildDisplaySelectionEntry()
@@ -135,8 +104,8 @@ public partial class MainActivity
             return;
         }
 
+        // 勾选层级统一为「每个游戏条目一个勾选框」：角色/UID 行只展示信息与复制入口，不再放第二个勾选框。
         var pending = roles.ToDictionary(r => r, r => r.Selected);
-        var rows = new List<(RoleInfo Role, CheckBoxView Box)>();
         var groupBoxes = new List<(List<RoleInfo> Roles, CheckBoxView Parent, TextView Count)>();
         OpenModal(card =>
         {
@@ -174,8 +143,6 @@ public partial class MainActivity
             var footerCount = UiKit.Text(this, string.Empty, 10.5f, Palette.Text2, mono: true);
             void RefreshState()
             {
-                foreach (var (role, box) in rows)
-                    box.SetState(pending[role], animate: true);
                 foreach (var group in groupBoxes)
                 {
                     var selected = group.Roles.Count(r => pending[r]);
@@ -222,42 +189,36 @@ public partial class MainActivity
 
                     foreach (var role in groupRoles)
                     {
-                        var roleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-                        roleRow.SetGravity(GravityFlags.CenterVertical);
-                        roleRow.SetPadding(UiKit.Dp(30), UiKit.Dp(3), UiKit.Dp(8), UiKit.Dp(3));
-                        var cb = new CheckBoxView(this);
-                        cb.SetMotion(_motionEnabled);
-                        roleRow.AddView(cb);
-                        var meta = string.Join(" · ", new[] { role.Name, role.Server, role.Uid }
+                        var roleRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+                        roleRow.SetPadding(UiKit.Dp(38), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
+                        var roleName = string.IsNullOrWhiteSpace(role.Name) ? "角色" : role.Name;
+                        var nameView = Hierarchy.Truncate(UiKit.Text(this, roleName, 11.5f, Palette.Text));
+                        roleRow.AddView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                        var uidDisplay = string.Join(" · ", new[] { role.Server, role.Uid }
                             .Where(p => !string.IsNullOrWhiteSpace(p)));
-                        var metaView = UiKit.Text(this, string.IsNullOrWhiteSpace(meta) ? "角色" : meta, 11.5f, Palette.Text2);
-                        metaView.SetPadding(UiKit.Dp(6), 0, 0, 0);
-                        metaView.Ellipsize = TextUtils.TruncateAt.End;
-                        roleRow.AddView(metaView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                        if (!string.IsNullOrWhiteSpace(uidDisplay) || !string.IsNullOrWhiteSpace(role.Uid))
+                        {
+                            var uidLine = BuildUidCopyLine(
+                                string.IsNullOrWhiteSpace(uidDisplay) ? "UID " + role.Uid : uidDisplay,
+                                role.Uid, gameName, 10.5f);
+                            uidLine.SetPadding(0, UiKit.Dp(2), 0, 0);
+                            roleRow.AddView(uidLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                        }
                         list.AddView(roleRow);
-                        rows.Add((role, cb));
-                        var r = role;
-                        roleRow.Click += (_, _) =>
-                        {
-                            pending[r] = !pending[r];
-                            RefreshState();
-                        };
-                        cb.Click += (_, _) =>
-                        {
-                            pending[r] = !pending[r];
-                            RefreshState();
-                        };
                     }
 
                     groupBoxes.Add((groupRoles, parent, count));
-                    parent.Click += (_, _) =>
+                    void ToggleGroup()
                     {
                         var selected = groupRoles.Count(r => pending[r]);
                         var target = selected != groupRoles.Count;
                         foreach (var role in groupRoles)
                             pending[role] = target;
                         RefreshState();
-                    };
+                    }
+                    parent.Click += (_, _) => ToggleGroup();
+                    gameRow.Clickable = true;
+                    gameRow.Click += (_, _) => ToggleGroup();
                     list.AddView(UiKit.Divider(this, Palette.LineTint(14)));
                 }
             }
@@ -290,13 +251,19 @@ public partial class MainActivity
             };
             save.Click += (_, _) =>
             {
-                foreach (var (role, value) in pending)
+                var snapshot = pending.ToList();
+                foreach (var (role, value) in snapshot)
                     role.Selected = value;
                 _store.Save(_profile);
+                InvalidateOverviewCache();
                 CloseModal();
                 SetStatus($"已更新总览显示范围：{SelectedRoleCount()}/{TotalRoleCount()} 个角色");
                 UpdateStatusBar();
-                RenderPage();
+                _pageHost.Post(() =>
+                {
+                    if (!IsDestroyed)
+                        RenderPage();
+                });
                 ShowToast("已保存显示范围");
             };
             RefreshState();

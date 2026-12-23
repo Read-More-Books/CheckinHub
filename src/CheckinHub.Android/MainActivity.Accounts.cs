@@ -164,13 +164,11 @@ public partial class MainActivity
         info.AddView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         var identity = string.IsNullOrWhiteSpace(account.Identity) ? "未读取到账号 UID" : account.Identity.Trim();
-        var uidView = Hierarchy.Truncate(UiKit.Text(this,
+        var uidLine = BuildUidCopyLine(
             string.IsNullOrWhiteSpace(account.Identity) ? identity : "UID " + identity,
-            11f, Palette.Text2, mono: true));
-        uidView.SetPadding(0, UiKit.Dp(2), 0, 0);
-        if (!string.IsNullOrWhiteSpace(account.Identity))
-            AttachUidCopy(uidView, identity, "账号");
-        info.AddView(uidView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            account.Identity, "账号", 11f);
+        uidLine.SetPadding(0, UiKit.Dp(2), 0, 0);
+        info.AddView(uidLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         var summary = AccountSummary(account, session, showCommunity);
         var summaryView = UiKit.Text(this, summary, 11.5f, Palette.Text2);
@@ -285,10 +283,8 @@ public partial class MainActivity
 
         if (!string.IsNullOrWhiteSpace(serverUid))
         {
-            var serverLine = Hierarchy.Truncate(UiKit.Text(this, serverUid, 10.5f, Palette.Text2, mono: true));
+            var serverLine = BuildUidCopyLine(serverUid, uid, gameName, 10.5f);
             serverLine.SetPadding(0, UiKit.Dp(1), 0, 0);
-            if (!string.IsNullOrWhiteSpace(uid))
-                AttachUidCopy(serverLine, uid, gameName);
             lines.AddView(serverLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
@@ -329,6 +325,58 @@ public partial class MainActivity
             Copy();
             e.Handled = true;
         };
+    }
+
+    /// <summary>可发现的 UID 复制行：等宽文本（点击/长按复制）+ 明确的复制图标按钮。</summary>
+    private LinearLayout BuildUidCopyLine(string display, string uidValue, string label, float fontSize = 11f)
+    {
+        var value = (uidValue ?? string.Empty).Trim();
+        var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        line.SetGravity(GravityFlags.CenterVertical);
+        var text = Hierarchy.Truncate(UiKit.Text(this, display, fontSize, Palette.Text2, mono: true));
+        if (value.Length > 0)
+        {
+            text.Clickable = true;
+            text.LongClickable = true;
+            text.Focusable = true;
+            void CopyText()
+            {
+                UiKit.Haptic(text);
+                CopyToClipboard("UID", value);
+                ShowToast($"已复制 UID：{value}");
+            }
+            text.Click += (_, _) => CopyText();
+            text.LongClick += (_, e) =>
+            {
+                CopyText();
+                e.Handled = true;
+            };
+        }
+        line.AddView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        if (value.Length > 0)
+        {
+            var copy = new FrameLayout(this);
+            copy.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28))
+            {
+                LeftMargin = UiKit.Dp(4),
+            };
+            copy.Clickable = true;
+            copy.Focusable = true;
+            copy.ContentDescription = "复制 UID";
+            copy.Background = UiKit.Ripple(
+                UiKit.RoundRect(Palette.AccentSoft, 8, Palette.Alpha(Palette.Accent, 0.28f), 1),
+                Palette.InkAlpha(18), 8);
+            var icon = UiKit.Icon(this, Resource.Drawable.ic_copy, 14, Palette.Accent);
+            copy.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { Gravity = GravityFlags.Center });
+            copy.Click += (_, _) =>
+            {
+                UiKit.Haptic(copy);
+                CopyToClipboard("UID", value);
+                ShowToast($"已复制 UID：{value}");
+            };
+            line.AddView(copy);
+        }
+        return line;
     }
 
     private string AccountSummary(AccountRecord account, SensorStateForSession session, bool showCommunity)
@@ -548,7 +596,6 @@ public partial class MainActivity
         }
 
         var pending = account.Roles.ToDictionary(r => r, r => r.Selected);
-        var childRows = new List<(RoleInfo Role, CheckBoxView Box)>();
         var groups = new List<(string Key, CheckBoxView Parent, List<RoleInfo> Roles, TextView Count)>();
 
         OpenModal(card =>
@@ -584,8 +631,6 @@ public partial class MainActivity
             var footerCount = UiKit.Text(this, string.Empty, 10.5f, Palette.Text2, mono: true);
             void RefreshState()
             {
-                foreach (var (role, box) in childRows)
-                    box.SetState(pending[role], animate: true);
                 foreach (var group in groups)
                 {
                     var selected = group.Roles.Count(r => pending[r]);
@@ -618,47 +663,38 @@ public partial class MainActivity
                 gameRow.AddView(countView);
                 list.AddView(gameRow);
 
-                var roleBoxes = new List<(RoleInfo Role, CheckBoxView Box)>();
                 foreach (var role in roles)
                 {
-                    var roleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-                    roleRow.SetGravity(GravityFlags.CenterVertical);
-                    roleRow.SetPadding(UiKit.Dp(22), UiKit.Dp(3), UiKit.Dp(8), UiKit.Dp(3));
-                    var cb = new CheckBoxView(this);
-                    cb.SetMotion(_motionEnabled);
-                    roleRow.AddView(cb);
-                    var meta = string.Join(" · ", new[] { role.Name, role.Server, role.Uid }
+                    var roleRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+                    roleRow.SetPadding(UiKit.Dp(32), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
+                    var roleName = string.IsNullOrWhiteSpace(role.Name) ? "角色" : role.Name;
+                    roleRow.AddView(Hierarchy.Truncate(UiKit.Text(this, roleName, 11.5f, Palette.Text)),
+                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                    var uidDisplay = string.Join(" · ", new[] { role.Server, role.Uid }
                         .Where(p => !string.IsNullOrWhiteSpace(p)));
-                    var metaView = UiKit.Text(this, string.IsNullOrWhiteSpace(meta) ? "角色" : meta, 11.5f, Palette.Text2);
-                    metaView.SetPadding(UiKit.Dp(4), 0, 0, 0);
-                    metaView.Ellipsize = TextUtils.TruncateAt.End;
-                    roleRow.AddView(metaView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                    if (!string.IsNullOrWhiteSpace(uidDisplay) || !string.IsNullOrWhiteSpace(role.Uid))
+                    {
+                        var uidLine = BuildUidCopyLine(
+                            string.IsNullOrWhiteSpace(uidDisplay) ? "UID " + role.Uid : uidDisplay,
+                            role.Uid, gameName, 10.5f);
+                        uidLine.SetPadding(0, UiKit.Dp(2), 0, 0);
+                        roleRow.AddView(uidLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                    }
                     list.AddView(roleRow);
-                    roleBoxes.Add((role, cb));
-                    childRows.Add((role, cb));
-                    var r = role;
-                    var c = cb;
-                    roleRow.Click += (_, _) =>
-                    {
-                        pending[r] = !pending[r];
-                        RefreshState();
-                    };
-                    cb.Click += (_, _) =>
-                    {
-                        pending[r] = !pending[r];
-                        RefreshState();
-                    };
                 }
 
                 groups.Add((group.Key, parentCheck, roles, countView));
-                parentCheck.Click += (_, _) =>
+                void ToggleGroup()
                 {
                     var selected = roles.Count(r => pending[r]);
                     var target = selected != roles.Count;
                     foreach (var role in roles)
                         pending[role] = target;
                     RefreshState();
-                };
+                }
+                parentCheck.Click += (_, _) => ToggleGroup();
+                gameRow.Clickable = true;
+                gameRow.Click += (_, _) => ToggleGroup();
                 list.AddView(UiKit.Divider(this, Palette.LineTint(14)));
             }
 
@@ -691,14 +727,20 @@ public partial class MainActivity
             };
             save.Click += (_, _) =>
             {
-                foreach (var (role, value) in pending)
+                var snapshot = pending.ToList();
+                foreach (var (role, value) in snapshot)
                     role.Selected = value;
                 _store.Save(_profile);
+                InvalidateOverviewCache();
                 CloseModal();
                 var selectedCount = account.Roles.Count(r => r.Selected);
                 SetStatus($"已更新游戏选择：{AccountName(account)}（已勾选 {selectedCount} 个角色）");
                 UpdateStatusBar();
-                RenderPage();
+                _pageHost.Post(() =>
+                {
+                    if (!IsDestroyed)
+                        RenderPage();
+                });
                 ShowToast("已保存游戏选择");
             };
 

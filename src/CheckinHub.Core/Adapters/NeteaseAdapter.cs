@@ -38,6 +38,33 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
     /// 桌面浏览器用 WASM 签名，缺省或 md5 回退签名会被服务端当作未登录（code 836）。
     /// 无界面场景（如 Core 探针）为 null 时退回旧的 md5 回退请求。
     /// </summary>
+    /// <summary>步骤日志输出（Android 端接入 logcat）；记录每一步耗时、HTTP/业务码与错误信息。</summary>
+    public static Action<string>? LogSink { get; set; }
+
+    private static void LogStep(string step, long elapsedMs, string code, string message)
+    {
+        var line = $"[Netease] step={step} elapsed={elapsedMs}ms code={code}" +
+                   (string.IsNullOrWhiteSpace(message) ? string.Empty : $" msg={message}");
+        System.Diagnostics.Debug.WriteLine(line);
+        try
+        {
+            LogSink?.Invoke(line);
+        }
+        catch
+        {
+            // 日志失败不影响业务
+        }
+    }
+
+    private static string StepFailure(string step, ApiResponse response, JsonObject? root)
+    {
+        var code = NodeStr(root, "code");
+        if (code.Length == 0)
+            code = $"HTTP {response.StatusCode}";
+        var detail = root == null ? $"HTTP {response.StatusCode}" : DescribeVipError(root);
+        return $"步骤「{step}」返回 code={code}：{detail}";
+    }
+
     public static Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<NeteaseSignedLogin?>>? SignedLoginExchange { get; set; }
 
     /// <summary>
@@ -575,16 +602,15 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         var (infoResp, infoRoot) = await infoTask.ConfigureAwait(false);
         var infoCode = NodeStr(infoRoot, "code");
         if (infoRoot == null)
-            return Fail(account, $"网易大神签到失败：通宝账户接口返回异常（HTTP {infoResp.StatusCode}）");
+            return Fail(account, $"网易大神签到失败：{StepFailure("校验大神登录态", infoResp, infoRoot)}");
         if (infoCode.Length > 0 && infoCode != "200")
-            return Fail(account, "网易大神签到失败：" + DescribeVipError(infoRoot));
+            return Fail(account, "网易大神签到失败：" + StepFailure("校验大神登录态", infoResp, infoRoot));
 
         var (signResp, signRoot) = await signTask.ConfigureAwait(false);
         var signResult = signRoot?["result"] as JsonObject;
         if (signResult == null)
         {
-            return Fail(account, $"网易大神签到失败：签到状态接口返回异常（HTTP {signResp.StatusCode}）"
-                                 + (signRoot == null ? string.Empty : "：" + DescribeVipError(signRoot)));
+            return Fail(account, $"网易大神签到失败：{StepFailure("查询大神通宝签到状态", signResp, signRoot)}");
         }
 
         var todaySigned = NodeStr(signResult, "todaySignIned") is "true" or "True";
@@ -611,8 +637,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         if (grantError.Contains("已签到") || grantError.Contains("已领取") || grantError.Contains("重复"))
             return Outcome(account, true, already: true, grantError);
 
-        return Fail(account, "网易大神签到失败："
-            + (grantRoot == null ? $"领奖接口返回异常（HTTP {grantResp.StatusCode}）" : DescribeVipError(grantRoot)));
+        return Fail(account, "网易大神签到失败：" + StepFailure("领取大神通宝", grantResp, grantRoot));
     }
 
     /// <summary>
@@ -630,8 +655,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         if (rolesRoot == null || (rolesCode.Length > 0 && rolesCode != "200"))
         {
             results.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false,
-                "网易大神阴阳师福利签到失败：角色绑定接口返回异常"
-                + (rolesRoot == null ? $"（HTTP {rolesResp.StatusCode}）" : "：" + DescribeVipError(rolesRoot))));
+                "网易大神阴阳师福利签到失败：" + StepFailure("读取阴阳师绑定角色", rolesResp, rolesRoot)));
             return results;
         }
 
@@ -666,8 +690,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
             if (bagRoot == null || (bagCode.Length > 0 && bagCode != "200"))
             {
                 results.Add(WelfareOutcome(account, game, nick, false, false,
-                    "网易大神阴阳师福利签到失败：奖励列表接口返回异常"
-                    + (bagRoot == null ? $"（HTTP {bagResp.StatusCode}）" : "：" + DescribeVipError(bagRoot))));
+                    "网易大神阴阳师福利签到失败：" + StepFailure("拉取阴阳师福利列表", bagResp, bagRoot)));
                 continue;
             }
 
@@ -724,7 +747,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                     }
                     else
                     {
-                        failures.Add(item.Title + "：" + (item.Root == null ? $"HTTP {item.StatusCode}" : DescribeVipError(item.Root)));
+                        failures.Add($"步骤「领取阴阳师福利「{item.Title}」」返回 code={(item.Code.Length > 0 ? item.Code : $"HTTP {item.StatusCode}")}："
+                                     + (item.Root == null ? $"HTTP {item.StatusCode}" : DescribeVipError(item.Root)));
                         if (item.Code.Length > 0 && StopRewardCodes.Contains(item.Code))
                         {
                             stopReward = true;
@@ -831,8 +855,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                 snapshots.Add(InfoFailure(account, "阴阳师", "",
                     expired ? InfoState.AuthExpired : InfoState.Error,
                     expired
-                        ? "网易大神会话已过期，请重新登录"
-                        : "读取阴阳师绑定角色失败：" + (rolesRoot == null ? $"HTTP {rolesResp.StatusCode}" : DescribeVipError(rolesRoot))));
+                        ? "步骤「读取阴阳师绑定角色」返回 code=873：网易大神会话已过期，请重新登录"
+                        : "读取阴阳师绑定角色失败：" + StepFailure("读取阴阳师绑定角色", rolesResp, rolesRoot)));
                 return snapshots;
             }
 
@@ -882,8 +906,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                     var expired = bagCode is "873" or "873.0";
                     snapshot.State = expired ? InfoState.AuthExpired : InfoState.Error;
                     snapshot.Error = expired
-                        ? "网易大神会话已过期，请重新登录"
-                        : "读取阴阳师福利列表失败：" + (bagRoot == null ? $"HTTP {bagResp.StatusCode}" : DescribeVipError(bagRoot));
+                        ? "步骤「拉取阴阳师福利列表」返回 code=873：网易大神会话已过期，请重新登录"
+                        : "读取阴阳师福利列表失败：" + StepFailure("拉取阴阳师福利列表", bagResp, bagRoot);
                     snapshots.Add(snapshot);
                     continue;
                 }
@@ -1068,6 +1092,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(StepTimeout);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         ApiResponse response;
         try
         {
@@ -1075,15 +1100,25 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            LogStep(stepName, stopwatch.ElapsedMilliseconds, "TIMEOUT", $"超过 {StepTimeoutSeconds} 秒未返回");
             throw new NeteaseStepTimeoutException(stepName, StepTimeoutSeconds);
         }
         catch (HttpRequestException ex)
         {
+            LogStep(stepName, stopwatch.ElapsedMilliseconds, "ERROR", ex.Message);
             throw new HttpRequestException($"步骤「{stepName}」请求失败：{ex.Message}", ex);
         }
 
-        MergeWebCookies(session, response);
-        return (response, response.Json as JsonObject);
+        var root = response.Json as JsonObject;
+        var stepCode = NodeStr(root, "code");
+        var stepMessage = FirstNonEmpty(NodeStr(root, "errmsg"), NodeStr(root, "message"), NodeStr(root, "msg"));
+        LogStep(stepName, stopwatch.ElapsedMilliseconds,
+            stepCode.Length > 0 ? stepCode : $"HTTP {response.StatusCode}", stepMessage);
+
+        // 873 等过期响应里的 Set-Cookie 可能把刚刷新好的会话覆盖掉，过期响应不合并 Cookie。
+        if (!IsSessionExpired(root))
+            MergeWebCookies(session, response);
+        return (response, root);
     }
 
     /// <summary>合并响应里的 Set-Cookie（删除标记则移除），并把最新 Cookie 写回账号凭据。</summary>

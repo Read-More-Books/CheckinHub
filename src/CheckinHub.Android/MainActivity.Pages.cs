@@ -372,13 +372,6 @@ public partial class MainActivity
             staggerViews.Add(battlePanel);
         }
 
-        var gachaPanel = BuildGachaPanel("gacha");
-        if (gachaPanel != null)
-        {
-            AddWithTopMargin(content, gachaPanel, 12);
-            staggerViews.Add(gachaPanel);
-        }
-
         var resultsPanel = BuildResultsPanel(null, "results");
         AddWithTopMargin(content, resultsPanel, 12);
         staggerViews.Add(resultsPanel);

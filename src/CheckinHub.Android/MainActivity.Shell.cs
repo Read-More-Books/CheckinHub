@@ -148,6 +148,18 @@ public partial class MainActivity
         _neteaseExchange = new NeteaseAndroidExchange(this);
         NeteaseAdapter.SignedLoginExchange = _neteaseExchange.ExchangeAsync;
         NeteaseAdapter.SignedQrExchange = _neteaseExchange.ExchangeQrAsync;
+        NeteaseAdapter.LogSink = message => global::Android.Util.Log.Info("CheckinHubNetease", message);
+        try
+        {
+            // 抽卡分析功能已移除，启动时清理历史本地记录目录，避免无入口死数据残留。
+            var legacyGacha = System.IO.Path.Combine(FilesDir?.AbsolutePath ?? CacheDir?.AbsolutePath ?? ".", "gacha");
+            if (System.IO.Directory.Exists(legacyGacha))
+                System.IO.Directory.Delete(legacyGacha, true);
+        }
+        catch
+        {
+            // 清理失败不影响启动
+        }
         var miHoYoAdapter = new MiHoYoAdapter(() => _profile.Settings.DeviceId)
         {
             CaptchaSolver = SolveMiHoYoCaptchaAsync,
@@ -200,8 +212,13 @@ public partial class MainActivity
         _slowStrip.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
         _slowStrip.Background = UiKit.RoundRect(Palette.WarningSoft, 12,
             Palette.Alpha(Palette.Warning, 0.22f), 1);
-        _slowStrip.Elevation = UiKit.Dpf(6);
+        _slowStrip.Elevation = UiKit.Dpf(24);
         _slowStrip.Clickable = true;
+        _slowStrip.Click += (_, _) =>
+        {
+            UiKit.Haptic(_slowStrip);
+            RetryValidation();
+        };
         _slowStrip.Visibility = ViewStates.Gone;
         var slowIcon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 14, Palette.Warning);
         slowIcon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(7) };
@@ -414,10 +431,17 @@ public partial class MainActivity
         if (_slowStrip?.LayoutParameters is not FrameLayout.LayoutParams lp)
             return;
         var compact = _layoutMode == ShellLayout.Compact;
-        lp.TopMargin = UiKit.Dp(compact ? 60 : 78);
+        // 明确放在顶栏（Compact 56dp）下方：按实际顶栏高度计算，避免被页头/顶栏压住。
+        var appbarHeight = compact
+            ? Math.Max(_appbar?.Visibility == ViewStates.Visible ? _appbar.Height : 0, UiKit.Dp(56))
+            : 0;
+        lp.TopMargin = appbarHeight + UiKit.Dp(8);
         lp.LeftMargin = UiKit.Dp(compact ? 12 : 24);
         lp.RightMargin = UiKit.Dp(compact ? 12 : 24);
         _slowStrip.LayoutParameters = lp;
+        _slowStrip.TranslationZ = UiKit.Dpf(24);
+        if (_slowStrip.Visibility == ViewStates.Visible)
+            _slowStrip.BringToFront();
     }
 
     // ---------------- 导航内容 ----------------
@@ -983,12 +1007,24 @@ public partial class MainActivity
 
     private void RetryValidation()
     {
+        // 先给出明确的进行中反馈，避免点击后看起来没反应/卡住。
+        _validationNotice = "slow";
+        _validationDetail = _running
+            ? "正在签到，完成后会自动重新校验登录状态…"
+            : "正在重新校验登录状态，请稍候…";
+        SetStatus(_validationDetail);
+        UpdateStatusBar();
         if (_running)
+        {
+            _retryValidationAfterRun = true;
+            ShowToast("已加入重试队列，签到结束后自动重新校验");
             return;
+        }
         if (_validating)
         {
             _validationRetry = true;
             _validationCts?.Cancel();
+            RenderPage();
             return;
         }
         _validationNotice = null;

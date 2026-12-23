@@ -30,11 +30,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.8" : name!;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.9" : name!;
         }
         catch
         {
-            return "1.0.8";
+            return "1.0.9";
         }
     }
 
@@ -98,9 +98,10 @@ public partial class MainActivity
             RecordUpdateFailure(null);
             if (manual)
             {
+                var releaseUrl = AutoUpdater.ReleasePageUrl(string.Empty);
                 ShowMessageDialog("检查更新失败",
-                    $"连不上 GitHub（{AutoUpdater.ApiHost}）：{ex.Message}",
-                    browserUrl: AutoUpdater.ReleasePageUrl(string.Empty));
+                    $"连不上 GitHub（{AutoUpdater.ApiHost}）：{ex.Message}\n\n下载页面：{releaseUrl}",
+                    browserUrl: releaseUrl);
             }
         }
         finally
@@ -410,21 +411,56 @@ public partial class MainActivity
         OpenModal(card =>
         {
             card.AddView(BuildModalHeader(title, null, iconRes: Resource.Drawable.ic_info_circle));
-            var text = UiKit.Text(this, message, 12.5f, Palette.Text2);
+            var hasUrl = !string.IsNullOrWhiteSpace(browserUrl);
+            var bodyText = message;
+            if (hasUrl && !message.Contains(browserUrl!, StringComparison.Ordinal))
+                bodyText = message + "\n\n下载页面：" + browserUrl;
+            var text = UiKit.Text(this, bodyText, 12.5f, Palette.Text2);
             text.SetLineSpacing(0, 1.5f);
             card.AddView(text);
 
-            if (!string.IsNullOrWhiteSpace(browserUrl))
+            if (hasUrl)
             {
+                var url = browserUrl!.Trim();
+                var urlView = UiKit.Text(this, url, 11.5f, Palette.Accent, mono: true);
+                urlView.SetLineSpacing(0, 1.35f);
+                urlView.SetPadding(UiKit.Dp(10), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(8));
+                urlView.Background = UiKit.RoundRect(Palette.AccentSoft, 10, Palette.Alpha(Palette.Accent, 0.28f), 1);
+                urlView.LongClickable = true;
+                urlView.Clickable = true;
+                void CopyUrl()
+                {
+                    UiKit.Haptic(urlView);
+                    CopyToClipboard("url", url);
+                    ShowToast("已复制网址：" + url);
+                }
+                urlView.Click += (_, _) => CopyUrl();
+                urlView.LongClick += (_, e) =>
+                {
+                    CopyUrl();
+                    e.Handled = true;
+                };
+                card.AddView(urlView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    TopMargin = UiKit.Dp(10),
+                });
+
+                var copy = new AuroraButton(this, "复制网址", Resource.Drawable.ic_copy, ButtonKind.Secondary);
+                copy.Click += (_, _) => CopyUrl();
+                card.AddView(copy, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40))
+                {
+                    TopMargin = UiKit.Dp(8),
+                });
+
                 var browser = new AuroraButton(this, "用浏览器打开", Resource.Drawable.ic_arrow_right, ButtonKind.Secondary);
                 browser.Click += (_, _) =>
                 {
                     CloseModal();
-                    OpenInBrowser(browserUrl!);
+                    OpenInBrowser(url);
                 };
                 card.AddView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40))
                 {
-                    TopMargin = UiKit.Dp(12),
+                    TopMargin = UiKit.Dp(8),
                 });
             }
 

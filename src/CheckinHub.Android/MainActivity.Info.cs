@@ -360,13 +360,8 @@ public partial class MainActivity
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
         top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 18));
-        var title = snapshot.Game;
-        var subtitle = RoleSubtitle(snapshot);
-        if (!string.IsNullOrWhiteSpace(subtitle))
-            title += " · " + subtitle;
-        var titleView = UiKit.Text(this, title, 12f, Palette.Text2, bold: true);
+        var titleView = Hierarchy.Truncate(UiKit.Text(this, snapshot.Game, 12.5f, Palette.Text, bold: true));
         titleView.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(6), 0);
-        titleView.Ellipsize = TextUtils.TruncateAt.End;
         top.AddView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
@@ -374,11 +369,31 @@ public partial class MainActivity
         retry.Clickable = true;
         retry.Click += (_, _) =>
         {
-            if (!_infoLoading && !IsBusy)
-                _ = LoadGameInfoAsync(force: true);
+            if (_infoLoading)
+            {
+                ShowToast("正在重新读取，请稍候…");
+                return;
+            }
+            if (IsBusy)
+            {
+                ShowToast("正在执行其他任务，完成后可重试");
+                return;
+            }
+            UiKit.Haptic(retry);
+            SetStatus($"正在重新读取 {snapshot.Community.DisplayName()}（{snapshot.Game}）数据…");
+            UpdateStatusBar();
+            _ = LoadGameInfoAsync(force: true);
         };
         top.AddView(retry);
         row.AddView(top);
+
+        var subtitle = RoleSubtitle(snapshot);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            var subLine = Hierarchy.Truncate(UiKit.Text(this, subtitle, 10.5f, Palette.Text2, mono: true));
+            subLine.SetPadding(UiKit.Dp(24), UiKit.Dp(2), 0, 0);
+            row.AddView(subLine);
+        }
 
         var error = UiKit.Text(this, snapshot.Error, 11f, Palette.Danger);
         error.SetLineSpacing(0, 1.4f);
@@ -392,7 +407,8 @@ public partial class MainActivity
     private View? BuildActivityPanel(Community? community = null, string? collapseKey = null)
     {
         var snapshots = SelectedInfoSnapshots(community);
-        var hasAny = snapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0);
+        var hasAny = snapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0
+                                        || (!string.IsNullOrWhiteSpace(s.Error) && s.Community == Community.Netease));
         if (!hasAny)
             return null;
 
@@ -489,17 +505,22 @@ public partial class MainActivity
             var rendered = 0;
             foreach (var snapshot in snapshots)
             {
-                if (snapshot.Activities.Count == 0 && snapshot.Events.Count == 0)
+                var hasData = snapshot.Activities.Count > 0 || snapshot.Events.Count > 0;
+                var hasNeteaseError = snapshot.Community == Community.Netease && !string.IsNullOrWhiteSpace(snapshot.Error);
+                if (!hasData && !hasNeteaseError)
                     continue;
-                if (gameFilter.Length > 0 && ActivityGameKey(snapshot) != gameFilter)
-                    continue;
-                if (soonOnly && !HasSoonActivity(snapshot, now))
-                    continue;
+                if (hasData)
+                {
+                    if (gameFilter.Length > 0 && ActivityGameKey(snapshot) != gameFilter)
+                        continue;
+                    if (soonOnly && !HasSoonActivity(snapshot, now))
+                        continue;
+                }
                 if (!first)
                     body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
                 first = false;
                 rendered++;
-                body.AddView(BuildActivitySection(snapshot, soonOnly));
+                body.AddView(hasData ? BuildActivitySection(snapshot, soonOnly) : BuildInfoFailureRow(snapshot));
             }
 
             if (rendered == 0)
