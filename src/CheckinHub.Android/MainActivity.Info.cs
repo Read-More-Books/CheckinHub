@@ -50,7 +50,19 @@ public partial class MainActivity
 
         try
         {
-            var results = await _infoService.QueryAllAsync(accounts, token);
+            var results = await _infoService.QueryAllAsync(accounts, token, snapshots =>
+            {
+                RunOnUiThread(() =>
+                {
+                    if (generation != _infoGeneration || IsDestroyed)
+                        return;
+                    _infoSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
+                    _infoSnapshots.AddRange(snapshots);
+                    _store.Save(_profile);
+                    if (_page == AppPage.Overview)
+                        RenderPage();
+                });
+            });
             if (generation != _infoGeneration)
                 return;
             _infoSnapshots = results.ToList();
@@ -108,22 +120,27 @@ public partial class MainActivity
 
     private View? BuildResourcePanel()
     {
-        if (!_infoLoading && _infoSnapshots.Count == 0)
+        var snapshots = SelectedInfoSnapshots();
+        if (!_infoLoading && snapshots.Count == 0)
+            return null;
+        if (!_infoLoading && !HasSelectedRoles())
             return null;
 
         var panel = UiKit.GlassPanel(this);
-        var usable = _infoSnapshots.Count(s => s.Resources.Count > 0);
+        var usable = snapshots.Count(s => s.Resources.Count > 0);
         panel.AddView(BuildInfoPanelHeader("实时资源", usable > 0 ? $"{usable} 个角色" : string.Empty));
 
         var hasContent = false;
-        if (_infoLoading && _infoSnapshots.Count == 0)
+        if (_infoLoading && snapshots.Count == 0)
         {
+            if (!HasSelectedRoles())
+                return null;
             panel.AddView(BuildInfoLoadingRow("正在读取各游戏体力和资源…"));
             hasContent = true;
         }
 
         var index = 0;
-        foreach (var snapshot in _infoSnapshots)
+        foreach (var snapshot in snapshots)
         {
             var hasResources = snapshot.Resources.Count > 0;
             var hasFailure = !hasResources && !string.IsNullOrWhiteSpace(snapshot.Error);
@@ -359,16 +376,17 @@ public partial class MainActivity
 
     private View? BuildActivityPanel()
     {
-        var hasAny = _infoSnapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0);
+        var snapshots = SelectedInfoSnapshots();
+        var hasAny = snapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0);
         if (!hasAny)
             return null;
 
         var panel = UiKit.GlassPanel(this);
-        var usable = _infoSnapshots.Count(s => s.Activities.Count > 0 || s.Events.Count > 0);
+        var usable = snapshots.Count(s => s.Activities.Count > 0 || s.Events.Count > 0);
         panel.AddView(BuildInfoPanelHeader("日常与活动", $"{usable} 个角色"));
 
         var now = DateTimeOffset.Now;
-        var allStats = _infoSnapshots.SelectMany(s => s.Activities.Concat(s.Events)).ToList();
+        var allStats = snapshots.SelectMany(s => s.Activities.Concat(s.Events)).ToList();
         var deadlines = allStats
             .Where(s => s.EndTimestamp > 0 && !s.Completed)
             .Select(s => ActivityExpiry.Evaluate(s, now))
@@ -416,7 +434,7 @@ public partial class MainActivity
 
         var first = true;
         var rendered = 0;
-        foreach (var snapshot in _infoSnapshots)
+        foreach (var snapshot in snapshots)
         {
             if (snapshot.Activities.Count == 0 && snapshot.Events.Count == 0)
                 continue;
@@ -521,6 +539,11 @@ public partial class MainActivity
 
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
+        if (isEvent)
+        {
+            top.AddView(new ActivityIconView(this, stat.IconUrl, 20),
+                new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { RightMargin = UiKit.Dp(8) });
+        }
         var label = UiKit.Text(this, stat.Label, 12f, Palette.Text);
         label.Ellipsize = TextUtils.TruncateAt.End;
         top.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));

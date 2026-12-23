@@ -56,6 +56,9 @@ public sealed class ProgressStat
 
     /// <summary>活动 / 卡池结束时间（Unix 秒，0 表示未提供）。</summary>
     public long EndTimestamp { get; set; }
+
+    /// <summary>官方活动图标地址（空表示平台未提供，界面用统一占位）。</summary>
+    public string IconUrl { get; set; } = string.Empty;
 }
 
 /// <summary>某个角色（或账号级功能）的一次游戏内数据快照。</summary>
@@ -101,6 +104,20 @@ public interface IGameInfoProvider
 
 public static class InfoText
 {
+    /// <summary>把平台返回的图片地址规范为 http(s) 地址；非法/非图片协议直接忽略。</summary>
+    public static string NormalizeImageUrl(string? raw)
+    {
+        var url = (raw ?? string.Empty).Trim();
+        if (url.Length == 0)
+            return string.Empty;
+        if (url.StartsWith("//", StringComparison.Ordinal))
+            url = "https:" + url;
+        return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+               || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : string.Empty;
+    }
+
     /// <summary>把秒数格式化为「X 天 Y 小时」「X 小时 Y 分」「Y 分钟」等简短中文。</summary>
     public static string Duration(long seconds)
     {

@@ -69,7 +69,19 @@ public partial class MainActivity
 
         try
         {
-            var results = await _battleService!.QueryAllAsync(accounts, token);
+            var results = await _battleService!.QueryAllAsync(accounts, token, snapshots =>
+            {
+                RunOnUiThread(() =>
+                {
+                    if (generation != _battleGeneration || IsDestroyed)
+                        return;
+                    _battleSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
+                    _battleSnapshots.AddRange(snapshots);
+                    _store.Save(_profile);
+                    if (_page == AppPage.Overview)
+                        RenderPage();
+                });
+            });
             if (generation != _battleGeneration)
                 return;
             _battleSnapshots.Clear();
@@ -109,7 +121,10 @@ public partial class MainActivity
     private View? BuildBattlePanel()
     {
         EnsureGameRecordServices();
-        if (!_battleLoading && _battleSnapshots.Count == 0)
+        var snapshots = SelectedBattleSnapshots();
+        if (!_battleLoading && snapshots.Count == 0)
+            return null;
+        if (!_battleLoading && !HasSelectedRoles())
             return null;
 
         var panel = UiKit.GlassPanel(this);
@@ -117,7 +132,7 @@ public partial class MainActivity
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(8));
         head.AddView(UiKit.Text(this, "深渊与战绩", 12.5f, Palette.Text, bold: true));
-        var usable = _battleSnapshots.Count(s => s.HasAnyData);
+        var usable = snapshots.Count(s => s.HasAnyData);
         if (usable > 0)
         {
             var pill = UiKit.Text(this, $"{usable} 个角色", 9.5f, Palette.Text3, mono: true);
@@ -147,14 +162,16 @@ public partial class MainActivity
         head.AddView(refresh, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(30)));
         panel.AddView(head);
 
-        if (_battleLoading && _battleSnapshots.Count == 0)
+        if (_battleLoading && snapshots.Count == 0)
         {
+            if (!HasSelectedRoles())
+                return null;
             panel.AddView(BuildInfoLoadingRow("正在读取深渊 / 终局战绩…"));
             return panel;
         }
 
         var first = true;
-        foreach (var snapshot in _battleSnapshots)
+        foreach (var snapshot in snapshots)
         {
             if (!first)
                 panel.AddView(UiKit.Divider(this, Palette.LineTint(16)));
@@ -359,9 +376,14 @@ public partial class MainActivity
 
     // ---------------- 抽卡分析面板 ----------------
 
-    private View BuildGachaPanel()
+    private View? BuildGachaPanel()
     {
         EnsureGameRecordServices();
+        var selectedGames = SelectedGachaGameKeys();
+        if (selectedGames.Count == 0)
+            return null;
+        if (!selectedGames.Contains(_gachaGame))
+            _gachaGame = GachaGameCatalog.GameKeys.First(selectedGames.Contains);
         var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
         var panel = UiKit.GlassPanel(this);
 
@@ -379,6 +401,8 @@ public partial class MainActivity
         chips.SetPadding(UiKit.Dp(10), UiKit.Dp(2), UiKit.Dp(10), UiKit.Dp(4));
         foreach (var gameKey in GachaGameCatalog.GameKeys)
         {
+            if (!selectedGames.Contains(gameKey))
+                continue;
             var gameRule = GachaGameCatalog.Get(gameKey);
             if (gameRule == null)
                 continue;

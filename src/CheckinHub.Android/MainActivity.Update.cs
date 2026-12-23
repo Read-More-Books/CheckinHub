@@ -24,11 +24,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.5" : name!;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.6" : name!;
         }
         catch
         {
-            return "1.0.5";
+            return "1.0.6";
         }
     }
 
@@ -56,7 +56,7 @@ public partial class MainActivity
             if (!string.IsNullOrEmpty(result.Error))
             {
                 if (manual)
-                    ShowMessageDialog("检查更新失败", result.Error);
+                    ShowMessageDialog("检查更新失败", result.Error, browserUrl: result.ReleaseUrl);
                 else
                     SetStatus("检查更新失败：" + result.Error);
                 return;
@@ -126,7 +126,9 @@ public partial class MainActivity
     {
         if (info.Apk == null)
         {
-            ShowMessageDialog("无法更新", "该版本没有可下载的 APK。");
+            ShowMessageDialog("无法更新",
+                "该版本没有可下载的 APK 安装包。" + BrowserDownloadNotice,
+                browserUrl: info.ReleaseUrl);
             return;
         }
         if (ReminderPrefs.UpdateWifiOnly(this) && !ReminderPermissions.IsWifiConnected(this))
@@ -209,7 +211,9 @@ public partial class MainActivity
                 TryDeleteFile(destination);
                 modalClosed = true;
                 CloseModal();
-                ShowMessageDialog("无法安装更新", verifyError, "重新下载", () => _ = DownloadAndInstallAsync(info));
+                ShowMessageDialog("无法安装更新", verifyError + BrowserDownloadNotice,
+                    "重新下载", () => _ = DownloadAndInstallAsync(info),
+                    browserUrl: info.Apk?.DownloadUrl);
                 return;
             }
 
@@ -229,7 +233,9 @@ public partial class MainActivity
             modalClosed = true;
             CloseModal();
             SetStatus("下载更新失败：" + ex.Message);
-            ShowMessageDialog("下载失败", ex.Message, "重试", () => _ = DownloadAndInstallAsync(info));
+            ShowMessageDialog("下载失败", ex.Message + BrowserDownloadNotice,
+                "重试", () => _ = DownloadAndInstallAsync(info),
+                browserUrl: info.Apk?.DownloadUrl);
         }
     }
 
@@ -305,7 +311,11 @@ public partial class MainActivity
         }
     }
 
-    private void ShowMessageDialog(string title, string message, string? actionLabel = null, Action? onAction = null)
+    private const string BrowserDownloadNotice =
+        "\n\n提示：浏览器下载的安装包不受应用内签名校验约束，请确认来源为 CheckinHub 官方 GitHub Release。";
+
+    private void ShowMessageDialog(
+        string title, string message, string? actionLabel = null, Action? onAction = null, string? browserUrl = null)
     {
         OpenModal(card =>
         {
@@ -313,6 +323,20 @@ public partial class MainActivity
             var text = UiKit.Text(this, message, 12.5f, Palette.Text2);
             text.SetLineSpacing(0, 1.5f);
             card.AddView(text);
+
+            if (!string.IsNullOrWhiteSpace(browserUrl))
+            {
+                var browser = new AuroraButton(this, "用浏览器打开", Resource.Drawable.ic_arrow_right, ButtonKind.Secondary);
+                browser.Click += (_, _) =>
+                {
+                    CloseModal();
+                    OpenInBrowser(browserUrl!);
+                };
+                card.AddView(browser, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40))
+                {
+                    TopMargin = UiKit.Dp(12),
+                });
+            }
 
             var buttons = new List<View>();
             if (actionLabel != null && onAction != null)
@@ -331,6 +355,28 @@ public partial class MainActivity
             buttons.Insert(0, close);
             card.AddView(BuildModalFooter(buttons.ToArray()));
         });
+    }
+
+    private void OpenInBrowser(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            ShowMessageDialog("无法打开浏览器",
+                "没有可用的下载地址。请手动打开手机浏览器，进入 GitHub 仓库 Releases 页面下载最新 APK。");
+            return;
+        }
+
+        try
+        {
+            var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(url)!);
+            intent.AddFlags(ActivityFlags.NewTask);
+            StartActivity(intent);
+        }
+        catch (Exception)
+        {
+            ShowMessageDialog("无法打开浏览器",
+                "没有找到可用的浏览器。请手动打开手机浏览器 → 进入 GitHub Releases 页面 → 找到最新版本并下载 APK：\n" + url);
+        }
     }
 
     private static void TryDeleteFile(string path)

@@ -9,7 +9,7 @@ namespace CheckinHub.Core.Services;
 /// </summary>
 public sealed class GameInfoService
 {
-    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(35);
+    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(120);
 
     private readonly AdapterRegistry _registry;
 
@@ -19,15 +19,37 @@ public sealed class GameInfoService
     }
 
     public async Task<IReadOnlyList<GameInfoSnapshot>> QueryAllAsync(
-        IReadOnlyList<AccountRecord> accounts, CancellationToken cancellationToken)
+        IReadOnlyList<AccountRecord> accounts,
+        CancellationToken cancellationToken,
+        Action<IReadOnlyList<GameInfoSnapshot>>? onPartial = null)
     {
         if (accounts.Count == 0)
             return Array.Empty<GameInfoSnapshot>();
 
-        // 不同账号通常分属不同平台，并行拉取以缩短等待；同一账号内部由适配器顺序请求，避免触发风控。
-        var tasks = accounts.Select(account => QueryAccountSafeAsync(account, cancellationToken)).ToArray();
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
-        return results.SelectMany(list => list).ToList();
+        // 不同账号通常分属不同平台，并行拉取以缩短等待；任一账号完成即可先交给界面展示。
+        // 同一账号内部由适配器顺序请求，避免触发风控。
+        var results = new IReadOnlyList<GameInfoSnapshot>[accounts.Count];
+        var tasks = new Task[accounts.Count];
+        for (var i = 0; i < accounts.Count; i++)
+        {
+            var index = i;
+            var account = accounts[i];
+            tasks[i] = QueryAccountAndReportAsync(account, index, results, onPartial, cancellationToken);
+        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return results.SelectMany(list => list ?? Array.Empty<GameInfoSnapshot>()).ToList();
+    }
+
+    private async Task QueryAccountAndReportAsync(
+        AccountRecord account,
+        int index,
+        IReadOnlyList<GameInfoSnapshot>[] results,
+        Action<IReadOnlyList<GameInfoSnapshot>>? onPartial,
+        CancellationToken cancellationToken)
+    {
+        var list = await QueryAccountSafeAsync(account, cancellationToken).ConfigureAwait(false);
+        results[index] = list;
+        onPartial?.Invoke(list);
     }
 
     private async Task<IReadOnlyList<GameInfoSnapshot>> QueryAccountSafeAsync(
@@ -54,13 +76,24 @@ public sealed class GameInfoService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new[] { Fallback(account, "读取超时，请稍后重试") };
+            return new[]
+            {
+                Fallback(account,
+                    $"读取超时：{account.Community.DisplayName()}（{AccountLabel(account)}）读取游戏内资源与活动超过 {AccountTimeout.TotalSeconds:0} 秒未返回，请稍后重试"),
+            };
         }
         catch (Exception ex)
         {
-            return new[] { Fallback(account, ex.Message) };
+            return new[]
+            {
+                Fallback(account,
+                    $"读取失败：{account.Community.DisplayName()}（{AccountLabel(account)}）读取游戏内资源与活动时出错：{ex.Message}"),
+            };
         }
     }
+
+    private static string AccountLabel(AccountRecord account)
+        => string.IsNullOrWhiteSpace(account.DisplayName) ? "未命名账号" : account.DisplayName.Trim();
 
     private static GameInfoSnapshot Fallback(AccountRecord account, string message)
     {

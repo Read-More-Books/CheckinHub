@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -34,6 +35,14 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     private const string LoginUserAgent = "Mozilla/5.0 (Linux; Android 12) Mobile miHoYoBBS/2.119.0";
     private const string BbsSalt = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v";
     private const string BbsBase = "https://bbs-api.miyoushe.com";
+    private const string DeviceFpApi = "https://public-data-api.mihoyo.com/device-fp/api/getFp";
+    private const string MiscCreateVerificationUrl = BbsBase + "/misc/api/createVerification?is_high=true";
+    private const string MiscVerifyVerificationUrl = BbsBase + "/misc/api/verifyVerification";
+    private const string MiscBbsVersion = "2.121.0";
+
+    private static readonly TimeSpan NoteChallengeReuseWindow = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan NoteVerifiedSuppressWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan NotePromptCooldown = TimeSpan.FromMinutes(3);
     private const string PassportRsaPublicKey =
         "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDDvekdPMHN3AYhm/vktJT+YJr7cI5DcsNKqdsx5DZX0gDuWFuIjzdwButrIYPNmRJ1G8ybDIF7oDW2eEpm5sMbL9zs9ExXCdvqrn51qELbqj0XxtMTIpaCHFSI50PfPpTFV9Xt/hmyVwokoOXFlAEgCn+QCgGs52bFoYMtyi+xEQIDAQAB";
 
@@ -67,10 +76,32 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     };
 
     private readonly Func<string> _deviceIdProvider;
+    private readonly ConcurrentDictionary<string, NoteVerificationState> _noteVerifyStates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _notePromptByAccount = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _captchaGate = new(1, 1);
     private string? _loginDeviceId;
     private string? _loginDeviceFp;
     private string? _loginDeviceName;
     private string? _loginDeviceModel;
+
+    private sealed class NoteVerificationState
+    {
+        public string Challenge = string.Empty;
+        public DateTimeOffset ChallengeExpires;
+        public DateTimeOffset SuppressUntil;
+    }
+
+    private enum NoteVerifyOutcome
+    {
+        None,
+        Verified,
+        Cancelled,
+        Failed,
+        Cooldown,
+        StillBlocked,
+    }
+
+    private readonly record struct NoteRequestResult(ApiResponse Response, NoteVerifyOutcome Outcome);
 
     public MiHoYoAdapter(Func<string> deviceIdProvider)
     {
@@ -929,7 +960,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         await EnsureCookieAsync(account, cancellationToken).ConfigureAwait(false);
         var cookie = account.Secret("cookie");
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = EnsureDeviceFp(account);
+        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(cookie))
             return snapshots;
 
@@ -966,7 +997,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             (InfoState State, string Error) noteResult;
             try
             {
-                var note = await RecordGetAsync(notePath, noteQuery, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                var noteOutcome = await QueryNoteWithVerificationAsync(
+                    account, role, biz, notePath, noteQuery, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                var note = noteOutcome.Response;
                 if (note.RetCode == 0)
                 {
                     noteResult = biz switch
@@ -979,7 +1012,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 }
                 else
                 {
-                    noteResult = DescribeNoteFailure(note);
+                    noteResult = DescribeNoteFailure(note, noteOutcome.Outcome);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1036,7 +1069,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         await EnsureCookieAsync(account, cancellationToken).ConfigureAwait(false);
         var cookie = account.Secret("cookie");
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = EnsureDeviceFp(account);
+        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(cookie))
             return snapshots;
 
@@ -1106,10 +1139,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return (InfoState.AuthExpired, "登录状态已过期，请重新登录");
         if (code == 1034)
             return (InfoState.VerificationRequired,
-                $"{modeName}被米游社验证系统阻挡（retcode 1034），请在米游社 App 完成「实时便笺」验证后重试");
+                $"{modeName}被米游社验证系统阻挡（retcode 1034）。请回到应用内刷新便笺，按提示完成官方极验验证后再查战绩");
         if (code is 10035 or 5003 or 10041)
             return (InfoState.VerificationRequired,
-                $"触发米游社安全验证（retcode {code}），请在米游社 App 完成「实时便笺」验证或稍后重试");
+                $"触发米游社安全验证（retcode {code}）。请回到应用内刷新便笺按提示完成验证，或稍后重试");
         if (code == 10102)
             return (InfoState.VerificationRequired,
                 $"该账号尚未开启实时便笺（retcode 10102），请在米游社 App 的「实时便笺」中开启后重试");
@@ -1440,17 +1473,425 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         string path, string body, string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
         => HttpUtil.PostJsonAsync(RecordBase + path, body, RecordHeaders(cookie, body, string.Empty, deviceId, deviceFp), cancellationToken);
 
-    private static (InfoState State, string Error) DescribeNoteFailure(ApiResponse response)
+    private static Task<ApiResponse> RecordGetWithChallengeAsync(
+        string path, string query, string cookie, string deviceId, string deviceFp, string challenge,
+        CancellationToken cancellationToken)
+    {
+        var headers = RecordHeaders(cookie, string.Empty, query, deviceId, deviceFp);
+        if (!string.IsNullOrEmpty(challenge))
+            headers["x-rpc-challenge"] = challenge;
+        var url = RecordBase + path + (string.IsNullOrEmpty(query) ? string.Empty : "?" + query);
+        return HttpUtil.GetAsync(url, headers, cancellationToken);
+    }
+
+    /// <summary>
+    /// 便笺请求：遇到 1034/10035 时按开源实现走官方极验验证，验证通过后带 x-rpc-challenge 重试。
+    /// 参考 TeyvatGuide / Snap.Hutao / paimon-webext / loveMys / MiyoQian（见 docs/android-note-verification-research.md）。
+    /// </summary>
+    private async Task<NoteRequestResult> QueryNoteWithVerificationAsync(
+        AccountRecord account, RoleInfo role, string biz, string path, string query,
+        string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
+    {
+        var first = await RecordGetAsync(path, query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        if (first.RetCode is not (1034 or 10035))
+            return new NoteRequestResult(first, NoteVerifyOutcome.None);
+
+        var key = $"{account.Id}|{role.Uid}|{biz}";
+        var state = _noteVerifyStates.GetOrAdd(key, _ => new NoteVerificationState());
+        var now = DateTimeOffset.Now;
+        var cachedChallenge = string.Empty;
+        lock (state)
+        {
+            if (!string.IsNullOrEmpty(state.Challenge) && now < state.ChallengeExpires)
+                cachedChallenge = state.Challenge;
+        }
+
+        if (cachedChallenge.Length > 0)
+        {
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            var reused = await RecordGetWithChallengeAsync(
+                path, query, cookie, deviceId, deviceFp, cachedChallenge, cancellationToken).ConfigureAwait(false);
+            if (reused.RetCode is not (1034 or 10035))
+            {
+                lock (state)
+                {
+                    state.Challenge = string.Empty;
+                    state.SuppressUntil = DateTimeOffset.Now + NoteVerifiedSuppressWindow;
+                }
+                return new NoteRequestResult(reused, NoteVerifyOutcome.Verified);
+            }
+
+            lock (state)
+                state.Challenge = string.Empty;
+        }
+
+        if (CaptchaSolver == null)
+            return new NoteRequestResult(first, NoteVerifyOutcome.None);
+
+        now = DateTimeOffset.Now;
+        bool suppressed;
+        lock (state)
+            suppressed = now < state.SuppressUntil;
+        var lastPrompt = _notePromptByAccount.GetOrAdd(account.Id, DateTimeOffset.MinValue);
+        if (suppressed || now - lastPrompt < NotePromptCooldown)
+            return new NoteRequestResult(first, NoteVerifyOutcome.Cooldown);
+
+        _notePromptByAccount[account.Id] = now;
+        lock (state)
+        {
+            state.SuppressUntil = now + NotePromptCooldown;
+        }
+
+        string? challenge;
+        var cancelled = false;
+        try
+        {
+            (challenge, cancelled) = await RequestNoteVerificationChallengeAsync(
+                account, biz, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            challenge = null;
+        }
+
+        if (string.IsNullOrWhiteSpace(challenge))
+        {
+            lock (state)
+                state.SuppressUntil = DateTimeOffset.Now + NotePromptCooldown;
+            return new NoteRequestResult(first, cancelled ? NoteVerifyOutcome.Cancelled : NoteVerifyOutcome.Failed);
+        }
+
+        await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+        var retried = await RecordGetWithChallengeAsync(
+            path, query, cookie, deviceId, deviceFp, challenge, cancellationToken).ConfigureAwait(false);
+        if (retried.RetCode is not (1034 or 10035))
+        {
+            lock (state)
+            {
+                state.Challenge = challenge;
+                state.ChallengeExpires = DateTimeOffset.Now + NoteChallengeReuseWindow;
+                state.SuppressUntil = DateTimeOffset.Now + NoteVerifiedSuppressWindow;
+            }
+            return new NoteRequestResult(retried, NoteVerifyOutcome.Verified);
+        }
+
+        lock (state)
+        {
+            state.Challenge = string.Empty;
+            state.SuppressUntil = DateTimeOffset.Now + NotePromptCooldown;
+        }
+        return new NoteRequestResult(retried, NoteVerifyOutcome.StillBlocked);
+    }
+
+    private async Task<(string? Challenge, bool Cancelled)> RequestNoteVerificationChallengeAsync(
+        AccountRecord account, string biz, string cookie, string deviceId, string deviceFp, CancellationToken ct)
+    {
+        var solver = CaptchaSolver;
+        if (solver == null)
+            return (null, false);
+
+        // 1) card/wapi：Snap.Hutao / paimon-webext / loveMys 的做法（原神带 challenge_path）。
+        try
+        {
+            var query = "is_high=true";
+            var headers = RecordHeaders(cookie, string.Empty, query, deviceId, deviceFp);
+            ApplyChallengeHeaders(headers, biz);
+            var create = await HttpUtil.GetAsync(
+                $"{RecordBase}/game_record/app/card/wapi/createVerification?{query}", headers, ct).ConfigureAwait(false);
+            if (create.RetCode == 0 && TryNormalizeCaptchaData(create.Json?["data"], out var dataJson, out var isV4))
+            {
+                var result = await SolveAndVerifyNoteAsync(
+                    solver, "card", account, biz, cookie, deviceId, deviceFp, dataJson, isV4, ct).ConfigureAwait(false);
+                if (result.Challenge != null || result.Cancelled)
+                    return result;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // card/wapi 失败时尝试 misc/api
+        }
+
+        // 2) bbs misc/api：TeyvatGuide / MiyoQian 的做法（签名 Cookie + BBS 请求头）。
+        try
+        {
+            var signCookie = BuildSignCookie(account, cookie);
+            if (signCookie.Length > 0)
+            {
+                var headers = BuildMiscVerificationHeaders(signCookie, deviceId, deviceFp, string.Empty);
+                var create = await HttpUtil.GetAsync(MiscCreateVerificationUrl, headers, ct).ConfigureAwait(false);
+                if (create.RetCode == 0 && TryNormalizeCaptchaData(create.Json?["data"], out var dataJson, out var isV4))
+                {
+                    return await SolveAndVerifyNoteAsync(
+                        solver, "misc", account, biz, cookie, deviceId, deviceFp, dataJson, isV4, ct).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 验证初始化失败按未完成处理
+        }
+
+        return (null, false);
+    }
+
+    private async Task<(string? Challenge, bool Cancelled)> SolveAndVerifyNoteAsync(
+        Func<PhoneCaptchaChallenge, CancellationToken, Task<string?>> solver,
+        string channel, AccountRecord account, string biz, string cookie,
+        string deviceId, string deviceFp, string dataJson, bool isV4, CancellationToken ct)
+    {
+        string? solvedJson;
+        await _captchaGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            solvedJson = await solver(new PhoneCaptchaChallenge
+            {
+                SessionId = string.Empty,
+                MmtType = 0,
+                DataJson = dataJson,
+                Provider = "miHoYo",
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _captchaGate.Release();
+        }
+
+        if (string.IsNullOrWhiteSpace(solvedJson))
+            return (null, true);
+
+        JsonNode? solved;
+        try
+        {
+            solved = JsonNode.Parse(solvedJson);
+        }
+        catch
+        {
+            return (null, false);
+        }
+        var verifyBody = BuildVerificationBody(solved, isV4);
+        if (verifyBody == null)
+            return (null, false);
+        var bodyText = verifyBody.ToJsonString();
+
+        string? challenge = null;
+        if (channel == "card")
+        {
+            var headers = RecordHeaders(cookie, bodyText, string.Empty, deviceId, deviceFp);
+            ApplyChallengeHeaders(headers, biz);
+            var verify = await HttpUtil.PostJsonAsync(
+                $"{RecordBase}/game_record/app/card/wapi/verifyVerification", bodyText, headers, ct).ConfigureAwait(false);
+            if (verify.RetCode == 0)
+                challenge = Str(verify.Json?["data"]?["challenge"]);
+        }
+        else
+        {
+            var signCookie = BuildSignCookie(account, cookie);
+            if (signCookie.Length > 0)
+            {
+                var headers = BuildMiscVerificationHeaders(signCookie, deviceId, deviceFp, bodyText);
+                var verify = await HttpUtil.PostJsonAsync(MiscVerifyVerificationUrl, bodyText, headers, ct).ConfigureAwait(false);
+                if (verify.RetCode == 0)
+                    challenge = Str(verify.Json?["data"]?["challenge"]);
+            }
+        }
+
+        if (string.IsNullOrEmpty(challenge))
+        {
+            // 主通道没拿到 challenge 时用另一通道再验一次（同一份极验回执，不重复弹窗）。
+            if (channel == "card")
+            {
+                var signCookie = BuildSignCookie(account, cookie);
+                if (signCookie.Length > 0)
+                {
+                    var headers = BuildMiscVerificationHeaders(signCookie, deviceId, deviceFp, bodyText);
+                    var verify = await HttpUtil.PostJsonAsync(MiscVerifyVerificationUrl, bodyText, headers, ct).ConfigureAwait(false);
+                    if (verify.RetCode == 0)
+                        challenge = Str(verify.Json?["data"]?["challenge"]);
+                }
+            }
+            else
+            {
+                var headers = RecordHeaders(cookie, bodyText, string.Empty, deviceId, deviceFp);
+                ApplyChallengeHeaders(headers, biz);
+                var verify = await HttpUtil.PostJsonAsync(
+                    $"{RecordBase}/game_record/app/card/wapi/verifyVerification", bodyText, headers, ct).ConfigureAwait(false);
+                if (verify.RetCode == 0)
+                    challenge = Str(verify.Json?["data"]?["challenge"]);
+            }
+        }
+
+        return (string.IsNullOrEmpty(challenge) ? null : challenge, false);
+    }
+
+    private static void ApplyChallengeHeaders(Dictionary<string, string> headers, string biz)
+    {
+        if (biz == "hk4e_cn")
+        {
+            headers["x-rpc-challenge_game"] = "2";
+            headers["x-rpc-challenge_path"] = $"{RecordBase}/game_record/app/genshin/api/dailyNote";
+        }
+        else if (biz == "hkrpg_cn")
+        {
+            headers["x-rpc-challenge_game"] = "6";
+        }
+    }
+
+    private static bool TryNormalizeCaptchaData(JsonNode? data, out string dataJson, out bool isV4)
+    {
+        dataJson = "{}";
+        isV4 = false;
+        if (data == null)
+            return false;
+        var gt = Str(data["gt"]);
+        var challenge = Str(data["challenge"]);
+        var captchaId = Str(data["captcha_id"]);
+        var riskType = Str(data["risk_type"]);
+        if (gt.Length > 0 && challenge.Length > 0)
+        {
+            var v3 = new JsonObject { ["gt"] = gt, ["challenge"] = challenge };
+            if (riskType.Length > 0)
+                v3["risk_type"] = riskType;
+            dataJson = v3.ToJsonString();
+            return true;
+        }
+
+        // v4 返回 captcha_id/risk_type（gt 和 challenge 为空），Android 层以"有 challenge"判断 v3。
+        var id = captchaId.Length > 0 ? captchaId : (riskType.Length > 0 ? gt : string.Empty);
+        if (id.Length == 0)
+            return false;
+        isV4 = true;
+        var v4 = new JsonObject { ["gt"] = id };
+        if (riskType.Length > 0)
+            v4["risk_type"] = riskType;
+        dataJson = v4.ToJsonString();
+        return true;
+    }
+
+    private static JsonObject? BuildVerificationBody(JsonNode? solved, bool isV4)
+    {
+        if (solved == null)
+            return null;
+        if (isV4)
+        {
+            var lot = Str(solved["lot_number"]);
+            var output = Str(solved["captcha_output"]);
+            var pass = Str(solved["pass_token"]);
+            var gen = Str(solved["gen_time"]);
+            if (lot.Length == 0 || output.Length == 0 || pass.Length == 0 || gen.Length == 0)
+                return null;
+            return new JsonObject
+            {
+                ["captcha_version"] = "v4",
+                ["lot_number"] = lot,
+                ["captcha_output"] = output,
+                ["pass_token"] = pass,
+                ["gen_time"] = gen,
+            };
+        }
+
+        var challenge = Str(solved["geetest_challenge"]);
+        var validate = Str(solved["geetest_validate"]);
+        var seccode = Str(solved["geetest_seccode"]);
+        if (challenge.Length == 0 || validate.Length == 0)
+            return null;
+        if (seccode.Length == 0)
+            seccode = validate + "|jordan";
+        return new JsonObject
+        {
+            ["geetest_challenge"] = challenge,
+            ["geetest_validate"] = validate,
+            ["geetest_seccode"] = seccode,
+        };
+    }
+
+    private static string BuildSignCookie(AccountRecord account, string cookie)
+    {
+        var dict = ParseCookie(cookie);
+        var stoken = account.Secret("stoken");
+        if (stoken.Length == 0)
+            stoken = Pick(dict, "stoken_v2", "stoken");
+        var uid = account.Secret("uid");
+        if (uid.Length == 0)
+            uid = Pick(dict, "stuid_v2", "stuid", "ltuid_v2", "ltuid", "account_id_v2", "account_id");
+        var mid = account.Secret("mid");
+        if (mid.Length == 0)
+            mid = Pick(dict, "mid_v2", "ltmid_v2", "account_mid_v2", "mid");
+        if (stoken.Length == 0 || uid.Length == 0)
+            return string.Empty;
+        var parts = new List<string> { $"stuid={uid}", $"stoken={stoken}" };
+        if (mid.Length > 0)
+            parts.Add($"mid={mid}");
+        parts.Sort(StringComparer.Ordinal);
+        return string.Join(";", parts) + ";";
+    }
+
+    private static Dictionary<string, string> BuildMiscVerificationHeaders(
+        string signCookie, string deviceId, string deviceFp, string body)
+    {
+        // 与 TeyvatGuide getRequestHeader 保持一致：PC UA + X4 盐；create 用 sign 风格 DS，verify 用带 body 的 DS。
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Content-Type"] = "application/json",
+            ["User-Agent"] = $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) miHoYoBBS/{MiscBbsVersion}",
+            ["x-rpc-app_version"] = MiscBbsVersion,
+            ["x-rpc-client_type"] = "5",
+            ["X-Requested-With"] = "com.mihoyo.hyperion",
+            ["Referer"] = "https://webstatic.mihoyo.com",
+            ["x-rpc-device_id"] = deviceId,
+            ["Cookie"] = signCookie,
+            ["DS"] = body.Length == 0 ? SignDs(RecordSalt) : Ds2(RecordSalt, body, string.Empty),
+        };
+        if (!string.IsNullOrEmpty(deviceFp))
+            headers["x-rpc-device_fp"] = deviceFp;
+        return headers;
+    }
+
+    private static string SignDs(string salt)
+    {
+        var t = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var r = RandomString(6);
+        var hash = Crypto.Md5Hex($"salt={salt}&t={t}&r={r}");
+        return $"{t},{r},{hash}";
+    }
+
+    private static (InfoState State, string Error) DescribeNoteFailure(
+        ApiResponse response, NoteVerifyOutcome outcome = NoteVerifyOutcome.None)
     {
         var code = response.RetCode;
         if (IsAuthError(code))
             return (InfoState.AuthExpired, "登录状态已过期，请重新登录");
-        if (code == 1034)
+        if (code is 1034 or 10035)
+        {
+            return outcome switch
+            {
+                NoteVerifyOutcome.Cancelled => (InfoState.VerificationRequired,
+                    $"米游社要求完成一次人机验证（retcode {code}），用于确认本次访问不是异常流量。在应用内刷新便笺会弹出官方极验验证层，完成即可读取；本次已取消，约 3 分钟内不会重复弹出，稍后刷新可再次验证。若多次仍失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
+                NoteVerifyOutcome.Failed => (InfoState.VerificationRequired,
+                    $"米游社要求完成一次人机验证（retcode {code}），用于确认本次访问不是异常流量。在应用内刷新便笺会弹出官方极验验证层，完成即可读取；本次验证未通过，约 3 分钟内不会重复弹出，请稍后刷新重试。若多次仍失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
+                NoteVerifyOutcome.Cooldown => (InfoState.VerificationRequired,
+                    $"米游社仍要求人机验证（retcode {code}），短时间内不重复弹出验证层。请稍后刷新重试；若持续失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
+                NoteVerifyOutcome.StillBlocked => (InfoState.VerificationRequired,
+                    $"已在应用内完成极验验证，但米游社仍返回 retcode {code}。这通常说明服务端强制要求官方 App 客户端环境，本应用无法绕过；可稍后重试或改用官方客户端查看。"),
+                _ => (InfoState.VerificationRequired,
+                    $"米游社要求完成一次人机验证（retcode {code}）。请回到应用内打开总览并刷新便笺，按提示完成极验验证后即可读取，无需打开米游社 App。"),
+            };
+        }
+        if (code is 5003 or 10041)
             return (InfoState.VerificationRequired,
-                "实时便笺被米游社验证系统阻挡（retcode 1034），请在米游社 App 打开「实时便笺」完成验证后重试");
-        if (code is 10035 or 5003 or 10041)
-            return (InfoState.VerificationRequired,
-                $"触发米游社安全验证（retcode {code}），请在米游社 App 打开「实时便笺」完成验证或稍后重试");
+                $"米游社账号风控/异常（retcode {code}），请稍后重试或到米游社 App 查看账号状态");
         if (code == 10102)
             return (InfoState.VerificationRequired,
                 "该账号尚未开启实时便笺（retcode 10102），请在米游社 App 的「实时便笺」中开启后重试");
@@ -1962,6 +2403,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                         detail = $"探索 {percent:0.#}%";
                 }
 
+                var actIcon = Str(obj["icon"]);
+                if (actIcon.Length == 0)
+                    actIcon = Str(obj["hard_challenge_detail"]?["icon"]);
                 events.Add(new ProgressStat
                 {
                     Label = name,
@@ -1969,6 +2413,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = detail,
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
+                    IconUrl = InfoText.NormalizeImageUrl(actIcon),
                 });
             }
         }
@@ -1996,6 +2441,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = finished ? "本期已完成" : "进行中",
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
+                    IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
                 });
             }
         }
@@ -2061,6 +2507,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = detail,
                     StartTimestamp = start,
                     EndTimestamp = end,
+                    IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
                 });
             }
         }
@@ -2137,6 +2584,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Detail = max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
                 StartTimestamp = start,
                 EndTimestamp = end,
+                IconUrl = InfoText.NormalizeImageUrl(Str(obj["icon"])),
             });
         }
 
@@ -2586,6 +3034,57 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         }
 
         return fp;
+    }
+
+    /// <summary>
+    /// 参考 Miao-Yunzai / Starward / xiaoyao-cvs-plugin：便笺前先用服务端下发的设备指纹，
+    /// 每个账号持久化一次，减少因设备指纹异常触发的 1034/10035。
+    /// </summary>
+    private async Task<string> EnsureServerDeviceFpAsync(
+        AccountRecord account, string deviceId, CancellationToken cancellationToken)
+    {
+        var existing = account.MetaValue("deviceFp");
+        if (!string.IsNullOrWhiteSpace(existing) && account.MetaValue("deviceFpServer") == "1")
+            return existing;
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            var upperDevice = deviceId.ToUpperInvariant();
+            var ext = "{\"proxyStatus\":\"0\",\"accelerometer\":\"-0.159515x-0.830887x-0.682495\",\"ramCapacity\":\"3746\",\"IDFV\":\""
+                      + upperDevice
+                      + "\",\"gyroscope\":\"-0.191951x-0.112927x0.632637\",\"isJailBreak\":\"0\",\"model\":\"iPhone12,5\",\"ramRemain\":\"115\",\"chargeStatus\":\"1\",\"networkType\":\"WIFI\",\"vendor\":\"--\",\"osVersion\":\"17.0.2\",\"batteryStatus\":\"50\",\"screenSize\":\"414x896\",\"cpuCores\":\"6\",\"appMemory\":\"55\",\"romCapacity\":\"488153\",\"romRemain\":\"157348\",\"cpuType\":\"CPU_TYPE_ARM64\",\"magnetometer\":\"-84.426331x-89.708435x-37.117889\"}";
+            var body = "{\"seed_id\":" + JsonSerializer.Serialize(Guid.NewGuid().ToString())
+                       + ",\"device_id\":" + JsonSerializer.Serialize(upperDevice)
+                       + ",\"platform\":\"1\",\"seed_time\":"
+                       + JsonSerializer.Serialize(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString())
+                       + ",\"ext_fields\":" + JsonSerializer.Serialize(ext)
+                       + ",\"app_name\":\"bbs_cn\",\"device_fp\":\"38d7ee834d1e9\"}";
+            var headers = new Dictionary<string, string>
+            {
+                ["User-Agent"] = "okhttp/4.9.3",
+                ["Accept"] = "application/json",
+            };
+            var response = await HttpUtil.PostJsonAsync(DeviceFpApi, body, headers, timeout.Token).ConfigureAwait(false);
+            var serverFp = Str(response.Json?["data"]?["device_fp"]);
+            if (serverFp.Length > 0)
+            {
+                account.Meta["deviceFp"] = serverFp;
+                account.Meta["deviceFpServer"] = "1";
+                return serverFp;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 取不到服务端指纹时继续用账号已有指纹，不阻断便笺
+        }
+
+        return EnsureDeviceFp(account);
     }
 
     private async Task EnsureCookieAsync(AccountRecord account, CancellationToken cancellationToken)

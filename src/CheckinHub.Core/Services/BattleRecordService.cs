@@ -6,7 +6,7 @@ namespace CheckinHub.Core.Services;
 /// <summary>拉取各账号角色的深渊 / 终局战绩。只向实现 <see cref="IBattleRecordProvider"/> 的适配器请求。</summary>
 public sealed class BattleRecordService
 {
-    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(35);
+    private static readonly TimeSpan AccountTimeout = TimeSpan.FromSeconds(120);
 
     private readonly AdapterRegistry _registry;
 
@@ -16,14 +16,35 @@ public sealed class BattleRecordService
     }
 
     public async Task<IReadOnlyList<BattleRecordSnapshot>> QueryAllAsync(
-        IReadOnlyList<AccountRecord> accounts, CancellationToken cancellationToken)
+        IReadOnlyList<AccountRecord> accounts,
+        CancellationToken cancellationToken,
+        Action<IReadOnlyList<BattleRecordSnapshot>>? onPartial = null)
     {
         if (accounts.Count == 0)
             return Array.Empty<BattleRecordSnapshot>();
 
-        var tasks = accounts.Select(account => QueryAccountSafeAsync(account, cancellationToken)).ToArray();
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
-        return results.SelectMany(list => list).ToList();
+        var results = new IReadOnlyList<BattleRecordSnapshot>[accounts.Count];
+        var tasks = new Task[accounts.Count];
+        for (var i = 0; i < accounts.Count; i++)
+        {
+            var index = i;
+            var account = accounts[i];
+            tasks[i] = QueryAccountAndReportAsync(account, index, results, onPartial, cancellationToken);
+        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return results.SelectMany(list => list ?? Array.Empty<BattleRecordSnapshot>()).ToList();
+    }
+
+    private async Task QueryAccountAndReportAsync(
+        AccountRecord account,
+        int index,
+        IReadOnlyList<BattleRecordSnapshot>[] results,
+        Action<IReadOnlyList<BattleRecordSnapshot>>? onPartial,
+        CancellationToken cancellationToken)
+    {
+        var list = await QueryAccountSafeAsync(account, cancellationToken).ConfigureAwait(false);
+        results[index] = list;
+        onPartial?.Invoke(list);
     }
 
     private async Task<IReadOnlyList<BattleRecordSnapshot>> QueryAccountSafeAsync(
@@ -50,13 +71,24 @@ public sealed class BattleRecordService
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new[] { Fallback(account, "读取战绩超时，请稍后重试") };
+            return new[]
+            {
+                Fallback(account,
+                    $"读取战绩超时：{account.Community.DisplayName()}（{AccountLabel(account)}）超过 {AccountTimeout.TotalSeconds:0} 秒未返回，请稍后重试"),
+            };
         }
         catch (Exception ex)
         {
-            return new[] { Fallback(account, ex.Message) };
+            return new[]
+            {
+                Fallback(account,
+                    $"读取战绩失败：{account.Community.DisplayName()}（{AccountLabel(account)}）：{ex.Message}"),
+            };
         }
     }
+
+    private static string AccountLabel(AccountRecord account)
+        => string.IsNullOrWhiteSpace(account.DisplayName) ? "未命名账号" : account.DisplayName.Trim();
 
     private static BattleRecordSnapshot Fallback(AccountRecord account, string message)
     {

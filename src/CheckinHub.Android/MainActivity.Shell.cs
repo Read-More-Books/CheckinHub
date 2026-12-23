@@ -857,8 +857,12 @@ public partial class MainActivity
         UpdateSlowStripLayout();
         var text = _validationNotice switch
         {
-            "slow" => "网络较慢，正在后台校验登录状态；你可以先查看本地数据。",
-            "timeout" => "校验超时，当前显示上次缓存的状态。",
+            "slow" => string.IsNullOrWhiteSpace(_validationDetail)
+                ? "网络较慢，正在后台校验登录状态；你可以先查看本地数据。"
+                : _validationDetail,
+            "timeout" => string.IsNullOrWhiteSpace(_validationDetail)
+                ? "登录态校验超时，当前显示上次缓存的状态。"
+                : _validationDetail,
             "offline" => "当前离线，已显示本地数据。",
             _ => null,
         };

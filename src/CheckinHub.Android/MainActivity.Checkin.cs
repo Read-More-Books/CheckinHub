@@ -72,6 +72,87 @@ public partial class MainActivity
         await ValidateAccountsAsync(_profile.Accounts.ToList(), silent);
     }
 
+    private enum ValidationOutcome
+    {
+        LoggedIn,
+        Expired,
+        Failed,
+        Timeout,
+    }
+
+    private string _validationDetail = string.Empty;
+    private static readonly TimeSpan PerAccountValidationTimeout = TimeSpan.FromSeconds(15);
+
+    private async Task<(ValidationOutcome Outcome, string Detail)> ValidateAccountForDisplayAsync(
+        AccountRecord account, TimeSpan timeout, CancellationToken globalToken)
+    {
+        SetSession(account.Id, SessionPhase.Validating, "校验中…");
+        var adapter = _registry.Get(account.Community);
+        using var timeoutCts = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(globalToken, timeoutCts.Token);
+        try
+        {
+            var validateTask = adapter.ValidateAsync(account, linked.Token);
+            var delayTask = Task.Delay(Timeout.Infinite, linked.Token);
+            var completed = await Task.WhenAny(validateTask, delayTask);
+            if (completed != validateTask)
+            {
+                if (globalToken.IsCancellationRequested)
+                    throw new OperationCanceledException(globalToken);
+                SetSession(account.Id, SessionPhase.Failed, "校验超时");
+                return (ValidationOutcome.Timeout, "登录态校验");
+            }
+
+            var check = await validateTask;
+            if (globalToken.IsCancellationRequested)
+                throw new OperationCanceledException(globalToken);
+            if (check.Valid)
+            {
+                if (!string.IsNullOrWhiteSpace(check.DisplayName))
+                    account.DisplayName = check.DisplayName;
+                if (!string.IsNullOrWhiteSpace(check.Identity))
+                    account.Identity = check.Identity;
+                if (check.Roles.Count > 0)
+                {
+                    account.Roles = MergeRoles(account.Roles, check.Roles);
+                    account.Meta.Remove("roleError");
+                }
+                SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                return (ValidationOutcome.LoggedIn, "登录态校验");
+            }
+
+            SetSession(account.Id, SessionPhase.Expired, "登录已过期");
+            account.LastCheckinSummary = check.Message;
+            return (ValidationOutcome.Expired, "登录态校验");
+        }
+        catch (OperationCanceledException) when (globalToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            SetSession(account.Id, SessionPhase.Failed, "校验超时");
+            return (ValidationOutcome.Timeout, "登录态校验");
+        }
+        catch (Exception ex)
+        {
+            SetSession(account.Id, SessionPhase.Failed, "校验失败");
+            account.LastCheckinSummary = ex.Message;
+            return (ValidationOutcome.Failed, ex.Message);
+        }
+    }
+
+    private void RestoreOneSession(Dictionary<string, SessionState?> previousStates, string accountId)
+    {
+        if (previousStates.TryGetValue(accountId, out var state))
+        {
+            if (state == null)
+                _sessionState.Remove(accountId);
+            else
+                _sessionState[accountId] = state;
+        }
+    }
+
     private async Task ValidateAccountsAsync(IReadOnlyList<AccountRecord> accounts, bool silent = false)
     {
         if (_running)
@@ -93,15 +174,18 @@ public partial class MainActivity
 
         _validating = true;
         _validationNotice = null;
+        _validationDetail = string.Empty;
         _singleValidationAccountId = null;
         _validationRetry = false;
         var generation = ++_validationGeneration;
-        var previousStates = accounts.ToDictionary(
+        var list = accounts.ToList();
+        var previousStates = list.ToDictionary(
             a => a.Id,
             a => _sessionState.TryGetValue(a.Id, out var state) ? state : null);
 
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var cts = new CancellationTokenSource();
         _validationCts = cts;
+        SetStatus($"正在并行校验 {list.Count} 个账号的登录态…");
         RenderPage();
 
         if (!IsNetworkAvailable())
@@ -112,12 +196,14 @@ public partial class MainActivity
             _validationGeneration++;
             cts.Dispose();
             _validationNotice = "offline";
+            _validationDetail = string.Empty;
             SetStatus("当前离线，已显示本地数据");
             UpdateStatusBar();
             RenderPage();
             return;
         }
 
+        var pendingNames = string.Join("、", list.Select(a => $"{a.Community.DisplayName()}（{AccountName(a)}）"));
         _root.PostDelayed(() =>
         {
             if (generation != _validationGeneration || !_validating)
@@ -125,47 +211,62 @@ public partial class MainActivity
             if (_validationNotice == null)
             {
                 _validationNotice = "slow";
+                _validationDetail = $"正在等待登录态校验：{pendingNames}（单账号最长 {PerAccountValidationTimeout.TotalSeconds:0} 秒）";
                 UpdateStatusBar();
+                RenderPage();
             }
         }, 2000);
 
-        var list = accounts.ToList();
-        var timedOut = false;
+        var tasks = list
+            .Select(account => new
+            {
+                Account = account,
+                Task = ValidateAccountForDisplayAsync(account, PerAccountValidationTimeout, cts.Token),
+            })
+            .ToList();
+        var timedOut = new List<string>();
+        var failed = new List<string>();
+        var completed = 0;
         var retryRequested = false;
         try
         {
-            var index = 0;
-            foreach (var account in list)
+            while (tasks.Count > 0)
             {
-                if (cts.IsCancellationRequested)
-                    break;
-                index++;
-                SetStatus($"正在校验登录态 {index}/{list.Count}：{AccountName(account)}");
-                UpdateStatusBar();
-                await ValidateAccountAsync(account, cts.Token);
+                var done = await Task.WhenAny(tasks.Select(item => item.Task));
+                var entry = tasks.First(item => item.Task == done);
+                tasks.Remove(entry);
+                var result = await done;
+                var account = entry.Account;
+                completed++;
+                if (result.Outcome == ValidationOutcome.Timeout)
+                {
+                    RestoreOneSession(previousStates, account.Id);
+                    timedOut.Add($"{account.Community.DisplayName()}（{AccountName(account)}）");
+                }
+                else if (result.Outcome == ValidationOutcome.Failed)
+                {
+                    failed.Add($"{account.Community.DisplayName()}（{AccountName(account)}）");
+                }
+
                 if (generation != _validationGeneration)
                     return;
-                RenderPage();
+                _store.Save(_profile);
+                if (completed < list.Count)
+                {
+                    SetStatus($"已校验 {completed}/{list.Count}：{account.Community.DisplayName()} {AccountName(account)} {OutcomeText(result.Outcome)}");
+                    UpdateStatusBar();
+                    RenderPage();
+                }
             }
         }
         catch (OperationCanceledException)
         {
             if (_validationRetry)
                 retryRequested = true;
-            else
-                timedOut = true;
         }
 
         if (generation != _validationGeneration)
             return;
-
-        if (!timedOut && !retryRequested && cts.IsCancellationRequested)
-        {
-            if (_validationRetry)
-                retryRequested = true;
-            else
-                timedOut = true;
-        }
 
         _validating = false;
         _validationCts = null;
@@ -176,31 +277,46 @@ public partial class MainActivity
             RestoreSessions(previousStates);
             _validationRetry = false;
             _validationNotice = null;
+            _validationDetail = string.Empty;
             UpdateStatusBar();
             RenderPage();
             _ = ValidateAllAsync(silent);
             return;
         }
 
-        if (timedOut)
+        if (timedOut.Count > 0)
         {
-            RestoreSessions(previousStates);
             _validationNotice = "timeout";
-            SetStatus("校验超时 · 当前显示上次缓存状态");
+            _validationDetail = $"登录态校验超时：{string.Join("、", timedOut)}（单账号 {PerAccountValidationTimeout.TotalSeconds:0} 秒未返回）"
+                                + "；其余平台已更新，超时平台暂显示上次缓存状态";
+            if (failed.Count > 0)
+                _validationDetail += $"；另有校验失败：{string.Join("、", failed)}";
+            SetStatus(_validationDetail);
             UpdateStatusBar();
             RenderPage();
             return;
         }
 
         _validationNotice = null;
-        _store.Save(_profile);
+        _validationDetail = string.Empty;
         _lastValidationAt = DateTimeOffset.Now;
+        _store.Save(_profile);
         var valid = list.Count(a =>
             _sessionState.TryGetValue(a.Id, out var s) && s.Phase == SessionPhase.LoggedIn);
-        SetStatus($"登录态校验完成：{valid}/{list.Count} 个账号在线 · {DateTime.Now:HH:mm:ss}");
+        SetStatus($"登录态校验完成：{valid}/{list.Count} 个账号在线"
+                  + (failed.Count > 0 ? $" · 失败 {failed.Count} 个" : string.Empty)
+                  + $" · {DateTime.Now:HH:mm:ss}");
         UpdateStatusBar();
         RenderPage();
     }
+
+    private static string OutcomeText(ValidationOutcome outcome) => outcome switch
+    {
+        ValidationOutcome.LoggedIn => "在线",
+        ValidationOutcome.Expired => "登录已过期",
+        ValidationOutcome.Timeout => "超时",
+        _ => "校验失败",
+    };
 
     private void RestoreSessions(Dictionary<string, SessionState?> previousStates)
     {
@@ -272,14 +388,15 @@ public partial class MainActivity
             return;
         _validating = true;
         _validationNotice = null;
+        _validationDetail = string.Empty;
         _singleValidationAccountId = account.Id;
         _validationRetry = false;
         var generation = ++_validationGeneration;
-        var previousStates = new Dictionary<string, SessionState?>();
-        foreach (var item in _profile.Accounts)
-            previousStates[item.Id] = _sessionState.TryGetValue(item.Id, out var state) ? state : null;
+        var previousStates = _profile.Accounts.ToDictionary(
+            a => a.Id,
+            a => _sessionState.TryGetValue(a.Id, out var state) ? state : null);
 
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var cts = new CancellationTokenSource();
         _validationCts = cts;
         SetStatus($"正在校验登录态：{AccountName(account)}");
         UpdateStatusBar();
@@ -293,6 +410,7 @@ public partial class MainActivity
             _validationGeneration++;
             cts.Dispose();
             _validationNotice = "offline";
+            _validationDetail = string.Empty;
             SetStatus("当前离线，已显示本地数据");
             UpdateStatusBar();
             RenderPage();
@@ -306,61 +424,57 @@ public partial class MainActivity
             if (_validationNotice == null)
             {
                 _validationNotice = "slow";
+                _validationDetail = $"正在等待登录态校验：{account.Community.DisplayName()}（{AccountName(account)}）";
                 UpdateStatusBar();
+                RenderPage();
             }
         }, 2000);
 
-        var timedOut = false;
+        var outcome = ValidationOutcome.Timeout;
         var retryRequested = false;
         try
         {
-            await ValidateAccountAsync(account, cts.Token);
+            var result = await ValidateAccountForDisplayAsync(account, PerAccountValidationTimeout, cts.Token);
+            outcome = result.Outcome;
         }
         catch (OperationCanceledException)
         {
-            if (_validationRetry)
-                retryRequested = true;
-            else
-                timedOut = true;
+            retryRequested = _validationRetry;
         }
 
         if (generation != _validationGeneration)
             return;
 
-        if (!timedOut && !retryRequested && cts.IsCancellationRequested)
-        {
-            if (_validationRetry)
-                retryRequested = true;
-            else
-                timedOut = true;
-        }
-
         _validating = false;
         _validationCts = null;
+        var canceledByRetry = cts.IsCancellationRequested;
         cts.Dispose();
 
-        if (retryRequested)
+        if (retryRequested || (canceledByRetry && _validationRetry))
         {
             RestoreSessions(previousStates);
             _validationRetry = false;
             _validationNotice = null;
+            _validationDetail = string.Empty;
             UpdateStatusBar();
             RenderPage();
             _ = ValidateSelectedAccountAsync(account);
             return;
         }
 
-        if (timedOut)
+        if (outcome == ValidationOutcome.Timeout)
         {
             RestoreSessions(previousStates);
             _validationNotice = "timeout";
-            SetStatus("校验超时 · 当前显示上次缓存状态");
+            _validationDetail = $"{account.Community.DisplayName()}（{AccountName(account)}）登录态校验超时（{PerAccountValidationTimeout.TotalSeconds:0} 秒未返回）；当前显示上次缓存状态";
+            SetStatus(_validationDetail);
             UpdateStatusBar();
             RenderPage();
             return;
         }
 
         _validationNotice = null;
+        _validationDetail = string.Empty;
         _lastValidationAt = DateTimeOffset.Now;
         _store.Save(_profile);
         SetStatus($"登录态校验完成：{AccountName(account)} · {DateTime.Now:HH:mm:ss}");

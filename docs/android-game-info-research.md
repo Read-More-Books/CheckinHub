@@ -395,3 +395,44 @@
 - [x] 9. 构建与 APK 校验：Core 与 Android Debug 均 0 警告 0 错误；`dist/android/CheckinHub-1.0.3.apk` 与最新 `bin/Debug/.../com.checkinhub.app-Signed.apk` SHA-256 一致
 
 下一步：无（本轮 7 项核实与接入均已完成）。
+
+---
+
+## 10. 1.0.6 进度记录（2026-12-23）
+
+### 10.1 四条反馈的根因与改法
+
+1. **「校验超时，当前显示上次缓存的状态」**
+   - 根因：`MainActivity.Checkin.cs` 的 `ValidateAccountsAsync` 使用全局 `CancellationTokenSource(6s)` 并 `foreach` 串行 `ValidateAccountAsync`，任一平台/账号超过 6 秒就整体取消，随后把所有账号 session 还原为旧值并统一提示。
+   - 改法：新增 `ValidationOutcome`、`ValidateAccountForDisplayAsync`、`PerAccountValidationTimeout = 15s`；所有账号并行校验，用 `{ Account, Task }` 配对 `Task.WhenAny` 完成项；每账号完成即保存/渲染；仅超时账号还原旧 session；`_validationDetail` 写清平台、账号、环节与超时秒数，`MainActivity.Shell.cs` 的 `UpdateSlowStrip()` 优先显示明细。
+   - 资源/活动与战绩取数同步改进：`GameInfoService` / `BattleRecordService` 单账号预算提高到 120 秒（覆盖用户完成极验的时间），`QueryAllAsync` 增加 `onPartial` 回调，Android 收到已返回账号立即合并并 `RenderPage()`；超时/异常文案写明平台、账号与「读取游戏内资源与活动 / 读取战绩」环节。
+2. **总览显示全部游戏信息**
+   - 根因：`BuildResourcePanel` / `BuildActivityPanel` / `BuildBattlePanel` / `BuildGachaPanel` 直接遍历全部 `_infoSnapshots` / `_battleSnapshots`。
+   - 改法：新增 `MainActivity.DisplayScope.cs`，`IsSnapshotSelected` 按 `AccountId` 与 `Uid + RoleName` 匹配 `RoleInfo.Selected`；资源/活动/战绩/抽卡面板统一改用 `SelectedInfoSnapshots()` / `SelectedBattleSnapshots()` / `SelectedGachaGameKeys()` 过滤；无选中角色时返回空态/不显示面板；`BuildGachaPanel` 在无选中游戏时返回 null，Pages.cs 做空判断。
+3. **总览顶部「选择显示游戏」入口**
+   - 改法：`BuildDisplaySelectionEntry()` 插入总览 `_pulseView` 下方；点击打开 `OpenDisplayGameSelectionDialog()`，按账号/游戏分组展示 CheckBox，支持全选/全不选/取消/保存；保存即写同一份 `RoleInfo.Selected` 并 `_store.Save(_profile)`，随后 `RenderPage()`，与社区页角色勾选共用状态、双向一致。
+4. **活动条目官方图标**
+   - 实测结论：米游社原神 `act_calendar`、星铁 `get_act_calender`、绝区零 `activity_calendar` 均无活动图标字段（`reward_list[].icon` 是奖励物品图标，不能冒充活动图标），统一走占位；原神额外尝试 `icon`/`hard_challenge_detail.icon`。
+   - 可用官方图来源：森空岛明日方舟 `activityInfoMap[actId].picUrl`；终末地 `warEchoes.seasons[].kvImage/headerImage`；库街区鸣潮 `events-side` 的 `tabs[].imgs[].img` 与 `hot-content-side` 的 `contentUrl`。
+   - 改法：Core `ProgressStat` 新增 `IconUrl` 与 `InfoText.NormalizeImageUrl`（// 补 https，仅接受 http/https）；三个适配器填充可用字段；Android 新建 `Ui/ActivityIconView.cs`（20dp、3/64 安全边 + 15/64 圆角、CenterCrop、内存 + `CacheDir/activity-icons` 磁盘缓存、失败/空地址显示统一占位 `ic_calendar_check`），并接入 `BuildProgressRow` 的活动行。
+
+### 10.2 便笺 1034 / 10035 应用内联动验证
+
+- 完整开源证据与限制见 `docs/android-note-verification-research.md`。
+- `MiHoYoAdapter` 改动：
+  - 便笺/战绩请求前调用 `EnsureServerDeviceFpAsync`，通过 `/device-fp/api/getFp` 获取并持久化服务端指纹（`Meta["deviceFpServer"]=1`），失败时回退账号已有指纹；
+  - 便笺请求返回 `1034/10035` 时：先复用 10 分钟内的缓存 `challenge` 重试；否则在冷却允许时走 `createVerification`（首选 `/game_record/app/card/wapi/createVerification?is_high=true`，原神带 `x-rpc-challenge_game=2` 与 `x-rpc-challenge_path`；绝区零按 loveMys 通用方式；失败兜底 `bbs-api.miyoushe.com/misc/api/createVerification?is_high=true`）→ 复用 Android 现有官方极验层 `SolveMiHoYoCaptchaAsync` → `verifyVerification` 取 `data.challenge` → 原便笺请求带 `x-rpc-challenge` 重试一次；
+  - 冷却与限流：取消/失败后 3 分钟内不重复弹；同一账号 3 分钟内最多弹一次；验证成功后 5 分钟内再次风控不立即弹；单次请求最多重试一次；重试前延迟 250ms；验证调用用信号量串行，避免重叠；
+  - 降级文案明确写出「为什么需要（风控确认非异常流量）」「在应用内怎么做（刷新便笺，完成弹出的官方极验）」「哪些情况无法绕过（服务端强制官方 App 客户端环境、验证初始化/回执失败、主播多角色限制）」。
+
+### 10.3 自动更新失败增加「用浏览器打开」
+
+- `Platform/AutoUpdater.cs`：`UpdateInfo` / `UpdateCheckResult` 增加 `ReleaseUrl`（取 Release `html_url`，缺省拼 `releases/tag/<tag>`）；无 APK 资产时返回带 `ReleaseUrl` 的错误。
+- `MainActivity.Update.cs`：下载网络错误/超时/校验失败/无 APK 资产的弹窗增加「用浏览器打开」按钮（`Intent.ActionView` 打开 APK 下载地址或 Release 页面），附一句「浏览器下载的安装包不受应用内签名校验约束，请确认来源为 CheckinHub 官方 GitHub Release」；无浏览器时 catch 并给出文字路径（手机浏览器 → GitHub Releases → 最新 APK + URL）。
+- 保持 GitHub 单源，未引入多源清单。
+
+### 10.4 构建与产物
+
+- 版本：`1.0.6`（versionCode `8`）
+- 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误
+- 产物：`dist/android/CheckinHub-1.0.6.apk`，大小 56,853,391 bytes，SHA-256 `e4bde30e34e23ceba4cb49d78870c49278d892c70b0c82856bf8bd2872be488c`（与 `bin/Debug/net10.0-android/com.checkinhub.app-Signed.apk` 一致）

@@ -1134,6 +1134,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = period,
                 Completed = completed,
                 Detail = completed ? "已通关" : "进行中",
+                IconUrl = InfoText.NormalizeImageUrl(Str(info["picUrl"])),
             });
             added++;
         }
@@ -1285,6 +1286,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 var seasonName = Str(season["name"]);
                 var weekName = Str(week?["name"]);
                 var rating = stars >= 9 ? "S+" : stars >= 7 ? "A" : stars >= 5 ? "B" : stars >= 3 ? "C" : stars >= 1 ? "D" : "--";
+                var seasonIcon = Str(season["kvImage"]);
+                if (seasonIcon.Length == 0)
+                    seasonIcon = Str(season["headerImage"]);
                 snapshot.Events.Add(new ProgressStat
                 {
                     Label = "战争回响",
@@ -1295,6 +1299,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = string.Join(" · ", new[] { seasonName, weekName, "评级 " + rating }.Where(x => !string.IsNullOrWhiteSpace(x))),
                     StartTimestamp = InfoLong(week?["startTs"]),
                     EndTimestamp = InfoLong(week?["endTs"]),
+                    IconUrl = InfoText.NormalizeImageUrl(seasonIcon),
                 });
             }
         }

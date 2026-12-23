@@ -1992,7 +1992,7 @@ public partial class MainActivity
             card.SetPadding(UiKit.Dp(16), UiKit.Dp(14), UiKit.Dp(16), UiKit.Dp(14));
             card.Clickable = true;
             card.Elevation = UiKit.Dpf(18);
-            card.AddView(BuildModalHeader("安全验证", "完成滑块验证后继续登录", iconRes: Resource.Drawable.ic_lock));
+            card.AddView(BuildModalHeader("安全验证", "完成官方极验验证后继续", iconRes: Resource.Drawable.ic_lock));
 
             var host = new FrameLayout(this);
             host.Background = UiKit.RoundRect(Color.White, 10, Palette.LineStrong, 1);

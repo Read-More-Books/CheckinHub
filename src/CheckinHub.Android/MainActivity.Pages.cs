@@ -271,6 +271,8 @@ public partial class MainActivity
 
         _pulseView = new PulseDeckView(this) { MotionEnabled = _motionEnabled };
         AddWithTopMargin(content, _pulseView, header == null ? 0 : 12);
+        var displayScopeEntry = BuildDisplaySelectionEntry();
+        AddWithTopMargin(content, displayScopeEntry, 12);
         var resourcePanel = BuildResourcePanel();
         if (resourcePanel != null)
             AddWithTopMargin(content, resourcePanel, 12);
@@ -284,7 +286,8 @@ public partial class MainActivity
         if (battlePanel != null)
             AddWithTopMargin(content, battlePanel, 12);
         var gachaPanel = BuildGachaPanel();
-        AddWithTopMargin(content, gachaPanel, 12);
+        if (gachaPanel != null)
+            AddWithTopMargin(content, gachaPanel, 12);
         var accountsPanel = BuildAccountsPanel(null);
         AddWithTopMargin(content, accountsPanel, 12);
         var resultsPanel = BuildResultsPanel(null);
@@ -295,13 +298,15 @@ public partial class MainActivity
             if (header != null)
                 UiKit.StaggerIn(header, stagger++, true);
             UiKit.StaggerIn(_pulseView, stagger++, true);
+            UiKit.StaggerIn(displayScopeEntry, stagger++, true);
             if (resourcePanel != null)
                 UiKit.StaggerIn(resourcePanel, stagger++, true);
             if (activityPanel != null)
                 UiKit.StaggerIn(activityPanel, stagger++, true);
             if (battlePanel != null)
                 UiKit.StaggerIn(battlePanel, stagger++, true);
-            UiKit.StaggerIn(gachaPanel, stagger++, true);
+            if (gachaPanel != null)
+                UiKit.StaggerIn(gachaPanel, stagger++, true);
             UiKit.StaggerIn(accountsPanel, stagger++, true);
             UiKit.StaggerIn(resultsPanel, stagger, true);
         }

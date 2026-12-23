@@ -8,7 +8,7 @@ namespace CheckinHub.Android.Platform;
 
 public sealed record UpdateAsset(string Name, string DownloadUrl, long Size);
 
-public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk);
+public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "");
 
 public sealed record UpdateDownloadProgress(int Percent, long Received, long Total);
 
@@ -19,6 +19,8 @@ public sealed class UpdateCheckResult
     public bool UpToDate { get; init; }
 
     public string Error { get; init; } = string.Empty;
+
+    public string ReleaseUrl { get; init; } = string.Empty;
 }
 
 /// <summary>从 GitHub Releases 检查、下载并校验更新 APK。</summary>
@@ -178,16 +180,19 @@ public static class AutoUpdater
             if (CompareVersions(bestVersion!, currentVersion) <= 0)
                 return new UpdateCheckResult { UpToDate = true };
             var apk = FindApk(best);
+            var tagName = best["tag_name"]?.ToString() ?? string.Empty;
+            var htmlUrl = best["html_url"]?.ToString() ?? ReleasePageUrl(tagName);
             if (apk == null)
-                return new UpdateCheckResult { Error = MissingApkMessage(bestVersion!) };
+                return new UpdateCheckResult { Error = MissingApkMessage(bestVersion!), ReleaseUrl = htmlUrl };
             return new UpdateCheckResult
             {
                 Update = new UpdateInfo(
-                    best["tag_name"]?.ToString() ?? string.Empty,
+                    tagName,
                     bestVersion!,
                     best["name"]?.ToString() ?? $"v{bestVersion}",
                     best["body"]?.ToString() ?? string.Empty,
-                    apk),
+                    apk,
+                    htmlUrl),
             };
         }
         catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -220,8 +225,9 @@ public static class AutoUpdater
             return new UpdateCheckResult { UpToDate = true };
 
         var apk = FindApk(root as JsonObject);
+        var htmlUrl = root?["html_url"]?.ToString() ?? ReleasePageUrl(tag);
         if (apk == null)
-            return new UpdateCheckResult { Error = MissingApkMessage(version) };
+            return new UpdateCheckResult { Error = MissingApkMessage(version), ReleaseUrl = htmlUrl };
         return new UpdateCheckResult
         {
             Update = new UpdateInfo(
@@ -229,7 +235,8 @@ public static class AutoUpdater
                 version,
                 root?["name"]?.ToString() ?? $"v{version}",
                 root?["body"]?.ToString() ?? string.Empty,
-                apk),
+                apk,
+                htmlUrl),
         };
     }
 
@@ -266,6 +273,11 @@ public static class AutoUpdater
 
     private static string MissingApkMessage(string version)
         => $"新版本 v{version} 的 GitHub Release 尚未上传 APK 安装包，暂无法下载更新";
+
+    public static string ReleasePageUrl(string tag)
+        => string.IsNullOrWhiteSpace(tag)
+            ? $"https://github.com/{Repository}/releases"
+            : $"https://github.com/{Repository}/releases/tag/{Uri.EscapeDataString(tag.Trim())}";
 
     public static async Task DownloadAsync(UpdateAsset asset, string destination, IProgress<UpdateDownloadProgress>? progress,
         CancellationToken cancellationToken)

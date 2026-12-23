@@ -1346,6 +1346,9 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
                     if (name.Length == 0 || end <= now)
                         continue;
+                    var banner = string.Empty;
+                    if (tabObj["imgs"] is JsonArray imgs && imgs.Count > 0)
+                        banner = Str(imgs[0], "img");
                     events.Add(new ProgressStat
                     {
                         Label = name,
@@ -1353,6 +1356,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         Detail = start > now ? "即将开始" : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,
+                        IconUrl = InfoText.NormalizeImageUrl(banner),
                     });
                 }
             }
@@ -1375,6 +1379,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         Detail = start > now ? "即将开始" : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,
+                        IconUrl = InfoText.NormalizeImageUrl(Str(obj, "contentUrl")),
                     });
                 }
             }
