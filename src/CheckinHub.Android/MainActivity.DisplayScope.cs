@@ -14,6 +14,11 @@ public partial class MainActivity
         var account = _profile.Accounts.FirstOrDefault(a => a.Id == snapshot.AccountId);
         if (account == null)
             return false;
+        // 取数失败 / 超时的兜底快照没有角色归属，不能因为「未匹配到勾选角色」被过滤掉；
+        // 否则失败行会连同原因一起消失。过滤只应作用于有数据的条目。
+        if (snapshot.Resources.Count == 0 && snapshot.Activities.Count == 0 && snapshot.Events.Count == 0
+            && !string.IsNullOrWhiteSpace(snapshot.Error))
+            return true;
         if (account.Roles.Count == 0)
             return true;
         var match = account.Roles.FirstOrDefault(r =>
@@ -35,6 +40,9 @@ public partial class MainActivity
             var account = _profile.Accounts.FirstOrDefault(a => a.Id == s.AccountId);
             if (account == null)
                 return false;
+            // 账号级读取失败/超时的兜底战绩快照同样保留，用于显示失败原因与重试入口。
+            if (s.Modes.Count == 0 && !string.IsNullOrWhiteSpace(s.Error))
+                return true;
             if (account.Roles.Count == 0)
                 return true;
             var match = account.Roles.FirstOrDefault(r =>

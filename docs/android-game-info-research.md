@@ -570,3 +570,72 @@
 - 版本：`1.0.9`（versionCode `11`）
 - 构建：0 个错误
 - 产物：`dist/android/CheckinHub-1.0.9.apk`，大小 57,151,320 bytes，SHA-256 `4a97627bc199c8c85c66223cbaee4cb52fe6950a3f4fea4f1da5a914c672bfa9`
+
+---
+
+## 14. 1.0.10 回归修复记录（2026-12-24）
+
+### 14.1 区块折叠后无法展开
+- 根因：1.0.8 引入的 `RegisterSection` 在原地切换 body 可见性，但 `BuildAccountsPanel`、`BuildResourcePanel`、`BuildActivityPanel`、`BuildBattlePanel`、`BuildResultsPanel` 在调用 `RegisterSection` 之后仍有 `if (IsSectionCollapsed(key)) return panel;`。当该区块上次被折叠（偏好 `overview_section_collapsed_<key>` 为 true）时，body 从未填入内容；展开后可见的 body 是空的，看起来就是「点箭头没反应/只剩标题行」。
+- 改法：删除上述全部提前返回，统一改为「先注册区块（只决定初始可见性），再无条件填充 body」；`RegisterSection` 的偏好读写与箭头旋转逻辑本身未反转（`IsSectionCollapsed` 读、`SetSectionCollapsed` 写均为 `collapsed` 原值）。同时给 `BuildBattlePanel` 补齐空/加载/失败行，避免读取中直接 `return null` 留下悬空快捷入口。
+- 涉及文件：`MainActivity.Accounts.cs`、`MainActivity.Info.cs`、`MainActivity.GameRecords.cs`、`MainActivity.Checkin.cs`。
+
+### 14.2 总览整块缺失「实时资源」「日常与活动」
+- 根因（三处叠加）：
+  1. `BuildResourcePanel` 在无快照 / 没有勾选角色 / 无内容时 `return null`；`BuildActivityPanel` 在 `hasAny == false` 时 `return null`。取数失败、校验超时或首次尚未加载时整块直接不创建。
+  2. `IsSnapshotSelected` / `SelectedBattleSnapshots` 按角色 UID/Name 匹配勾选状态，但 `GameInfoService` / `BattleRecordService` 在账号级超时或异常时生成的兜底快照 `Uid = account.Identity`、`RoleName = 账号名`，匹配不到任何角色，于是「失败快照」也被过滤掉，连带原因一起消失。
+  3. 冷启动校验超时（`_validationNotice == "timeout"`）时 `OnStartupAsync` 直接 `return`，没有触发 `LoadGameInfoAsync`，资源/活动从未请求。
+- 改法：
+  - 只要该范围有账号，`BuildResourcePanel` / `BuildActivityPanel` 就一定创建并保留区块；过滤只影响条目。无内容时按状态显示：读取中/校验中 → 加载行；仅网易账号 → 「网易大神不提供游戏内体力 / 实时资源数据」；未勾选任何游戏 → 提示调整「选择显示游戏」；有错误 → 失败行/失败提示 + 原因 + 重试；其他 → 空状态 + 重试。
+  - 失败兜底快照不再被勾选过滤掉（`IsSnapshotSelected` 对「无数据且有 Error」的快照放行；战绩同理）；任何平台的错误快照都渲染 `BuildInfoFailureRow`（游戏、角色、步骤/返回码/错误信息、重试），不再仅限网易。
+  - 冷启动校验超时仍尝试后台刷新资源/活动（`LoadGameInfoAsync(force:false, silent:true)`），失败则以失败行呈现。
+  - 社区页与总览共用组件后，`LoadGameInfoAsync` / `LoadBattleRecordsAsync` 的刷新完成回调由「仅总览重绘」改为「总览或社区页均重绘」（`ShouldRenderDataPanels()`），社区页下拉刷新后数据能即时更新。
+- 涉及文件：`MainActivity.Info.cs`、`MainActivity.DisplayScope.cs`、`MainActivity.GameRecords.cs`、`MainActivity.cs`。
+
+### 14.3 15 秒单账号校验预算与进行中反馈
+- 根因：
+  1. 单账号校验预算 15 秒，弱网下 TLS 建连 + 多接口校验（尤其森空岛设备指纹/扫码态、库街区用户+角色两步）容易超过。
+  2. 网易大神 `ValidateAsync` 走 `ExchangeTicketAsync(attempts:2)` → 隐藏 WebView 加载 `g.166.net` 的 sig WASM 再请求 `/v1/web/base/login`：单次最长 25 秒、最多 2 次 + 700ms 间隔，必然超过 15 秒；且该路径不经过 `WebPostAsync`，logcat `CheckinHubNetease` 没有任何步骤日志，只表现为「校验超时」。
+  3. 1.0.9 的慢网提示只弹一次静态文案；点击「重试」时 `RetryValidation` 先写提示再启动校验，但 `ValidateAccountsAsync` 初始化会立刻清空提示，看起来像没反应。
+- 改法：
+  - `PerAccountValidationTimeout` 15s → 35s（`ValidateAccountAsync` 同步 25s → 35s），仍按账号并行；新增递归 `ScheduleValidationProgress`：2 秒后首次、之后每 3 秒按未完成任务动态更新 `正在等待登录态校验：平台（账号）…（已等待 X 秒，单账号最长 35 秒）`，只更新状态栏/提示条，不重建整页。
+  - 新增 `_keepValidationNoticeOnRetry`：点「重试」（提示条/提示条内重试/签到结束后的队列重试/校验中重试）后提示条保持显示进行中状态，不再被新一轮校验初始化清掉。
+  - 网易校验改为先走轻量 Web 接口（`RoleBindingListUrl`，单步 18 秒，日志写入 `CheckinHubNetease`）；返回 200 即有效；仅明确 873 时才做一次带 12 秒上限的隐藏 WebView 签名交换刷新，并在 `NeteaseAndroidExchange` 每一步写 logcat（页面加载/安全组件/签名请求/结果）；非 873 的失败抛出 `步骤「校验大神登录态」返回 code/...`，由界面标为「校验失败」并在网易账号行显示原因，不再误判为过期或只报超时。
+- 涉及文件：`MainActivity.Checkin.cs`、`MainActivity.Shell.cs`、`NeteaseAdapter.cs`、`NeteaseAndroidExchange.cs`、`MainActivity.Accounts.cs`。
+
+### 14.4 黄色超时提示条遮挡快捷入口与抽屉
+- 根因：1.0.9 把 `_slowStrip` 作为 `FrameLayout` 悬浮层加到 `_root`，固定 `TopMargin=60dp` + `TranslationZ=24` + `BringToFront()`，在 Compact 布局下正好压在页面顶部「模块快捷入口」chips 上；抽屉也是 `_root` 子视图，层级/定位互相抢占。
+- 改法：`_slowStrip` 改为主列 `_mainColumn` 的 LinearLayout 布局流子视图，位于 `_appbar` 与 `_pageHost` 之间（左右 12dp、上下 6/4dp 边距）；出现时页面顺延，不覆盖任何可点击区域；`OpenDrawer()` 隐藏提示条，`CloseDrawer()` 与 `UpdateSlowStrip()` 在抽屉打开期间保持隐藏，关闭后按当前状态恢复。
+- 涉及文件：`MainActivity.Shell.cs`。
+
+### 14.5 更新下载进度、限流等待与自动检查冷却
+- 根因：
+  1. `AutoUpdater.DownloadAsync` 只在整数百分比变化时上报进度；当响应没有 `Content-Length` 且资产 size 为 0 时百分比恒为 0，进度条与文案停在初始状态不动。
+  2. 1.0.9 下载弹层本身存在，但「关闭更新弹窗 → 立刻打开下载弹层 / 关闭失败弹窗 → 立刻重试」时，`CloseModal` 启动的遮罩淡出 `ViewPropertyAnimator` 未取消，与 `OpenModal` 的淡入动画互相覆盖，加上若下载快速失败会立即被失败弹窗替换，观感上就是弹层「一闪而过」。
+  3. 取消下载只改状态栏文字；完成/校验状态不明确；「立即更新」可重复点击；限流等待超过 1 小时时格式为「N 分钟」不直观。
+- 改法：
+  - `DownloadAsync`：百分比变化或距上次上报 ≥250ms 即上报（总大小未知时每 250ms 刷新已下载字节），保证进度条与文案持续更新；
+  - 下载弹层常驻显示 ProgressBar + 百分比 + `已下载 X / Y MB · Z%`（总大小未知时进度条转 indeterminate、百分比显示 `—` 并显示 `已下载 X MB（服务器未提供总大小）`）；100% 显示「下载完成（X / Y MB），正在校验安装包…」，校验通过后状态更新为「下载并校验完成，正在打开系统安装界面…」；取消时 Toast「已取消下载更新（已下载 X MB）」；失败保留重试弹窗（含 URL、复制、用浏览器打开）；「立即更新」点击后禁用按钮防重入；
+  - `OpenModal` 打开前先 `_modalOverlay.Animate()?.Cancel()`，消除连续开关弹层的动画冲突；
+  - `FormatWait` 增加小时格式；手动检查被限流时弹窗文案已包含「还需等待 X」+ 完整 Releases URL/复制/浏览器打开，自动检查仍使用持久化键 `update_last_success_ts`（成功 30 分钟内跳过）、`update_rate_limit_until_ts`（限流冷却）、`update_fail_count` + `update_last_attempt_ts`（5/15/60/180 分钟退避），手动检查永远放行且不读取冷却拦截。
+- 涉及文件：`AutoUpdater.cs`、`MainActivity.Update.cs`、`MainActivity.cs`。
+
+### 14.6 网易大神超时定位与日志说明
+- 本机环境没有连接 Android 设备/模拟器，也没有 `adb`，无法读取用户真机 `logcat -s CheckinHubNetease` 的分步日志；因此不能声称已根据真机日志定位到某一步的具体 code/msg。
+- 代码路径结论：1.0.9 的 `CheckinHubNetease` 日志只覆盖 `WebPostAsync`（通宝/福利），校验阶段走隐藏 WebView 的 WASM 签名交换没有日志且耗时上限 25s×2，与「校验超时 + logcat 无网易步骤」的现象一致；1.0.10 已把校验改走带日志的轻量接口并补齐 WebView 各阶段日志。用户实测若仍出现问题，执行 `adb logcat -s CheckinHubNetease` 可看到 `step=校验大神登录态 ... code=... msg=...`（以及 `刷新大神会话(签名交换)`、`[Netease] webview step=...`），据此可定位具体返回码与消息。
+
+### 14.7 自检路径与验证方式（如实说明）
+- 验证条件：本环境无 Android 设备/模拟器/adb，只能做「编译验证 + 代码路径推演」，以下均**未做真机/模拟器实测**：
+  1. 冷启动：推演 `BootAsync → RenderPage → OnStartupAsync → ValidateAccountsAsync`；校验中资源/活动区块显示校验中加载行，不再整块缺失；校验超时仍触发后台资源刷新。
+  2. 每个区块收起再展开：Accounts/Resource/Activity/Battle/Results 均已删除折叠提前返回、body 始终填充；`RegisterSection` 偏好读写与箭头旋转核对无反转；折叠切换写 `overview_section_collapsed_*` 并同步签名，重建后从偏好恢复。
+  3. 打开左侧抽屉：提示条在主列布局流中且 `_drawerOpen` 时隐藏，`CloseDrawer` 后由 `UpdateSlowStrip` 恢复；抽屉为 `_root` 上层子视图，不受提示条影响。
+  4. 下拉刷新：`RefreshFromPullAsync → ValidateAllAsync → LoadGameInfoAsync(force:true)`；社区页/总览均在数据加载与回调后重绘；失败快照显示失败行 + 重试。
+  5. 切换社区页再切回总览：总览缓存仅在签名一致时复用；返回后跨分钟/数据变化会重建并从字段恢复折叠、筛选、数据；社区页读取结果保留在 `_infoSnapshots`/`_battleSnapshots` 中。
+  6. 手动检查更新：`CheckForUpdatesAsync(manual:true)` 跳过自动冷却；限流弹窗显示等待时间 + URL/复制/浏览器按钮；下载进度弹层常驻百分比与已下载/总大小、取消/完成/失败状态明确。
+  7. 弱网下校验超时：单账号 35 秒预算 + 每 3 秒动态进度；超时后恢复上次会话状态并显示超时提示条（写明平台、账号、预算）；点重试保留进行中提示并取消旧校验重新发起。
+- 仍需真机确认的风险点：低端机首次 WebView/网络栈耗时、真实弱网下的各平台耗时分布、通知栏/系统安装界面交互、抽屉与提示条的实际像素观感、覆盖安装 1.0.9 → 1.0.10 的升级路径。
+
+### 14.8 构建与产物
+- 版本：`1.0.10`（versionCode `12`，`aapt2 dump badging` 已核对 `versionName='1.0.10'`）
+- 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` 0 个错误（117 个既有警告）
+- 产物：`dist/android/CheckinHub-1.0.10.apk`，大小 57,159,512 bytes，SHA-256 `6e217828e7cbf903afe5bbbcadc7b52f7435a2495ab758fc2f51338c9029b70d`

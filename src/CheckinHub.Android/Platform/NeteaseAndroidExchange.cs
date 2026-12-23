@@ -259,6 +259,9 @@ public sealed class NeteaseAndroidExchange
         return tcs.Task;
     }
 
+    private static void LogWebView(string message)
+        => global::Android.Util.Log.Info("CheckinHubNetease", "[Netease] webview " + message);
+
     private async Task<NeteaseSignedLogin?> ExchangeOnUiAsync(
         IReadOnlyDictionary<string, string> cookies, string? qrUuid, CancellationToken ct)
     {
@@ -266,35 +269,58 @@ public sealed class NeteaseAndroidExchange
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(25));
         var token = timeoutCts.Token;
         var web = CreateWebView(ExchangeHtml);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var stage = "创建隐藏 WebView";
         try
         {
             PrepareFreshCookies(cookies);
             Attach(web);
             web.LoadUrl(HelperUrl);
 
+            stage = "等待安全组件脚本加载";
             if (!await WaitForScriptAsync(web, "typeof window.__chExchange === 'function'", 8, token).ConfigureAwait(true))
+            {
+                LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms TIMEOUT 8s");
                 throw new InvalidOperationException("网易安全组件页面加载超时，请重试");
+            }
+            LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms ok");
 
             if (!string.IsNullOrEmpty(qrUuid))
             {
+                stage = "扫码凭据换取 qrcodeSetCookie";
                 await EvalRawAsync(web, "window.__chQrCookie(" + JsonSerializer.Serialize(qrUuid) + "); 'ok'").ConfigureAwait(true);
                 if (!await WaitForScriptAsync(web, "!!(window.__chQrCookieResult && window.__chQrCookieResult.done)", 12, token).ConfigureAwait(true))
+                {
+                    LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms TIMEOUT 12s");
                     throw new InvalidOperationException("网易扫码凭据换取超时，请重试");
+                }
 
                 var qrError = await EvalStringAsync(web, "(window.__chQrCookieResult.error || '')").ConfigureAwait(true);
                 if (qrError.Length > 0)
+                {
+                    LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms FAIL {qrError}");
                     throw new InvalidOperationException(qrError);
+                }
+                LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms ok");
             }
 
+            stage = "WASM 签名并请求 /v1/web/base/login";
             await EvalRawAsync(web, "window.__chExchange(); 'ok'").ConfigureAwait(true);
             if (!await WaitForScriptAsync(web, "!!(window.__chExchangeResult && window.__chExchangeResult.done)", 12, token).ConfigureAwait(true))
+            {
+                LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms TIMEOUT 12s");
                 throw new InvalidOperationException("网易安全组件响应超时，请重试");
+            }
 
             var error = await EvalStringAsync(web, "(window.__chExchangeResult.error || '')").ConfigureAwait(true);
             if (error.Length > 0)
+            {
+                LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms FAIL {error}");
                 throw new InvalidOperationException("网易登录接口请求失败：" + error);
+            }
 
             var text = await EvalStringAsync(web, "(window.__chExchangeResult.text || '')").ConfigureAwait(true);
+            LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms done bodyLen={text.Length}");
             var jar = CollectCookies();
             foreach (var (name, value) in cookies)
             {
@@ -310,6 +336,7 @@ public sealed class NeteaseAndroidExchange
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            LogWebView($"step={stage} elapsed={stopwatch.ElapsedMilliseconds}ms TIMEOUT 25s");
             throw new InvalidOperationException("网易安全组件处理超时，请检查网络后重试");
         }
         finally

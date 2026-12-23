@@ -83,7 +83,10 @@ public partial class MainActivity
     }
 
     private string _validationDetail = string.Empty;
-    private static readonly TimeSpan PerAccountValidationTimeout = TimeSpan.FromSeconds(15);
+    // 点击「重试」后保留进行中提示条，避免刚显示「正在重新校验…」就被新一轮校验初始化清掉。
+    private bool _keepValidationNoticeOnRetry;
+    // 弱网/低端机下单个平台校验可能包含多步请求与 TLS 建连；从 15 秒放宽到 35 秒，并配合持续进行中提示。
+    private static readonly TimeSpan PerAccountValidationTimeout = TimeSpan.FromSeconds(35);
 
     private async Task<(ValidationOutcome Outcome, string Detail)> ValidateAccountForDisplayAsync(
         AccountRecord account, TimeSpan timeout, CancellationToken globalToken)
@@ -175,8 +178,18 @@ public partial class MainActivity
         }
 
         _validating = true;
-        _validationNotice = null;
-        _validationDetail = string.Empty;
+        if (_keepValidationNoticeOnRetry)
+        {
+            _keepValidationNoticeOnRetry = false;
+            _validationNotice = "slow";
+            if (string.IsNullOrWhiteSpace(_validationDetail))
+                _validationDetail = "正在重新校验登录状态，请稍候…";
+        }
+        else
+        {
+            _validationNotice = null;
+            _validationDetail = string.Empty;
+        }
         _singleValidationAccountId = null;
         _validationRetry = false;
         var generation = ++_validationGeneration;
@@ -205,20 +218,7 @@ public partial class MainActivity
             return;
         }
 
-        var pendingNames = string.Join("、", list.Select(a => $"{a.Community.DisplayName()}（{AccountName(a)}）"));
-        _root.PostDelayed(() =>
-        {
-            if (generation != _validationGeneration || !_validating)
-                return;
-            if (_validationNotice == null)
-            {
-                _validationNotice = "slow";
-                _validationDetail = $"正在等待登录态校验：{pendingNames}（单账号最长 {PerAccountValidationTimeout.TotalSeconds:0} 秒）";
-                UpdateStatusBar();
-                RenderPage();
-            }
-        }, 2000);
-
+        var validationStartedAt = DateTimeOffset.Now;
         var tasks = list
             .Select(account => new
             {
@@ -226,6 +226,27 @@ public partial class MainActivity
                 Task = ValidateAccountForDisplayAsync(account, PerAccountValidationTimeout, cts.Token),
             })
             .ToList();
+        var tasksForProgress = tasks;
+        void ScheduleValidationProgress(int delayMs)
+        {
+            _root.PostDelayed(() =>
+            {
+                if (generation != _validationGeneration || !_validating)
+                    return;
+                var pending = tasksForProgress
+                    .Where(item => !item.Task.IsCompleted)
+                    .Select(item => $"{item.Account.Community.DisplayName()}（{AccountName(item.Account)}）")
+                    .ToList();
+                if (pending.Count == 0)
+                    return;
+                var elapsed = (int)Math.Max(0, (DateTimeOffset.Now - validationStartedAt).TotalSeconds);
+                _validationNotice = "slow";
+                _validationDetail = $"正在等待登录态校验：{string.Join("、", pending)}（已等待 {elapsed} 秒，单账号最长 {PerAccountValidationTimeout.TotalSeconds:0} 秒）";
+                UpdateStatusBar();
+                ScheduleValidationProgress(3000);
+            }, delayMs);
+        }
+        ScheduleValidationProgress(2000);
         var timedOut = new List<string>();
         var failed = new List<string>();
         var completed = 0;
@@ -278,8 +299,10 @@ public partial class MainActivity
         {
             RestoreSessions(previousStates);
             _validationRetry = false;
-            _validationNotice = null;
-            _validationDetail = string.Empty;
+            _keepValidationNoticeOnRetry = true;
+            _validationNotice = "slow";
+            if (string.IsNullOrWhiteSpace(_validationDetail))
+                _validationDetail = "正在重新校验登录状态，请稍候…";
             UpdateStatusBar();
             RenderPage();
             _ = ValidateAllAsync(silent);
@@ -349,7 +372,7 @@ public partial class MainActivity
                     // 已释放时忽略
                 }
             });
-            cts.CancelAfter(TimeSpan.FromSeconds(25));
+            cts.CancelAfter(TimeSpan.FromSeconds(35));
             var check = await adapter.ValidateAsync(account, cts.Token);
             if (outerToken.IsCancellationRequested)
                 throw new OperationCanceledException(outerToken);
@@ -389,8 +412,18 @@ public partial class MainActivity
         if (IsBusy)
             return;
         _validating = true;
-        _validationNotice = null;
-        _validationDetail = string.Empty;
+        if (_keepValidationNoticeOnRetry)
+        {
+            _keepValidationNoticeOnRetry = false;
+            _validationNotice = "slow";
+            if (string.IsNullOrWhiteSpace(_validationDetail))
+                _validationDetail = "正在重新校验登录状态，请稍候…";
+        }
+        else
+        {
+            _validationNotice = null;
+            _validationDetail = string.Empty;
+        }
         _singleValidationAccountId = account.Id;
         _validationRetry = false;
         var generation = ++_validationGeneration;
@@ -456,8 +489,10 @@ public partial class MainActivity
         {
             RestoreSessions(previousStates);
             _validationRetry = false;
-            _validationNotice = null;
-            _validationDetail = string.Empty;
+            _keepValidationNoticeOnRetry = true;
+            _validationNotice = "slow";
+            if (string.IsNullOrWhiteSpace(_validationDetail))
+                _validationDetail = "正在重新校验登录状态，请稍候…";
             UpdateStatusBar();
             RenderPage();
             _ = ValidateSelectedAccountAsync(account);
@@ -755,6 +790,7 @@ public partial class MainActivity
         if (_retryValidationAfterRun)
         {
             _retryValidationAfterRun = false;
+            _keepValidationNoticeOnRetry = true;
             _validationNotice = "slow";
             _validationDetail = "正在重新校验登录状态，请稍候…";
             UpdateStatusBar();
@@ -832,8 +868,6 @@ public partial class MainActivity
         var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.AddView(body);
         RegisterSection(key, panel, head, body, quickNav: community == null);
-        if (IsSectionCollapsed(key))
-            return panel;
 
         var tools = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         tools.SetGravity(GravityFlags.CenterVertical);

@@ -58,11 +58,12 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
 
     private static string StepFailure(string step, ApiResponse response, JsonObject? root)
     {
+        if (root == null)
+            return $"步骤「{step}」返回 HTTP {response.StatusCode}（非 JSON 响应）";
         var code = NodeStr(root, "code");
         if (code.Length == 0)
             code = $"HTTP {response.StatusCode}";
-        var detail = root == null ? $"HTTP {response.StatusCode}" : DescribeVipError(root);
-        return $"步骤「{step}」返回 code={code}：{detail}";
+        return $"步骤「{step}」返回 code={code}：{DescribeVipError(root)}";
     }
 
     public static Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<NeteaseSignedLogin?>>? SignedLoginExchange { get; set; }
@@ -434,18 +435,98 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         if (cookies.Count == 0)
             return SessionCheck.Fail("缺少网易登录会话（cookies），请重新登录");
 
-        var (info, message) = await ExchangeTicketAsync(cookies, cancellationToken, attempts: 2).ConfigureAwait(false);
-        if (info == null)
-            return SessionCheck.Fail(message);
+        var deviceId = account.Meta.TryGetValue("deviceId", out var metaDeviceId) && !string.IsNullOrWhiteSpace(metaDeviceId)
+            ? metaDeviceId
+            : Guid.NewGuid().ToString();
+        var session = new WebSession(account, cookies, deviceId);
 
-        account.Secrets["cookies"] = CookieHeader(cookies);
-        account.Secrets["token"] = info.Token;
-        account.Secrets["uid"] = info.Uid;
-        if (info.Nick.Length > 0)
-            account.DisplayName = info.Nick;
-        account.Meta["roleError"] = RoleNote;
+        // 校验优先走与福利页同一套轻量 Web 接口（单步 18 秒超时，耗时/返回码写入 CheckinHubNetease 日志）。
+        // 不再默认在隐藏 WebView 里加载 sig WASM 做 /v1/web/base/login 交换：那条路径单次最长 25 秒、
+        // 外层还会重试 2 次，弱网/低端机上必然超过单账号校验预算，且之前没有分步日志，只能看到「校验超时」。
+        var (rolesResp, rolesRoot) = await WebPostAsync(
+            session, RoleBindingListUrl, "{}", "校验大神登录态", cancellationToken).ConfigureAwait(false);
+        var code = NodeStr(rolesRoot, "code");
+        if (rolesRoot != null && (code.Length == 0 || code == "200"))
+        {
+            account.Secrets["cookies"] = CookieHeader(session.Cookies);
+            if (session.Cookies.TryGetValue("GOD_UUID", out var uid) && uid.Length > 0)
+                account.Secrets["uid"] = uid;
+            account.Meta["roleError"] = RoleNote;
+            return SessionCheck.Ok(account.DisplayName,
+                string.IsNullOrWhiteSpace(account.Identity) ? session.Uid : account.Identity,
+                Array.Empty<RoleInfo>());
+        }
 
-        return SessionCheck.Ok(account.DisplayName, info.Uid, Array.Empty<RoleInfo>());
+        if (IsSessionExpired(rolesRoot))
+        {
+            // 只有接口明确返回 873（网页会话过期）时，才尝试一次签名交换刷新会话。
+            var refresh = await TryRefreshSessionBySignedLoginAsync(session, cancellationToken).ConfigureAwait(false);
+            if (refresh.Info != null)
+            {
+                account.Secrets["cookies"] = CookieHeader(session.Cookies);
+                account.Secrets["token"] = refresh.Info.Token;
+                account.Secrets["uid"] = refresh.Info.Uid;
+                if (refresh.Info.Nick.Length > 0)
+                    account.DisplayName = refresh.Info.Nick;
+                account.Meta["roleError"] = RoleNote;
+                return SessionCheck.Ok(account.DisplayName, refresh.Info.Uid, Array.Empty<RoleInfo>());
+            }
+
+            return SessionCheck.Fail(refresh.Message);
+        }
+
+        // 非 873 的失败（HTTP 5xx / 接口报错等）不能当成「登录已过期」，抛出具体步骤/返回码，
+        // 由界面标成校验失败并保留原因，方便直接看到卡在哪一步。
+        throw new InvalidOperationException("网易大神登录态校验失败：" + StepFailure("校验大神登录态", rolesResp, rolesRoot));
+    }
+
+    /// <summary>873 后尝试一次签名交换刷新会话（12 秒上限），无论成败都写入分步日志。</summary>
+    private static async Task<(NeteaseLoginInfo? Info, string Message)> TryRefreshSessionBySignedLoginAsync(
+        WebSession session, CancellationToken ct)
+    {
+        if (SignedLoginExchange == null)
+            return (null, "网易大神网页会话已过期（code 873），请重新登录");
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        using var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        refreshCts.CancelAfter(TimeSpan.FromSeconds(12));
+        try
+        {
+            var snapshot = new Dictionary<string, string>(session.Cookies, StringComparer.OrdinalIgnoreCase);
+            var signed = await SignedLoginExchange(snapshot, refreshCts.Token).ConfigureAwait(false);
+            if (signed == null)
+            {
+                LogStep("刷新大神会话(签名交换)", stopwatch.ElapsedMilliseconds, "FAIL", "未返回签名登录结果");
+                return (null, "网易大神网页会话已过期（code 873），刷新会话失败，请重新登录");
+            }
+
+            foreach (var (name, value) in signed.Cookies)
+                session.Cookies[name] = value;
+            session.Cookies.TryGetValue("GOD_UUID", out var signedUid);
+            var info = ParseLoginResponse(signed.Body, out var message, signedUid ?? string.Empty);
+            if (info == null)
+            {
+                LogStep("刷新大神会话(签名交换)", stopwatch.ElapsedMilliseconds, "FAIL", message);
+                return (null, "网易大神网页会话已过期（code 873），刷新会话失败："
+                              + (message.Length > 0 ? message : "接口未返回 uid / cst"));
+            }
+
+            LogStep("刷新大神会话(签名交换)", stopwatch.ElapsedMilliseconds, "200", string.Empty);
+            return (info, string.Empty);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            LogStep("刷新大神会话(签名交换)", stopwatch.ElapsedMilliseconds, "TIMEOUT", "超过 12 秒未返回");
+            return (null, "网易大神网页会话已过期（code 873），刷新会话超过 12 秒未返回，请重新登录");
+        }
+        catch (Exception ex)
+        {
+            LogStep("刷新大神会话(签名交换)", stopwatch.ElapsedMilliseconds, "ERROR", ex.Message);
+            return (null, "网易大神网页会话已过期（code 873），刷新会话失败：" + ex.Message);
+        }
     }
 
     public async Task<AccountRecord?> ImportAsync(string rawText, CancellationToken cancellationToken)

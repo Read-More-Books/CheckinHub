@@ -293,6 +293,10 @@ public partial class MainActivity : Activity
         await ValidateAccountsAsync(pending, silent: true);
         if (_validationNotice is "timeout" or "offline")
         {
+            // 部分平台校验超时时仍尝试刷新资源/活动/战绩（各自有独立超时与失败快照），
+            // 失败会在区块内显示失败行 + 重试，而不是整块缺失。
+            if (_validationNotice == "timeout" && AutoRefreshOnOpenEnabled())
+                _ = LoadGameInfoAsync(force: false, silent: true);
             SetStatus(_validationNotice == "offline"
                 ? "当前离线 · 已显示本地数据，已跳过自动签到"
                 : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
@@ -520,6 +524,9 @@ public partial class MainActivity : Activity
         builder(_modalContent);
         _onModalClose = onClose;
         _modalGeneration++;
+        // 关闭旧弹层后立刻打开新弹层（更新弹窗 → 下载进度、失败弹窗 → 重试下载）时，
+        // 先取消旧遮罩上仍在跑的淡出动画，避免它继续把新弹层遮罩拉到透明。
+        _modalOverlay.Animate()?.Cancel();
         _modalOverlay.RemoveAllViews();
         _modalOverlay.Alpha = 1f;
 

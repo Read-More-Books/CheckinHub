@@ -212,7 +212,6 @@ public partial class MainActivity
         _slowStrip.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
         _slowStrip.Background = UiKit.RoundRect(Palette.WarningSoft, 12,
             Palette.Alpha(Palette.Warning, 0.22f), 1);
-        _slowStrip.Elevation = UiKit.Dpf(24);
         _slowStrip.Clickable = true;
         _slowStrip.Click += (_, _) =>
         {
@@ -235,13 +234,13 @@ public partial class MainActivity
             RetryValidation();
         };
         _slowStrip.AddView(slowRetry);
-        // 慢网提示条改为悬浮覆盖层，不占布局高度、不推挤页面。
-        _root.AddView(_slowStrip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        // 提示条放在主列布局流里（顶栏与页面之间）：出现时把页面顺延，不会覆盖快捷入口/可点击区域。
+        _mainColumn.AddView(_slowStrip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         {
-            Gravity = GravityFlags.Top,
-            TopMargin = UiKit.Dp(60),
             LeftMargin = UiKit.Dp(12),
             RightMargin = UiKit.Dp(12),
+            TopMargin = UiKit.Dp(6),
+            BottomMargin = UiKit.Dp(4),
         });
 
         _pageHost = new FrameLayout(this);
@@ -428,20 +427,14 @@ public partial class MainActivity
 
     private void UpdateSlowStripLayout()
     {
-        if (_slowStrip?.LayoutParameters is not FrameLayout.LayoutParams lp)
+        if (_slowStrip?.LayoutParameters is not LinearLayout.LayoutParams lp)
             return;
         var compact = _layoutMode == ShellLayout.Compact;
-        // 明确放在顶栏（Compact 56dp）下方：按实际顶栏高度计算，避免被页头/顶栏压住。
-        var appbarHeight = compact
-            ? Math.Max(_appbar?.Visibility == ViewStates.Visible ? _appbar.Height : 0, UiKit.Dp(56))
-            : 0;
-        lp.TopMargin = appbarHeight + UiKit.Dp(8);
         lp.LeftMargin = UiKit.Dp(compact ? 12 : 24);
         lp.RightMargin = UiKit.Dp(compact ? 12 : 24);
+        lp.TopMargin = UiKit.Dp(6);
+        lp.BottomMargin = UiKit.Dp(4);
         _slowStrip.LayoutParameters = lp;
-        _slowStrip.TranslationZ = UiKit.Dpf(24);
-        if (_slowStrip.Visibility == ViewStates.Visible)
-            _slowStrip.BringToFront();
     }
 
     // ---------------- 导航内容 ----------------
@@ -704,6 +697,8 @@ public partial class MainActivity
         if (_layoutMode != ShellLayout.Compact || _drawerOpen || _drawer == null)
             return;
         _drawerOpen = true;
+        if (_slowStrip != null)
+            _slowStrip.Visibility = ViewStates.Gone;
         if (_edgeSwipe != null)
             _edgeSwipe.Visibility = ViewStates.Gone;
         _drawerScrim.Visibility = ViewStates.Visible;
@@ -751,6 +746,7 @@ public partial class MainActivity
         }
         if (_edgeSwipe != null && _layoutMode == ShellLayout.Compact)
             _edgeSwipe.Visibility = ViewStates.Visible;
+        UpdateSlowStrip();
     }
 
     private void CloseDrawerImmediate()
@@ -890,7 +886,7 @@ public partial class MainActivity
             "offline" => "当前离线，已显示本地数据。",
             _ => null,
         };
-        if (text == null)
+        if (text == null || _drawerOpen)
         {
             _slowStrip.Visibility = ViewStates.Gone;
             return;
@@ -1023,11 +1019,12 @@ public partial class MainActivity
         if (_validating)
         {
             _validationRetry = true;
+            _keepValidationNoticeOnRetry = true;
             _validationCts?.Cancel();
             RenderPage();
             return;
         }
-        _validationNotice = null;
+        _keepValidationNoticeOnRetry = true;
         UpdateStatusBar();
         if (_singleValidationAccountId != null)
         {
@@ -1038,6 +1035,7 @@ public partial class MainActivity
                 return;
             }
         }
+
         _ = ValidateAllAsync();
     }
 

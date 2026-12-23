@@ -30,11 +30,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            return string.IsNullOrWhiteSpace(name) ? "1.0.9" : name!;
+            return string.IsNullOrWhiteSpace(name) ? "1.0.10" : name!;
         }
         catch
         {
-            return "1.0.9";
+            return "1.0.10";
         }
     }
 
@@ -206,6 +206,8 @@ public partial class MainActivity
             var update = new AuroraButton(this, "立即更新", Resource.Drawable.ic_refresh, ButtonKind.Primary);
             update.Click += (_, _) =>
             {
+                update.Enabled = false;
+                later.Enabled = false;
                 CloseModal();
                 _ = DownloadAndInstallAsync(info);
             };
@@ -230,24 +232,42 @@ public partial class MainActivity
 
         _downloadCts?.Cancel();
         _downloadCts?.Dispose();
-        _downloadCts = new CancellationTokenSource();
-        var token = _downloadCts.Token;
+        var cts = new CancellationTokenSource();
+        _downloadCts = cts;
+        var token = cts.Token;
         var destination = Path.Combine(CacheDir!.AbsolutePath, "updates", "checkinhub-update.apk");
 
         ProgressBar? progressBar = null;
         TextView? status = null;
         TextView? percentView = null;
         var modalClosed = false;
+        long lastReceived = 0;
 
-        void UpdateProgress(int percent, string? text = null)
+        void UpdateProgress(UpdateDownloadProgress p)
         {
+            lastReceived = p.Received;
             if (modalClosed || IsDestroyed)
                 return;
-            progressBar!.Progress = percent;
+            var receivedMb = p.Received / 1024d / 1024d;
+            var totalKnown = p.Total > 0;
+            var percent = Math.Clamp(p.Percent, 0, 100);
+            if (progressBar != null)
+            {
+                progressBar.Indeterminate = !totalKnown;
+                if (totalKnown)
+                    progressBar.Progress = percent;
+            }
             if (percentView != null)
-                percentView.Text = $"{percent}%";
-            if (text != null && status != null)
-                status.Text = text;
+                percentView.Text = totalKnown ? $"{percent}%" : "—";
+            if (status != null)
+            {
+                if (totalKnown && percent >= 100)
+                    status.Text = $"下载完成（{receivedMb:F1} / {p.Total / 1024d / 1024d:F1} MB），正在校验安装包…";
+                else if (totalKnown)
+                    status.Text = $"已下载 {receivedMb:F1} / {p.Total / 1024d / 1024d:F1} MB · {percent}%";
+                else
+                    status.Text = $"已下载 {receivedMb:F1} MB（服务器未提供总大小）";
+            }
         }
 
         OpenModal(card =>
@@ -260,6 +280,7 @@ public partial class MainActivity
             progressBar = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal);
             progressBar.Max = 100;
             progressBar.Progress = 0;
+            progressBar.Indeterminate = false;
             progressBar.ProgressTintList = ColorStateList.ValueOf(Palette.Accent);
             progressBar.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(20));
             var barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8))
@@ -278,21 +299,13 @@ public partial class MainActivity
         }, () =>
         {
             modalClosed = true;
-            _downloadCts?.Cancel();
+            cts.Cancel();
         });
 
         try
         {
             SetStatus($"正在下载更新 v{info.Version}…");
-            var progress = new Progress<UpdateDownloadProgress>(p =>
-            {
-                var downloadedMb = p.Received / 1024d / 1024d;
-                var detail = p.Total > 0
-                    ? $"正在下载更新… {downloadedMb:F1} / {p.Total / 1024d / 1024d:F1} MB"
-                    : $"正在下载更新… {downloadedMb:F1} MB";
-                RunOnUiThread(() => UpdateProgress(p.Percent,
-                    p.Percent >= 100 ? "下载完成，正在校验安装包…" : detail));
-            });
+            var progress = new Progress<UpdateDownloadProgress>(p => RunOnUiThread(() => UpdateProgress(p)));
             await AutoUpdater.DownloadAsync(info.Apk, destination, progress, token);
             if (IsDestroyed || token.IsCancellationRequested)
                 return;
@@ -310,23 +323,30 @@ public partial class MainActivity
 
             modalClosed = true;
             CloseModal();
-            SetStatus($"更新 v{info.Version} 下载完成，准备安装");
+            SetStatus($"更新 v{info.Version} 下载并校验完成，正在打开系统安装界面…");
             StartInstall(destination);
         }
         catch (System.OperationCanceledException)
         {
             TryDeleteFile(destination + ".part");
-            SetStatus("已取消下载更新");
+            if (ReferenceEquals(_downloadCts, cts))
+            {
+                SetStatus("已取消下载更新");
+                ShowToast($"已取消下载更新（已下载 {lastReceived / 1024d / 1024d:F1} MB）");
+            }
         }
         catch (Exception ex)
         {
             TryDeleteFile(destination + ".part");
-            modalClosed = true;
-            CloseModal();
-            SetStatus("下载更新失败：" + ex.Message);
-            ShowMessageDialog("下载失败", ex.Message + BrowserDownloadNotice,
-                "重试", () => _ = DownloadAndInstallAsync(info),
-                browserUrl: info.Apk?.DownloadUrl);
+            if (ReferenceEquals(_downloadCts, cts))
+            {
+                modalClosed = true;
+                CloseModal();
+                SetStatus("下载更新失败：" + ex.Message);
+                ShowMessageDialog("下载失败", ex.Message + BrowserDownloadNotice,
+                    "重试", () => _ = DownloadAndInstallAsync(info),
+                    browserUrl: info.Apk?.DownloadUrl);
+            }
         }
     }
 

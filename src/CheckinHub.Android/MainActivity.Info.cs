@@ -23,6 +23,9 @@ public partial class MainActivity
     private int _infoGeneration;
     private bool _activitySoonOnly;
 
+    /// <summary>总览与各社区页都复用资源/活动/战绩区块；刷新完成后这些页面都需要重绘。</summary>
+    private bool ShouldRenderDataPanels() => _page == AppPage.Overview || _pageCommunity.HasValue;
+
     private async Task LoadGameInfoAsync(bool force, bool silent = false)
     {
         if (_infoLoading)
@@ -45,7 +48,7 @@ public partial class MainActivity
         var generation = ++_infoGeneration;
         if (!silent)
             SetStatus("正在读取游戏内资源与活动…");
-        if (_page == AppPage.Overview)
+        if (ShouldRenderDataPanels())
             RenderPage();
 
         try
@@ -59,7 +62,7 @@ public partial class MainActivity
                     _infoSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
                     _infoSnapshots.AddRange(snapshots);
                     _store.Save(_profile);
-                    if (_page == AppPage.Overview)
+                    if (ShouldRenderDataPanels())
                         RenderPage();
                 });
             });
@@ -90,7 +93,7 @@ public partial class MainActivity
             if (generation == _infoGeneration)
             {
                 _infoLoading = false;
-                if (_page == AppPage.Overview)
+                if (ShouldRenderDataPanels())
                     RenderPage();
                 // 战绩与实时数据一并刷新；缓存窗口由 LoadBattleRecordsAsync 自己控制。
                 _ = LoadBattleRecordsAsync(force, silent: true);
@@ -120,16 +123,16 @@ public partial class MainActivity
 
     private View? BuildResourcePanel(Community? community = null, string? collapseKey = null)
     {
-        var snapshots = SelectedInfoSnapshots(community)
-            .Where(s => s.Community != Community.Netease)
+        var scopeAccounts = _profile.Accounts
+            .Where(a => !community.HasValue || a.Community == community.Value)
             .ToList();
-        if (!_infoLoading && snapshots.Count == 0)
+        if (scopeAccounts.Count == 0)
             return null;
-        if (!_infoLoading && !HasSelectedRoles(community))
-            return null;
-        var hasPotential = snapshots.Any(s => s.Resources.Count > 0 || !string.IsNullOrWhiteSpace(s.Error));
-        if (!_infoLoading && !hasPotential)
-            return null;
+
+        var allSnapshots = _infoSnapshots
+            .Where(s => (!community.HasValue || s.Community == community.Value) && s.Community != Community.Netease)
+            .ToList();
+        var snapshots = allSnapshots.Where(IsSnapshotSelected).ToList();
 
         var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "resource" : "resource");
         var panel = UiKit.GlassPanel(this);
@@ -138,24 +141,15 @@ public partial class MainActivity
         var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.AddView(header);
         panel.AddView(body);
+        // 始终填充 body；折叠只改可见性。区块本身在失败/超时/无数据时也保留。
         RegisterSection(key, panel, header, body, quickNav: community == null);
-        if (IsSectionCollapsed(key))
-            return panel;
 
         var hasContent = false;
-        if (_infoLoading && snapshots.Count == 0)
-        {
-            if (!HasSelectedRoles(community))
-                return null;
-            body.AddView(BuildInfoLoadingRow("正在读取各游戏体力和资源…"));
-            hasContent = true;
-        }
-
         foreach (var snapshot in snapshots)
         {
             var hasResources = snapshot.Resources.Count > 0;
-            var hasFailure = !hasResources && !string.IsNullOrWhiteSpace(snapshot.Error);
-            if (!hasResources && !hasFailure)
+            var hasError = !hasResources && !string.IsNullOrWhiteSpace(snapshot.Error);
+            if (!hasResources && !hasError)
                 continue;
 
             if (hasContent)
@@ -167,7 +161,72 @@ public partial class MainActivity
             hasContent = true;
         }
 
-        return hasContent ? panel : null;
+        if (!hasContent)
+        {
+            var scopeSnapshots = _infoSnapshots
+                .Where(s => !community.HasValue || s.Community == community.Value)
+                .ToList();
+            if (_infoLoading || _validating)
+            {
+                body.AddView(BuildInfoLoadingRow(_validating && !_infoLoading
+                    ? "正在校验登录状态，完成后读取各游戏体力和资源…"
+                    : "正在读取各游戏体力和资源…"));
+            }
+            else if (scopeSnapshots.Count > 0 && scopeSnapshots.All(s => s.Community == Community.Netease))
+            {
+                body.AddView(BuildInfoNoticeRow("网易大神不提供游戏内体力 / 实时资源数据", showRetry: false));
+            }
+            else if (allSnapshots.Count > 0 && snapshots.Count == 0)
+            {
+                body.AddView(BuildInfoNoticeRow("当前没有勾选任何游戏，调整上方「选择显示游戏」后可显示对应资源", showRetry: false));
+            }
+            else if (allSnapshots.Any(s => !string.IsNullOrWhiteSpace(s.Error)))
+            {
+                var firstError = allSnapshots.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Error))!;
+                body.AddView(BuildInfoNoticeRow($"读取实时资源失败：{firstError.Error}", showRetry: true));
+            }
+            else
+            {
+                body.AddView(BuildInfoNoticeRow("暂未读取到实时资源数据（可能登录态校验超时或接口未返回），可点击重试", showRetry: true));
+            }
+        }
+
+        return panel;
+    }
+
+    private View BuildInfoNoticeRow(string text, bool showRetry)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(13), UiKit.Dp(12), UiKit.Dp(13));
+        var label = UiKit.Text(this, text, 11.5f, Palette.Text2);
+        label.SetLineSpacing(0, 1.35f);
+        row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        if (showRetry)
+        {
+            var retry = UiKit.Text(this, "重试", 11f, Palette.Accent, bold: true);
+            retry.SetPadding(UiKit.Dp(10), UiKit.Dp(5), UiKit.Dp(4), UiKit.Dp(5));
+            retry.Clickable = true;
+            retry.Click += (_, _) =>
+            {
+                if (_infoLoading)
+                {
+                    ShowToast("正在重新读取，请稍候…");
+                    return;
+                }
+                if (IsBusy)
+                {
+                    ShowToast("正在执行其他任务，完成后可重试");
+                    return;
+                }
+                UiKit.Haptic(retry);
+                SetStatus("正在重新读取游戏内资源与活动数据…");
+                UpdateStatusBar();
+                _ = LoadGameInfoAsync(force: true);
+            };
+            row.AddView(retry);
+        }
+        return row;
     }
 
     private LinearLayout BuildInfoPanelHeader(string title, string countText, string collapseKey)
@@ -406,12 +465,13 @@ public partial class MainActivity
 
     private View? BuildActivityPanel(Community? community = null, string? collapseKey = null)
     {
-        var snapshots = SelectedInfoSnapshots(community);
-        var hasAny = snapshots.Any(s => s.Activities.Count > 0 || s.Events.Count > 0
-                                        || (!string.IsNullOrWhiteSpace(s.Error) && s.Community == Community.Netease));
-        if (!hasAny)
+        var scopeAccounts = _profile.Accounts
+            .Where(a => !community.HasValue || a.Community == community.Value)
+            .ToList();
+        if (scopeAccounts.Count == 0)
             return null;
 
+        var snapshots = SelectedInfoSnapshots(community);
         var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "activity" : "activity");
         var panel = UiKit.GlassPanel(this);
         var usable = snapshots.Count(s => s.Activities.Count > 0 || s.Events.Count > 0);
@@ -436,6 +496,29 @@ public partial class MainActivity
             var todayCount = deadlines.Count(d => d.Urgency == ActivityUrgency.Today);
             var withinDayCount = deadlines.Count(d => d.Urgency == ActivityUrgency.WithinOneDay);
             var withinThreeDaysCount = deadlines.Count(d => d.Urgency == ActivityUrgency.Soon);
+
+            var anyError = snapshots.Any(s => !string.IsNullOrWhiteSpace(s.Error));
+            if (allStats.Count == 0 && !anyError)
+            {
+                var scopeSnapshots = _infoSnapshots
+                    .Where(s => !community.HasValue || s.Community == community.Value)
+                    .ToList();
+                if (_infoLoading || _validating)
+                {
+                    body.AddView(BuildInfoLoadingRow(_validating && !_infoLoading
+                        ? "正在校验登录状态，完成后读取各游戏日常与活动…"
+                        : "正在读取各游戏日常与活动…"));
+                }
+                else if (scopeSnapshots.Count > 0 && snapshots.Count == 0)
+                {
+                    body.AddView(BuildInfoNoticeRow("当前没有勾选任何游戏，调整上方「选择显示游戏」后可显示对应活动", showRetry: false));
+                }
+                else
+                {
+                    body.AddView(BuildInfoNoticeRow("暂未读取到日常 / 活动数据（可能登录态校验超时或接口未返回），可点击重试", showRetry: true));
+                }
+                return;
+            }
 
             if (soonCount > 0)
             {
@@ -506,8 +589,8 @@ public partial class MainActivity
             foreach (var snapshot in snapshots)
             {
                 var hasData = snapshot.Activities.Count > 0 || snapshot.Events.Count > 0;
-                var hasNeteaseError = snapshot.Community == Community.Netease && !string.IsNullOrWhiteSpace(snapshot.Error);
-                if (!hasData && !hasNeteaseError)
+                var hasSnapshotError = !hasData && !string.IsNullOrWhiteSpace(snapshot.Error);
+                if (!hasData && !hasSnapshotError)
                     continue;
                 if (hasData)
                 {
@@ -524,9 +607,10 @@ public partial class MainActivity
             }
 
             if (rendered == 0)
-                body.AddView(BuildMoreRow(soonOnly
+                body.AddView(BuildInfoNoticeRow(soonOnly
                     ? "当前没有即将结束的活动"
-                    : gameFilter.Length > 0 ? "当前游戏筛选下没有活动" : "暂无活动"));
+                    : gameFilter.Length > 0 ? "当前游戏筛选下没有活动" : "暂未读取到日常 / 活动数据，可点击重试",
+                    showRetry: !soonOnly && gameFilter.Length == 0));
         }
 
         header.Click += (_, _) =>
@@ -536,8 +620,6 @@ public partial class MainActivity
                 ExpandSection(key);
         };
 
-        if (IsSectionCollapsed(key))
-            return panel;
         RebuildBody();
         return panel;
     }

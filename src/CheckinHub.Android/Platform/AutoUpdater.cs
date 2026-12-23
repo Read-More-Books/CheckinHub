@@ -359,6 +359,12 @@ public static class AutoUpdater
             seconds = 60;
         if (seconds < 60)
             return $"{seconds} 秒";
+        if (seconds >= 3600)
+        {
+            var hours = seconds / 3600;
+            var mins = seconds % 3600 / 60;
+            return mins > 0 ? $"{hours} 小时 {mins} 分钟" : $"{hours} 小时";
+        }
         var minutes = seconds / 60;
         var rest = seconds % 60;
         return rest > 0 ? $"{minutes} 分 {rest} 秒" : $"{minutes} 分钟";
@@ -466,6 +472,7 @@ public static class AutoUpdater
             var buffer = new byte[64 * 1024];
             long done = 0;
             var lastPercent = -1;
+            var lastReportTick = System.Environment.TickCount64;
             while (true)
             {
                 var read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
@@ -474,9 +481,13 @@ public static class AutoUpdater
                 await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
                 done += read;
                 var percent = total > 0 ? (int)Math.Min(100, done * 100 / total) : 0;
-                if (percent != lastPercent)
+                // 总大小未知（无 Content-Length 且资产 size 为 0）时百分比不会变化，需要按时间节流上报已下载字节数，
+                // 否则进度条会一直停在 0% 不动。
+                var nowTick = System.Environment.TickCount64;
+                if (percent != lastPercent || nowTick - lastReportTick >= 250)
                 {
                     lastPercent = percent;
+                    lastReportTick = nowTick;
                     progress?.Report(new UpdateDownloadProgress(percent, done, total));
                 }
             }

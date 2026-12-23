@@ -39,9 +39,8 @@ public partial class MainActivity
         var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.AddView(header);
         panel.AddView(body);
+        // 始终把内容填进 body；折叠只控制 body 可见性，不能因为初始折叠就跳过往 body 添加内容。
         RegisterSection(key, panel, header, body, quickNav: community == null);
-        if (IsSectionCollapsed(key))
-            return panel;
         body.AddView(UiKit.Divider(this, Palette.LineTint(16)));
 
         if (accounts.Count == 0)
@@ -384,7 +383,13 @@ public partial class MainActivity
         string body;
         if (account.Community == Community.Netease)
         {
-            body = "无需选择角色 · 自动读取已绑定阴阳师角色";
+            // 网易校验失败/过期时把接口返回的步骤与 code/msg 直接显示在账号行，避免只剩「校验失败」四个字。
+            if (session.Phase == SessionPhase.Failed && !string.IsNullOrWhiteSpace(account.LastCheckinSummary))
+                body = "校验失败：" + account.LastCheckinSummary;
+            else if (session.Phase == SessionPhase.Expired && !string.IsNullOrWhiteSpace(account.LastCheckinSummary))
+                body = "登录已过期：" + account.LastCheckinSummary;
+            else
+                body = "无需选择角色 · 自动读取已绑定阴阳师角色";
         }
         else if (account.Roles.Count > 0)
         {

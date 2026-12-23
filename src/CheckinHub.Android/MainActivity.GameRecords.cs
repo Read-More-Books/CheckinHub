@@ -61,7 +61,7 @@ public partial class MainActivity
         var generation = ++_battleGeneration;
         if (!silent)
             SetStatus("正在读取深渊与战绩…");
-        if (_page == AppPage.Overview)
+        if (ShouldRenderDataPanels())
             RenderPage();
 
         try
@@ -75,7 +75,7 @@ public partial class MainActivity
                     _battleSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
                     _battleSnapshots.AddRange(snapshots);
                     _store.Save(_profile);
-                    if (_page == AppPage.Overview)
+                    if (ShouldRenderDataPanels())
                         RenderPage();
                 });
             });
@@ -107,7 +107,7 @@ public partial class MainActivity
             if (generation == _battleGeneration)
             {
                 _battleLoading = false;
-                if (_page == AppPage.Overview)
+                if (ShouldRenderDataPanels())
                     RenderPage();
             }
         }
@@ -120,11 +120,9 @@ public partial class MainActivity
         EnsureGameRecordServices();
         if (community == Community.Netease)
             return null;
+        if (!HasSelectedRoles(community))
+            return null;
         var snapshots = SelectedBattleSnapshots(community);
-        if (!_battleLoading && snapshots.Count == 0)
-            return null;
-        if (!_battleLoading && !HasSelectedRoles(community))
-            return null;
 
         var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "battle" : "battle");
         var panel = UiKit.GlassPanel(this);
@@ -152,14 +150,13 @@ public partial class MainActivity
         panel.AddView(head);
         panel.AddView(body);
         RegisterSection(key, panel, head, body, quickNav: community == null);
-        if (IsSectionCollapsed(key))
-            return panel;
 
-        if (_battleLoading && snapshots.Count == 0)
+        // 注册区块后再填 body：读取中/超时/无数据都保留区块，显示失败或空状态行与重试入口。
+        if (snapshots.Count == 0)
         {
-            if (!HasSelectedRoles(community))
-                return null;
-            body.AddView(BuildInfoLoadingRow("正在读取深渊 / 终局战绩…"));
+            body.AddView(_battleLoading
+                ? BuildInfoLoadingRow("正在读取深渊 / 终局战绩…")
+                : BuildInfoNoticeRow("暂未读取到深渊 / 战绩数据（可能读取超时或当前游戏暂无战绩），可点击重试", showRetry: true));
             return panel;
         }
 
