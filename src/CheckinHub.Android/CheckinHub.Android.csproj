@@ -12,9 +12,13 @@
     <ApplicationVersion>7</ApplicationVersion>
     <ApplicationDisplayVersion>1.0.5</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
-    <AndroidSdkDirectory>D:\why\android-sdk</AndroidSdkDirectory>
-    <JavaSdkDirectory>C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot</JavaSdkDirectory>
+    <!-- 本机 Android SDK 路径由 build/setup.ps1 写入 local.properties；签名统一使用仓库内调试密钥以保证覆盖安装更新 -->
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>..\..\build\keystore\debug.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>androiddebugkey</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>android</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>android</AndroidSigningStorePass>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidUseSharedRuntime>false</AndroidUseSharedRuntime>
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
@@ -23,6 +27,12 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <EnableLLVM>false</EnableLLVM>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <_LocalPropertiesFile>$(MSBuildProjectDirectory)\local.properties</_LocalPropertiesFile>
+    <_AndroidSdkFromLocalProperties Condition="Exists('$(_LocalPropertiesFile)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_LocalPropertiesFile)')), '(?m)^\s*sdk\.dir\s*=\s*(.+?)\s*$').Groups[1].Value)</_AndroidSdkFromLocalProperties>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(_AndroidSdkFromLocalProperties)' != ''">$(_AndroidSdkFromLocalProperties)</AndroidSdkDirectory>
   </PropertyGroup>
 
   <ItemGroup>

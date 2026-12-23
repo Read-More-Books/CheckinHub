@@ -42,6 +42,8 @@
 
 ## 构建
 
+### Windows 桌面版
+
 需要 .NET 8 SDK（运行程序需要 .NET 8 或更高版本的 Windows Desktop Runtime；项目已开启主版本前滚，只装了 .NET 9/10 运行时的机器也能直接运行）：
 
 ```powershell
@@ -49,6 +51,55 @@ powershell -ExecutionPolicy Bypass -File build\publish.ps1
 ```
 
 产物输出到 `dist/`：`CheckinHub-1.0.0.exe`、`WebView2Loader.dll`、`runtimes/`。发布脚本会保留 `dist/data/` 下的本地账号数据。
+
+### Android 版
+
+Android 工程在 `src/CheckinHub.Android`，目标框架 `net10.0-android`。新开发机从克隆到产出 APK 的完整步骤如下。
+
+**1. 安装依赖**
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。仓库根目录的 `global.json` 锁定 SDK `10.0.405`，允许前滚到同主版本更高 feature band；安装 10.0.405 或更高的 10.0.x 均可。
+- JDK 17（推荐 Microsoft Build of OpenJDK 17）。`net10.0-android` 需要 JDK 17，脚本会检查并提示；若 `PATH` 中的 java 不是 17，请把 `JAVA_HOME` 指向 JDK 17 目录。
+- Android SDK：包含 `platforms/android-36` 与 `build-tools/36.0.0`（可用 Android Studio SDK Manager 或 Command-line Tools 的 `sdkmanager` 安装：`sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"`）。不需要安装完整的 Android Studio。
+- Git。
+
+**2. 克隆仓库并运行初始化脚本**
+
+```powershell
+git clone https://github.com/Read-More-Books/CheckinHub.git
+cd CheckinHub
+powershell -ExecutionPolicy Bypass -File build\setup.ps1
+```
+
+如果 SDK 或 JDK 装在非默认位置，可显式指定：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D:\Android\Sdk" -JdkDirectory "C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot"
+```
+
+脚本可重复执行：检查 `.NET SDK` 版本与 `android` workload（缺失时自动执行 `dotnet workload install android`）、校验 JDK 17、校验 Android SDK 路径及所需 `platform android-36` / `build-tools 36.0.0`、确认签名密钥存在，并把本机 SDK 路径写入 `src/CheckinHub.Android/local.properties`（该文件按机器生成，已加入 `.gitignore`，构建时由 csproj 读取为 `AndroidSdkDirectory`）。任何一步失败都会给出明确提示并以非零退出码结束。
+
+**3. 构建 Debug APK**
+
+```powershell
+dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
+```
+
+产物为 `src/CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。
+
+**签名参数来源（调试签名）**
+
+当前 Android 版**使用调试签名**，密钥随仓库提供在 [build/keystore/debug.keystore](build/keystore/debug.keystore)，说明见 [build/keystore/README.md](build/keystore/README.md)：
+
+- 标准 Android 调试密钥（`CN=Android Debug, O=Android, C=US`），别名 `androiddebugkey`，keystore / key 密码均为 `android`。
+- 签名参数固定写在 `src/CheckinHub.Android/CheckinHub.Android.csproj`：`AndroidKeyStore=true`、`AndroidSigningKeyStore=..\..\build\keystore\debug.keystore`、`AndroidSigningKeyAlias=androiddebugkey`、`AndroidSigningKeyPass=android`、`AndroidSigningStorePass=android`。因此任何机器构建出的 APK 都使用同一张证书，不会因本机自动生成新调试密钥而导致应用内更新无法覆盖安装。
+- 该密钥只用于保证应用内更新可覆盖安装，不是发布级安全密钥。若丢失且无备份，将无法再为已安装用户发布可覆盖安装的更新（只能卸载重装或更换包名/证书另起应用）。
+
+构建后可用 JDK 自带的 `keytool` 核对 APK 证书（应为 SHA-256 `C7:E4:9A:33:C4:D3:73:A6:67:D7:DC:CD:FD:F4:B0:C9:58:17:F8:0D:F9:C9:F7:F7:06:19:3B:CE:5D:53:0A:55`）：
+
+```powershell
+keytool -printcert -jarfile src\CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk
+```
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 
