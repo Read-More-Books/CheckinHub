@@ -1373,7 +1373,14 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         continue;
                     var banner = string.Empty;
                     if (tabObj["imgs"] is JsonArray imgs && imgs.Count > 0)
-                        banner = Str(imgs[0], "img");
+                    {
+                        var first = imgs[0];
+                        banner = first is JsonObject imgObj
+                            ? FirstNonEmptyStr(Str(imgObj, "img"), Str(imgObj, "url"), Str(imgObj, "image"), Str(imgObj, "picUrl"))
+                            : first?.ToString() ?? string.Empty;
+                    }
+                    if (banner.Length == 0)
+                        banner = FirstNonEmptyStr(Str(tabObj, "img"), Str(tabObj, "icon"), Str(tabObj, "contentUrl"), Str(tabObj, "cover"));
                     events.Add(new ProgressStat
                     {
                         Label = name,
@@ -1397,6 +1404,9 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
                     if (name.Length == 0 || end <= now)
                         continue;
+                    var cover = FirstNonEmptyStr(
+                        Str(obj, "contentUrl"), Str(obj, "img"), Str(obj, "image"), Str(obj, "cover"),
+                        Str(obj, "coverUrl"), Str(obj, "picUrl"), Str(obj, "imgUrl"));
                     events.Add(new ProgressStat
                     {
                         Label = name,
@@ -1404,7 +1414,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         Detail = start > now ? "即将开始" : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,
-                        IconUrl = InfoText.NormalizeImageUrl(Str(obj, "contentUrl")),
+                        IconUrl = InfoText.NormalizeImageUrl(cover),
                     });
                 }
             }
@@ -1753,6 +1763,9 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             cancellationToken: cancellationToken);
 
     // ---------------- JSON 小工具 ----------------
+
+    private static string FirstNonEmptyStr(params string[] values)
+        => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
 
     private static string Str(JsonNode? node, string key)
     {

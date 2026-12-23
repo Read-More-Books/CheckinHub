@@ -1109,18 +1109,32 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return;
         var infoMap = data["activityInfoMap"] as JsonObject;
         var bannerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 官方「当前展示的活动」清单：只有它仍列出的活动才视为真实存在且进行中；
+        // player/info 的 activity/activityInfoMap 含全部历史活动（实测 78 条），不能凭残留条目硬塞。
+        var activeIds = new HashSet<string>(StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (data["activityBannerList"]?["list"] is JsonArray banners)
         {
             foreach (var b in banners.OfType<JsonObject>())
             {
-                var id = Str(b["activityId"]);
-                var img = InfoText.NormalizeImageUrl(Str(b["imgUrl"]));
-                if (id.Length > 0 && img.Length > 0)
+                var id = FirstNonEmptyStr(Str(b["activityId"]), Str(b["actId"]), Str(b["id"]));
+                if (id.Length == 0)
+                    continue;
+                var start = FirstNonZeroTime(b, "startTime", "startTs", "startTimestamp", "start_time", "start_ts");
+                var end = FirstNonZeroTime(b, "endTime", "endTs", "endTimestamp", "end_time", "end_ts");
+                if (start > 0 && start > now)
+                    continue;
+                if (end > 0 && end < now)
+                    continue;
+                activeIds.Add(id);
+                var img = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
+                    Str(b["imgUrl"]), Str(b["imageUrl"]), Str(b["picUrl"]), Str(b["coverUrl"])));
+                if (img.Length > 0)
                     bannerMap[id] = img;
             }
         }
+
         var added = 0;
-        // 接口按历史顺序返回，倒序取最近的 SideStory / 插曲 / 故事集之外的活动，最多 8 条。
         for (var i = activities.Count - 1; i >= 0 && added < 8; i--)
         {
             if (activities[i] is not JsonObject act)
@@ -1133,6 +1147,23 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             var type = Str(info["type"]);
             if (name.Length == 0 || type.Equals("MINISTORY", StringComparison.OrdinalIgnoreCase))
                 continue;
+
+            var infoStart = FirstNonZeroTime(info, "startTime", "startTs", "startTimestamp", "start_time", "start_ts");
+            var infoEnd = FirstNonZeroTime(info, "endTime", "endTs", "endTimestamp", "end_time", "end_ts");
+            if (infoEnd > 0 && infoEnd < now)
+                continue;
+            if (infoStart > 0 && infoStart > now)
+                continue;
+            if (activeIds.Count > 0)
+            {
+                if (!activeIds.Contains(actId))
+                    continue;
+            }
+            else if (infoStart <= 0 && infoEnd <= 0)
+            {
+                // 既不在官方活动横幅清单里、又没有有效起止时间：视作历史残留，不再列出。
+                continue;
+            }
 
             var cleared = 0;
             var total = 0;
@@ -1156,6 +1187,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             };
             var completed = cleared >= total;
             var banner = bannerMap.TryGetValue(actId, out var bannerUrl) ? bannerUrl : string.Empty;
+            var pic = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
+                Str(info["picUrl"]), Str(info["pic_url"]), Str(info["image"]), Str(info["img"]), Str(info["cover"])));
             snapshot.Events.Add(new ProgressStat
             {
                 Label = name,
@@ -1164,10 +1197,50 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = period,
                 Completed = completed,
                 Detail = completed ? "已通关" : "进行中",
-                IconUrl = banner.Length > 0 ? banner : InfoText.NormalizeImageUrl(Str(info["picUrl"])),
+                IconUrl = banner.Length > 0 ? banner : pic,
             });
             added++;
         }
+    }
+
+    private static string FirstNonEmptyStr(params string[] values)
+        => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
+
+    /// <summary>读取活动时间字段并统一为 Unix 秒（兼容毫秒时间戳）。</summary>
+    private static long FirstNonZeroTime(JsonNode? node, params string[] keys)
+    {
+        if (node is not JsonObject obj)
+            return 0;
+        foreach (var key in keys)
+        {
+            var raw = obj[key];
+            if (raw == null)
+                continue;
+            long value = 0;
+            try
+            {
+                if (raw is JsonValue jv)
+                {
+                    if (jv.TryGetValue<long>(out var l))
+                        value = l;
+                    else if (jv.TryGetValue<int>(out var i))
+                        value = i;
+                    else if (jv.TryGetValue<double>(out var d))
+                        value = (long)d;
+                    else if (jv.TryGetValue<string>(out var s))
+                        long.TryParse(s, out value);
+                }
+            }
+            catch
+            {
+                value = 0;
+            }
+
+            if (value > 0)
+                return value > 10_000_000_000L ? value / 1000 : value;
+        }
+
+        return 0;
     }
 
     private static void ParseEndfieldDetail(ApiResponse response, GameInfoSnapshot snapshot)
@@ -1259,6 +1332,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "活动",
                 Completed = seekDone,
                 Detail = seekDone ? "已完成" : "进行中",
+                IconUrl = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
+                    Str(seek?["icon"]), Str(seek?["imgUrl"]), Str(seek?["picUrl"]), Str(seek?["cover"]))),
             });
         }
 
@@ -1365,6 +1440,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Period = "活动",
                     Completed = passed >= totalDungeons,
                     Detail = Str(group["name"]),
+                    IconUrl = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
+                        Str(group["icon"]), Str(group["imgUrl"]), Str(group["picUrl"]), Str(group["cover"]))),
                 });
                 addedGroups++;
             }

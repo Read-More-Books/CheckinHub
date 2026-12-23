@@ -1135,8 +1135,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                  {
                      "icon", "icon_url", "iconUrl", "poster", "poster_url", "posterUrl",
                      "cover", "cover_url", "coverUrl", "banner", "banner_url", "bannerUrl",
-                     "image", "image_url", "imageUrl", "img", "picUrl", "pic_url",
-                     "title_image", "titleImage", "background", "background_url",
+                     "image", "image_url", "imageUrl", "img", "img_url", "imgUrl", "pic", "picUrl", "pic_url",
+                     "title_image", "titleImage", "title_img", "titleImg", "background", "background_url",
+                     "banner_img", "bannerImg", "cover_img", "coverImg", "activity_icon", "activityIcon",
+                     "icon_image", "iconImage", "picture", "picture_url", "pictureUrl",
                  })
         {
             var direct = InfoText.NormalizeImageUrl(Str(obj[key]));
@@ -1145,8 +1147,32 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             if (obj[key] is JsonObject nestedObj)
             {
                 var nestedUrl = InfoText.NormalizeImageUrl(Str(nestedObj["url"]));
+                if (nestedUrl.Length == 0)
+                    nestedUrl = InfoText.NormalizeImageUrl(FirstNonEmpty(
+                        Str(nestedObj["img"]), Str(nestedObj["image"]), Str(nestedObj["picUrl"])));
                 if (nestedUrl.Length > 0)
                     return nestedUrl;
+            }
+        }
+
+        foreach (var key in new[] { "images", "image_list", "img_list", "banners", "icons", "act_images" })
+        {
+            if (obj[key] is not JsonArray array)
+                continue;
+            foreach (var child in array)
+            {
+                if (child is JsonObject childObj)
+                {
+                    var found = FindActivityImage(childObj);
+                    if (found.Length > 0)
+                        return found;
+                }
+                else
+                {
+                    var raw = InfoText.NormalizeImageUrl(Str(child));
+                    if (raw.Length > 0)
+                        return raw;
+                }
             }
         }
 
@@ -2586,6 +2612,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Detail = finished ? "本期已完成" : "进行中",
                     StartTimestamp = ReadLong(obj["time_info"]?["start_ts"]),
                     EndTimestamp = end,
+                    IconUrl = FindActivityImage(obj),
                 });
             }
         }
@@ -3422,6 +3449,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
     private static string Describe(ApiResponse response)
         => string.IsNullOrEmpty(response.Message) ? $"HTTP {response.StatusCode}" : $"{response.Message}（{response.RetCode}）";
+
+    private static string FirstNonEmpty(params string[] values)
+        => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? string.Empty;
 
     private static string Str(JsonNode? node)
     {

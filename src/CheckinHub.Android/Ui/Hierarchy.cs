@@ -81,6 +81,15 @@ public static class Hierarchy
     public static LinearLayout BuildSectionHeaderRow(
         Context context, string title, string? badge, int iconRes, Color accent, params View[] trailing)
     {
+        return BuildSectionHeaderRow(context, title, badge, iconRes, accent, out _, trailing);
+    }
+
+    /// <summary>可拿到 badge 文本视图的重载，便于增量更新区块标题计数/时间而不重建整行。</summary>
+    public static LinearLayout BuildSectionHeaderRow(
+        Context context, string title, string? badge, int iconRes, Color accent, out TextView? badgeView,
+        params View[] trailing)
+    {
+        badgeView = null;
         var head = new LinearLayout(context) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(8), UiKit.Dp(8));
@@ -106,6 +115,7 @@ public static class Hierarchy
             {
                 LeftMargin = UiKit.Dp(7),
             });
+            badgeView = pill;
         }
 
         head.AddView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));

@@ -15,7 +15,9 @@ public partial class MainActivity
             return states;
 
         var today = DateTime.Today;
-        var start = today.AddDays(-6);
+        // 七格按自然周排列（周一第 1 格 … 周日第 7 格），“今天”落在实际星期位置。
+        var todayIndex = ((int)today.DayOfWeek + 6) % 7;
+        var start = today.AddDays(-todayIndex);
         var runsByDay = new Dictionary<DateTime, List<CheckinRun>>();
         foreach (var run in _history.Runs)
         {
@@ -34,7 +36,9 @@ public partial class MainActivity
         for (var i = 0; i < 7; i++)
         {
             var day = start.AddDays(i);
-            states[i] = EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
+            states[i] = day > today
+                ? DaySignState.Empty
+                : EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
         }
 
         return states;

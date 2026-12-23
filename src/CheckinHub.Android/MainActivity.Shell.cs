@@ -45,6 +45,7 @@ public partial class MainActivity
     private LinearLayout _slowStrip = null!;
     private TextView _slowLabel = null!;
     private LinearLayout _validationStrip = null!;
+    private IndeterminateLineView _validationLine = null!;
     private TextView _validationLabel = null!;
     private TextView? _sidebarStatusText;
     private TextView? _drawerStatusText;
@@ -90,13 +91,18 @@ public partial class MainActivity
 
         var localLoad = Task.Run(() => _store.Load());
         var motion = _motionEnabled && UiKit.MotionEnabled;
-        await Task.Delay(motion ? 420 : 160);
+        // LM01：完整 520ms；低端机静态品牌帧 300ms；关闭动效静态帧 160ms 直接切。
+        await Task.Delay(_launchView.BrandDurationMs);
+        if (IsDestroyed)
+            return;
 
         // S2：仅当本地读取超过品牌帧仍未就绪时才出现同构骨架，不人为拖延。
         if (!localLoad.IsCompleted)
         {
             _launchView.ShowSkeleton();
             await localLoad;
+            if (IsDestroyed)
+                return;
         }
 
         try
@@ -120,27 +126,33 @@ public partial class MainActivity
         _root.BringChildToFront(_launchView);
         UpdateStatusBar();
 
-        // S3：遮罩淡出 + 内容上浮，动效关闭时直接切换。
-        if (motion)
+        // LM02 启动 → 内容衔接：启动页淡出 180ms，内容仅 alpha 0→1 200ms，不整体位移。
+        // 低端机都降到 100ms alpha；关闭动效瞬时切换。
+        var fadeOutMs = !motion ? 0 : UiKit.LowEndDevice ? 100 : 180;
+        var contentInMs = !motion ? 0 : UiKit.LowEndDevice ? 100 : 200;
+        _pageHost.Alpha = 0f;
+        _pageHost.TranslationY = 0f;
+        if (fadeOutMs > 0)
         {
-            _pageHost.Alpha = 0f;
-            _pageHost.TranslationY = UiKit.Dpf(6);
-            _launchView.Animate()?.Alpha(0f).SetDuration(240)
-                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
-            await Task.Delay(240);
+            _launchView.BeginFadeOut(fadeOutMs);
+            await Task.Delay(fadeOutMs);
+            if (IsDestroyed)
+                return;
+        }
+        else
+        {
+            _launchView.Alpha = 0f;
         }
 
         _launchView.StopAnimators();
         _root.RemoveView(_launchView);
-        if (motion)
+        if (contentInMs > 0)
         {
-            _pageHost.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(260)
-                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
+            AnimatorUtil.FadeIn(_pageHost, contentInMs, 0f, 100);
         }
         else
         {
             _pageHost.Alpha = 1f;
-            _pageHost.TranslationY = 0f;
         }
 
         _ = OnStartupAsync();
@@ -247,12 +259,40 @@ public partial class MainActivity
             BottomMargin = UiKit.Dp(4),
         });
 
+        // ER02 刷新失败常驻错误条：失败不再只用 Toast，这里提供内联说明与「重试」（RF05）。
+        _refreshErrorBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _refreshErrorBar.SetGravity(GravityFlags.CenterVertical);
+        _refreshErrorBar.SetPadding(UiKit.Dp(12), UiKit.Dp(7), UiKit.Dp(8), UiKit.Dp(7));
+        _refreshErrorBar.Background = UiKit.RoundRect(Palette.DangerSoft, 12,
+            Palette.Alpha(Palette.Danger, 0.28f), 1);
+        _refreshErrorBar.Visibility = ViewStates.Gone;
+        _refreshErrorBar.Alpha = 1f;
+        var refreshErrorIcon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 14, Palette.Danger);
+        refreshErrorIcon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(7) };
+        _refreshErrorBar.AddView(refreshErrorIcon);
+        _refreshErrorLabel = UiKit.Text(this, "刷新登录状态失败", 10.5f, Palette.Text2);
+        _refreshErrorLabel.SetLineSpacing(0, 1.35f);
+        _refreshErrorBar.AddView(_refreshErrorLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        _refreshRetryButton = new AuroraButton(this, "重试", Resource.Drawable.ic_refresh, ButtonKind.Ghost, small: true);
+        _refreshRetryButton.SetMinimumWidth(UiKit.Dp(86));
+        _refreshRetryButton.Click += async (_, _) => await RetryRefreshFromErrorBarAsync();
+        var retryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(32)) { LeftMargin = UiKit.Dp(6) };
+        _refreshErrorBar.AddView(_refreshRetryButton, retryLp);
+        _mainColumn.AddView(_refreshErrorBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            LeftMargin = UiKit.Dp(12),
+            RightMargin = UiKit.Dp(12),
+            TopMargin = UiKit.Dp(6),
+            BottomMargin = UiKit.Dp(4),
+        });
+
         // 校验进行中常驻状态条：平台/账号/已等待秒数 + 不确定进度动画 + 重试；校验结束前不消失。
         _validationStrip = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _validationStrip.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(6));
         _validationStrip.Background = UiKit.RoundRect(Palette.AccentSoft, 12,
             Palette.Alpha(Palette.Accent, 0.30f), 1);
         _validationStrip.Visibility = ViewStates.Gone;
+        _validationStrip.Alpha = 1f;
         var progressRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         progressRow.SetGravity(GravityFlags.CenterVertical);
         var progressSpinner = new SpinnerView(this);
@@ -274,16 +314,11 @@ public partial class MainActivity
         };
         progressRow.AddView(progressRetry);
         _validationStrip.AddView(progressRow);
-        var indeterminate = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
+        _validationLine = new IndeterminateLineView(this);
+        _validationLine.SetState(false, AnimatorUtil.FullMotion);
+        _validationStrip.AddView(_validationLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(2))
         {
-            Indeterminate = true,
-            Max = 100,
-        };
-        indeterminate.ProgressTintList = global::Android.Content.Res.ColorStateList.ValueOf(Palette.Accent);
-        indeterminate.ProgressBackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(Palette.InkAlpha(14));
-        _validationStrip.AddView(indeterminate, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(3))
-        {
-            TopMargin = UiKit.Dp(6),
+            TopMargin = UiKit.Dp(7),
             LeftMargin = UiKit.Dp(22),
         });
         _mainColumn.AddView(_validationStrip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
@@ -831,15 +866,19 @@ public partial class MainActivity
     private string ShortStatusText()
     {
         if (_running)
-            return "正在签到…";
+            return _stopping ? "正在停止签到…" : "正在签到…";
+        if (_validating)
+            return "正在校验登录状态…";
+        if (_infoLoading)
+            return "正在读取资源与活动…";
+        if (_battleLoading)
+            return "正在读取深渊与战绩…";
         if (_validationNotice == "timeout")
             return "校验超时 · 点击重试";
         if (_validationNotice == "slow")
             return "网络较慢，仍在校验…";
         if (_validationNotice == "offline")
             return "离线 · 本地数据";
-        if (_validating)
-            return "正在校验登录状态…";
         return _lastValidationAt.HasValue
             ? $"就绪 · 上次校验 {_lastValidationAt.Value.LocalDateTime:HH:mm}"
             : "就绪";
@@ -903,8 +942,9 @@ public partial class MainActivity
             _menuDot.Visibility = warn ? ViewStates.Visible : ViewStates.Gone;
         }
 
-        var busy = _validating || _running;
-        _busyLine.SetState(busy && _layoutMode == ShellLayout.Compact, _motionEnabled && UiKit.MotionEnabled);
+        var busy = _validating || (_running && !_stopping) || _infoLoading || _battleLoading;
+        // 低端机 / 关闭动效：静态 45% 顶线（第二参数为完整动效开关）。
+        _busyLine.SetState(busy && _layoutMode == ShellLayout.Compact, AnimatorUtil.FullMotion);
     }
 
     private void UpdateSidebarStatus()
@@ -935,17 +975,17 @@ public partial class MainActivity
                 ? "登录态校验超时，当前显示上次缓存的状态。"
                 : _validationDetail,
             "offline" => "当前离线，已显示本地数据。",
-            _ => null,
+            _ => _networkSlowNotice,
         };
         // 校验进行中由 _validationStrip 常驻展示进度，黄色提示条不重复出现；抽屉打开时让位。
         if (text == null || _drawerOpen || _validating)
         {
-            _slowStrip.Visibility = ViewStates.Gone;
+            SetNoticeStripVisible(_slowStrip, false);
             return;
         }
 
         _slowLabel.Text = text;
-        _slowStrip.Visibility = ViewStates.Visible;
+        SetNoticeStripVisible(_slowStrip, true);
     }
 
     /// <summary>校验进行中状态条：只更新文本/可见性，不重建页面。</summary>
@@ -955,11 +995,12 @@ public partial class MainActivity
             return;
         if (!_validating)
         {
-            if (_validationStrip.Visibility != ViewStates.Gone)
-                _validationStrip.Visibility = ViewStates.Gone;
+            _validationLine?.SetState(false, AnimatorUtil.FullMotion);
+            SetNoticeStripVisible(_validationStrip, false);
             return;
         }
 
+        _validationLine?.SetState(true, AnimatorUtil.FullMotion);
         var total = Math.Max(1, _validationTotal);
         var elapsed = _validationStartedAt.HasValue
             ? (int)Math.Max(0, (DateTimeOffset.Now - _validationStartedAt.Value).TotalSeconds)
@@ -977,8 +1018,7 @@ public partial class MainActivity
             text = $"正在校验登录态 {_validationCompleted}/{total} · 正在收尾 · 已等待 {elapsed} 秒";
         if (_validationLabel.Text != text)
             _validationLabel.Text = text;
-        if (_validationStrip.Visibility != ViewStates.Visible)
-            _validationStrip.Visibility = ViewStates.Visible;
+        SetNoticeStripVisible(_validationStrip, true);
     }
 
     /// <summary>校验/加载/签到繁忙或内存吃紧时暂停极光持续重绘，减少低端机主线程争用。</summary>
@@ -1046,7 +1086,7 @@ public partial class MainActivity
         primary.LayoutParameters = new LinearLayout.LayoutParams(0, UiKit.Dp(48), 1f);
         if (_running)
         {
-            primary.SetLoading(true, "签到中…");
+            primary.SetLoading(true, _stopping ? "停止中…" : "签到中…");
         }
         else
         {
@@ -1092,6 +1132,28 @@ public partial class MainActivity
         {
             return true;
         }
+    }
+
+    private async Task RetryRefreshFromErrorBarAsync()
+    {
+        var button = _refreshRetryButton;
+        if (button == null)
+            return;
+        if (IsBusy)
+        {
+            if (_refreshErrorLabel != null)
+                _refreshErrorLabel.Text = "正在执行其他任务，完成后可重试";
+            return;
+        }
+
+        UiKit.Haptic(button);
+        button.SetLoading(true, "重试中…");
+        var outcome = await PerformRefreshAsync();
+        UpdateRefreshErrorBar(outcome);
+        if (button.IsAttachedToWindow)
+            button.SetLoading(false);
+        if (outcome.Success)
+            ShowToast("已刷新登录状态");
     }
 
     private void RetryValidation()

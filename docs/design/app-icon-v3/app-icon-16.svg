@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="CheckinHub 应用图标 16px 简化版">
+  <title>CheckinHub · 16px 简化版</title>
+  <!-- 16 网格：去掉渐变、柔光与中横出锋，笔画加粗到 2px、两级内窗拉开，
+       只保留「墨底 + 亮日 + 下格落定」。在 16px 实寸与 ×8 像素检查后定稿。 -->
+  <rect x="0" y="0" width="16" height="16" rx="4" fill="#0E252E"/>
+  <path d="M5.3 8h5.4v2.5a1.2 1.2 0 0 1-1.2 1.2H6.5a1.2 1.2 0 0 1-1.2-1.2V8Z" fill="#5FE3CE" fill-opacity=".55"/>
+  <rect x="4.3" y="3.3" width="7.4" height="9.4" rx="2.2" fill="none" stroke="#8FF7E7" stroke-width="2"/>
+  <path d="M4.3 8h7.4" fill="none" stroke="#8FF7E7" stroke-width="2" stroke-linecap="round"/>
+</svg>

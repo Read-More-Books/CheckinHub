@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="CheckinHub 自适应图标背景层：极光墨">
+  <title>CheckinHub · 自适应图标背景层（极光墨）</title>
+  <defs>
+    <linearGradient id="bg-base" x1="10" y1="6" x2="98" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E252E"/>
+      <stop offset=".52" stop-color="#0A1C24"/>
+      <stop offset="1" stop-color="#0C2830"/>
+    </linearGradient>
+    <radialGradient id="bg-teal" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(36 32) rotate(40) scale(56)">
+      <stop offset="0" stop-color="#5FE3CE" stop-opacity=".22"/>
+      <stop offset=".6" stop-color="#5FE3CE" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#5FE3CE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bg-sky" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(84 54) rotate(150) scale(50)">
+      <stop offset="0" stop-color="#6CC8FF" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#6CC8FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bg-amber" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(74 86) scale(38)">
+      <stop offset="0" stop-color="#F5C76A" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#F5C76A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#bg-base)"/>
+  <rect width="108" height="108" fill="url(#bg-teal)"/>
+  <rect width="108" height="108" fill="url(#bg-sky)"/>
+  <rect width="108" height="108" fill="url(#bg-amber)"/>
+</svg>

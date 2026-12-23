@@ -8,5 +8,5 @@ using Android.Content.PM;
     AllowBackup = false,
     Label = "CheckinHub",
     Icon = "@mipmap/ic_launcher",
-    RoundIcon = "@mipmap/ic_launcher",
+    RoundIcon = "@mipmap/ic_launcher_round",
     UsesCleartextTraffic = false)]

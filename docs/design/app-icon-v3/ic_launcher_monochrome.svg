@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="CheckinHub 自适应图标单色层（Android 13 主题图标）">
+  <title>CheckinHub · 自适应图标单色层</title>
+  <!-- 单色层只表达形状与层次：外框 + 中横出锋为实白，下格 50% 透明表示「已落定」，避免整块实心被读成开关 -->
+  <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round">
+    <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" stroke="none" fill-opacity=".5"/>
+    <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke-width="6"/>
+    <path d="M38 54h38" fill="none" stroke-width="6"/>
+  </g>
+</svg>

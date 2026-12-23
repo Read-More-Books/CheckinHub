@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="方向 A：落定格（日签格 + 落定光点）">
+  <title>方向 A · 落定格</title>
+  <defs>
+    <clipPath id="a-clip"><rect width="256" height="256" rx="56"/></clipPath>
+    <linearGradient id="a-bg" x1="10" y1="6" x2="98" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E252E"/>
+      <stop offset=".52" stop-color="#0A1C24"/>
+      <stop offset="1" stop-color="#0C2830"/>
+    </linearGradient>
+    <linearGradient id="a-frame" x1="42" y1="26" x2="68" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FF7E7"/>
+      <stop offset=".5" stop-color="#5FE3CE"/>
+      <stop offset="1" stop-color="#63C9FF"/>
+    </linearGradient>
+    <linearGradient id="a-orb" x1="46" y1="56" x2="62" y2="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D2FFF8"/>
+      <stop offset=".45" stop-color="#7FF3DF"/>
+      <stop offset="1" stop-color="#6CC8FF"/>
+    </linearGradient>
+    <filter id="a-glow" x="20" y="14" width="68" height="82" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#a-clip)">
+    <g transform="scale(3.5556) translate(-18 -18)">
+      <rect width="108" height="108" fill="url(#a-bg)"/>
+      <circle cx="54" cy="64" r="18" fill="#5FE3CE" opacity=".4" filter="url(#a-glow)"/>
+      <rect x="42" y="28" width="24" height="46" rx="12" fill="#5FE3CE" fill-opacity=".08" stroke="url(#a-frame)" stroke-width="6"/>
+      <circle cx="54" cy="63" r="8.2" fill="url(#a-orb)"/>
+    </g>
+  </g>
+</svg>

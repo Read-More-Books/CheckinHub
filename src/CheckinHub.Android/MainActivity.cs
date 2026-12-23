@@ -103,6 +103,19 @@ public partial class MainActivity : Activity
     private Action? _onModalClose;
     private int _modalGeneration;
     private View? _toast;
+    private int _toastGeneration;
+    private readonly Dictionary<View, int> _stripTokens = new();
+    private readonly HashSet<View> _stripShown = new();
+    private int _stripTokenSeq;
+    private LinearLayout? _refreshErrorBar;
+    private TextView? _refreshErrorLabel;
+    private AuroraButton? _refreshRetryButton;
+    private bool _stopping;
+    private readonly Dictionary<string, int> _collapseGenerations = new(StringComparer.Ordinal);
+    private bool _filterTransition;
+    private string? _networkSlowNotice;
+    private EmptyArtView? _emptyArt;
+    private PulseBarView? _checkingPulseBar;
 
     private PageScrollView? _pageScroll;
     private PulseDeckView? _pulseView;
@@ -144,8 +157,8 @@ public partial class MainActivity : Activity
         _autoUpdateEnabled = _prefs.GetBoolean("auto_update", true);
         UiKit.MotionEnabled = _motionEnabled;
         UiKit.HapticsEnabled = _hapticsEnabled;
-        if (Enum.TryParse<AppPage>(_prefs.GetString("page", null), out var savedPage))
-            _page = savedPage;
+        // 按反馈要求：重启后固定进入总览，不沿用上次停留的页面。
+        _page = AppPage.Overview;
 
         _layoutMode = ResolveShellLayout();
         Window?.SetBackgroundDrawable(new ColorDrawable(Palette.Bg));
@@ -297,6 +310,11 @@ public partial class MainActivity : Activity
         _infoGeneration++;
         _validationCts?.Cancel();
         _validationGeneration++;
+        _stripTokenSeq++;
+        _stripTokens.Clear();
+        _stripShown.Clear();
+        _toastGeneration++;
+        AnimatorUtil.CancelView(_toast);
         if (_launchView != null)
             _launchView.StopAnimators();
         base.OnDestroy();
@@ -424,6 +442,8 @@ public partial class MainActivity : Activity
         CloseDrawerImmediate();
         RebuildNav();
         RenderPage(animate: _motionEnabled);
+        // 侧栏/抽屉切页后再次确保抽屉收起（含动画/遮罩残留）。
+        CloseDrawerImmediate();
         if (page != AppPage.Records && page != AppPage.Settings)
         {
             MaybeAutoRefreshInfo();
@@ -449,14 +469,18 @@ public partial class MainActivity : Activity
         SyncAuroraState();
     }
 
+    /// <summary>TS01 Toast：单实例胶囊，入场 200ms（alpha + 上移 8dp）→ 停留 2.2s → 退场 160ms；低端/关闭按三档降级。</summary>
     private void ShowToast(string text)
     {
         if (_toast != null)
         {
-            _root.RemoveView(_toast);
+            AnimatorUtil.CancelView(_toast);
+            if (ReferenceEquals(_toast.Parent, _root))
+                _root.RemoveView(_toast);
             _toast = null;
         }
 
+        var generation = ++_toastGeneration;
         var toast = UiKit.Text(this, text, 13f, Palette.Text, bold: true);
         toast.SetPadding(UiKit.Dp(16), UiKit.Dp(10), UiKit.Dp(16), UiKit.Dp(10));
         toast.Gravity = GravityFlags.Center;
@@ -465,7 +489,6 @@ public partial class MainActivity : Activity
         toast.Background = bg;
         toast.Elevation = UiKit.Dpf(8);
         toast.Alpha = 0f;
-        toast.TranslationY = UiKit.Dpf(12);
         var dockShowing = _dock != null && _dock.Visibility == ViewStates.Visible;
         var lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
@@ -477,39 +500,115 @@ public partial class MainActivity : Activity
         _root.AddView(toast, lp);
         _toast = toast;
 
-        if (_motionEnabled && UiKit.MotionEnabled)
-        {
-            toast.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(280)
-                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
-            toast.PostDelayed(() =>
-            {
-                if (_toast != toast)
-                    return;
-                toast.Animate()?.Alpha(0f).TranslationY(UiKit.Dpf(8)).SetDuration(240)
-                    .SetInterpolator(new global::Android.Views.Animations.AccelerateInterpolator(1.6f)).Start();
-                toast.PostDelayed(() =>
-                {
-                    if (_toast == toast)
-                    {
-                        _root.RemoveView(toast);
-                        _toast = null;
-                    }
-                }, 250);
-            }, 2800);
-        }
-        else
+        if (!UiKit.MotionEnabled)
         {
             toast.Alpha = 1f;
             toast.TranslationY = 0f;
-            toast.PostDelayed(() =>
-            {
-                if (_toast == toast)
-                {
-                    _root.RemoveView(toast);
-                    _toast = null;
-                }
-            }, 2800);
         }
+        else if (UiKit.LowEndDevice)
+        {
+            toast.Alpha = 0f;
+            toast.TranslationY = 0f;
+            AnimatorUtil.FadeTo(toast, 1f, 100, 100);
+        }
+        else
+        {
+            toast.TranslationY = UiKit.Dpf(8);
+            AnimatorUtil.CancelView(toast);
+            toast.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(200)
+                .SetInterpolator(AnimatorUtil.Decel1).Start();
+        }
+
+        toast.PostDelayed(() =>
+        {
+            if (IsDestroyed || generation != _toastGeneration || _toast != toast)
+                return;
+            if (!UiKit.MotionEnabled)
+            {
+                RemoveToast(toast, generation);
+                return;
+            }
+
+            var exitMs = UiKit.LowEndDevice ? 100 : 160;
+            AnimatorUtil.CancelView(toast);
+            try
+            {
+                var anim = toast.Animate()?.Alpha(0f);
+                if (!UiKit.LowEndDevice)
+                    anim = anim?.TranslationY(UiKit.Dpf(6));
+                anim?.SetDuration(exitMs).SetInterpolator(AnimatorUtil.Decel1).Start();
+            }
+            catch
+            {
+                // 视图已分离
+            }
+
+            toast.PostDelayed(() => RemoveToast(toast, generation), exitMs);
+        }, 2200);
+    }
+
+    private void RemoveToast(View toast, int generation)
+    {
+        if (generation != _toastGeneration || _toast != toast || _root == null)
+            return;
+        AnimatorUtil.CancelView(toast);
+        if (ReferenceEquals(toast.Parent, _root))
+            _root.RemoveView(toast);
+        _toast = null;
+    }
+
+    /// <summary>ER02 顶部提示条显隐：入场 180ms（alpha + 上移 4dp），退场 140ms 淡出后一次收起；低端/关闭降级。</summary>
+    private void SetNoticeStripVisible(View? strip, bool visible)
+    {
+        if (strip == null)
+            return;
+        if (visible)
+        {
+            // 已在显示/淡入中：不重复从头播淡入，避免校验进度等高频刷新时提示条闪烁。
+            if (strip.Visibility == ViewStates.Visible
+                && (_stripShown.Contains(strip) || strip.Alpha >= 0.99f))
+                return;
+            _stripShown.Add(strip);
+            var token = ++_stripTokenSeq;
+            _stripTokens[strip] = token;
+            strip.Visibility = ViewStates.Visible;
+            AnimatorUtil.FadeIn(strip, 180, 4f, 100);
+            return;
+        }
+
+        _stripShown.Remove(strip);
+        if (strip.Visibility != ViewStates.Visible)
+            return;
+        var hideToken = ++_stripTokenSeq;
+        _stripTokens[strip] = hideToken;
+        AnimatorUtil.CancelView(strip);
+        if (!UiKit.MotionEnabled)
+        {
+            strip.Visibility = ViewStates.Gone;
+            strip.Alpha = 1f;
+            strip.TranslationY = 0f;
+            return;
+        }
+
+        var duration = AnimatorUtil.Ms(140, 100);
+        try
+        {
+            strip.Animate()?.Alpha(0f).SetDuration(duration).SetInterpolator(AnimatorUtil.Decel1).Start();
+        }
+        catch
+        {
+            // 视图已分离
+        }
+
+        strip.PostDelayed(() =>
+        {
+            if (IsDestroyed || !_stripTokens.TryGetValue(strip, out var current) || current != hideToken)
+                return;
+            AnimatorUtil.CancelView(strip);
+            strip.Visibility = ViewStates.Gone;
+            strip.Alpha = 1f;
+            strip.TranslationY = 0f;
+        }, duration);
     }
 
     // ---------------- 弹窗框架 ----------------
@@ -828,6 +927,9 @@ public partial class MainActivity : Activity
             _aurora.MotionEnabled = _motionEnabled;
         if (_pulseView != null)
             _pulseView.MotionEnabled = _motionEnabled;
+        if (_overviewCachePulse != null && !ReferenceEquals(_overviewCachePulse, _pulseView))
+            _overviewCachePulse.MotionEnabled = _motionEnabled;
+        _emptyArt?.SetMotion(_motionEnabled);
         if (_launchView != null)
             _launchView.SetMotion(_motionEnabled);
         PersistPrefs();

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="CheckinHub 自适应图标背景层：晨光纸（可选浅色版）">
+  <title>CheckinHub · 自适应图标背景层（晨光纸 · 可选）</title>
+  <defs>
+    <linearGradient id="bgl-base" x1="10" y1="6" x2="98" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FBFDFC"/>
+      <stop offset=".55" stop-color="#F1F7F5"/>
+      <stop offset="1" stop-color="#E8F3EF"/>
+    </linearGradient>
+    <radialGradient id="bgl-teal" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(34 30) rotate(40) scale(58)">
+      <stop offset="0" stop-color="#3CC8B4" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#3CC8B4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bgl-amber" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(78 88) scale(42)">
+      <stop offset="0" stop-color="#F0BE64" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#F0BE64" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#bgl-base)"/>
+  <rect width="108" height="108" fill="url(#bgl-teal)"/>
+  <rect width="108" height="108" fill="url(#bgl-amber)"/>
+</svg>

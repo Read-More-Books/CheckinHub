@@ -106,11 +106,13 @@ public partial class MainActivity
         parent.SetGravity(GravityFlags.CenterVertical);
         parent.SetMinimumHeight(UiKit.Dp(60));
         parent.SetPadding(UiKit.Dp(4), UiKit.Dp(6), UiKit.Dp(4), UiKit.Dp(6));
-        var checking = session.Phase == SessionPhase.Checking;
+        var checking = session.Phase == SessionPhase.Checking && !_stopping;
         if (checking)
         {
             parent.Background = UiKit.Gradient(Palette.AccentTint(34), Palette.AccentTint(8), 10, Palette.AccentTint(80), 1);
             var pulseBar = new PulseBarView(this);
+            if (!_stopping)
+                _checkingPulseBar = pulseBar;
             parent.AddView(pulseBar, new LinearLayout.LayoutParams(UiKit.Dp(3), UiKit.Dp(40)) { RightMargin = UiKit.Dp(2) });
         }
         else if (selected)
@@ -144,12 +146,6 @@ public partial class MainActivity
             chevronWrap.Focusable = true;
             chevronWrap.ContentDescription = collapsed ? "展开角色" : "折叠角色";
             chevronWrap.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
-            chevronWrap.Click += (_, _) =>
-            {
-                if (!_collapsed.Remove(account.Id))
-                    _collapsed.Add(account.Id);
-                RenderPage();
-            };
         }
 
         parent.AddView(chevronWrap);
@@ -230,13 +226,124 @@ public partial class MainActivity
         container.AddView(parent);
         container.AddView(UiKit.Divider(this, Palette.LineTint(16)));
 
-        if (account.Roles.Count > 0 && !collapsed)
+        if (account.Roles.Count > 0)
         {
+            var roleBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            roleBody.Visibility = collapsed ? ViewStates.Gone : ViewStates.Visible;
+            roleBody.Alpha = collapsed ? 0f : 1f;
             foreach (var role in account.Roles)
-                container.AddView(BuildRoleRow(account, role));
+                roleBody.AddView(BuildRoleRow(account, role));
+            container.AddView(roleBody);
+
+            if (chevronWrap.Clickable)
+            {
+                chevronWrap.Click += (_, _) => ToggleRoleCollapse(account, chevron, roleBody);
+            }
         }
 
         return container;
+    }
+
+    /// <summary>
+    /// NV02 账号角色折叠/展开：展开淡入 160ms + 上移 4dp（-4dp→0）；收起 90ms 淡出后一次收起；
+    /// 箭头 180ms 旋转；不做高度补间；隐藏用定时器提交，不依赖动画结束回调。
+    /// </summary>
+    private void ToggleRoleCollapse(AccountRecord account, ImageView chevron, View body)
+    {
+        UiKit.Haptic(chevron);
+        var nowCollapsed = !_collapsed.Remove(account.Id);
+        if (nowCollapsed)
+            _collapsed.Add(account.Id);
+        var generation = (_collapseGenerations.TryGetValue(account.Id, out var current) ? current : 0) + 1;
+        _collapseGenerations[account.Id] = generation;
+
+        AnimatorUtil.CancelView(chevron);
+        AnimatorUtil.CancelView(body);
+        var targetRotation = nowCollapsed ? -90f : 0f;
+        if (AnimatorUtil.FullMotion)
+        {
+            try
+            {
+                chevron.Animate()?.Rotation(targetRotation).SetDuration(180)
+                    .SetInterpolator(AnimatorUtil.Decel1).Start();
+            }
+            catch
+            {
+                chevron.Rotation = targetRotation;
+            }
+        }
+        else
+        {
+            chevron.Rotation = targetRotation;
+        }
+
+        if (!nowCollapsed)
+        {
+            // 展开：先 Visible 完成一次布局，再 alpha 0→1 + translationY -4dp→0。
+            body.Visibility = ViewStates.Visible;
+            if (!UiKit.MotionEnabled)
+            {
+                body.Alpha = 1f;
+                body.TranslationY = 0f;
+            }
+            else if (UiKit.LowEndDevice)
+            {
+                body.Alpha = 0f;
+                body.TranslationY = 0f;
+                AnimatorUtil.FadeTo(body, 1f, 100, 100);
+            }
+            else
+            {
+                body.Alpha = 0f;
+                body.TranslationY = -UiKit.Dpf(4);
+                try
+                {
+                    body.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(160)
+                        .SetInterpolator(AnimatorUtil.Decel1).Start();
+                }
+                catch
+                {
+                    body.Alpha = 1f;
+                    body.TranslationY = 0f;
+                }
+            }
+
+            return;
+        }
+
+        // 收起：先淡出，再由定时器一次收起（不逐帧改高度）。
+        if (!UiKit.MotionEnabled)
+        {
+            AnimatorUtil.CancelView(body);
+            body.Visibility = ViewStates.Gone;
+            body.Alpha = 1f;
+            body.TranslationY = 0f;
+            return;
+        }
+
+        var duration = UiKit.LowEndDevice ? 100 : 90;
+        try
+        {
+            body.Animate()?.Alpha(0f).SetDuration(duration).SetInterpolator(AnimatorUtil.Decel1).Start();
+        }
+        catch
+        {
+            body.Alpha = 0f;
+        }
+
+        body.PostDelayed(() =>
+        {
+            if (IsDestroyed)
+                return;
+            if (!_collapseGenerations.TryGetValue(account.Id, out var latest) || latest != generation)
+                return;
+            if (!_collapsed.Contains(account.Id))
+                return;
+            AnimatorUtil.CancelView(body);
+            body.Visibility = ViewStates.Gone;
+            body.Alpha = 1f;
+            body.TranslationY = 0f;
+        }, duration);
     }
 
     private View BuildRoleRow(AccountRecord account, RoleInfo role)
@@ -736,7 +843,6 @@ public partial class MainActivity
                 foreach (var (role, value) in snapshot)
                     role.Selected = value;
                 _store.Save(_profile);
-                InvalidateOverviewCache();
                 CloseModal();
                 var selectedCount = account.Roles.Count(r => r.Selected);
                 SetStatus($"已更新游戏选择：{AccountName(account)}（已勾选 {selectedCount} 个角色）");

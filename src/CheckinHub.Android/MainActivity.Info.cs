@@ -29,6 +29,7 @@ public partial class MainActivity
     private bool _dataRenderPending;
     private int _dataRenderVersion;
     private long _lastRenderPageAt;
+    private bool _infoRefreshQueued;
 
     /// <summary>合并数据加载过程中的页面重绘：最小间隔限定 + 延迟合并，避免多次回调连续整页重建卡住主线程。</summary>
     private void RequestDataPageRender()
@@ -52,7 +53,12 @@ public partial class MainActivity
     private async Task LoadGameInfoAsync(bool force, bool silent = false)
     {
         if (_infoLoading)
+        {
+            // 正在读取时（例如签到刚结束）要求强制刷新：标记排队，本轮结束后立即再拉一次，避免丢失刷新。
+            if (force)
+                _infoRefreshQueued = true;
             return;
+        }
         var accounts = _profile.Accounts.ToList();
         if (accounts.Count == 0)
         {
@@ -72,8 +78,17 @@ public partial class MainActivity
         if (!silent)
             SetStatus("正在读取游戏内资源与活动…");
         SyncAuroraState();
+        UpdateStatusBar();
         if (ShouldRenderDataPanels())
             RequestDataPageRender();
+        // LM04/ER02：>2s 仍未完成时显示慢网提示条（不阻塞请求）。
+        _root.PostDelayed(() =>
+        {
+            if (IsDestroyed || generation != _infoGeneration || !_infoLoading)
+                return;
+            _networkSlowNotice = "网络较慢，仍在读取资源与活动…";
+            UpdateSlowStrip();
+        }, 2000);
 
         try
         {
@@ -122,6 +137,17 @@ public partial class MainActivity
                 if (ShouldRenderDataPanels())
                     RenderPage();
                 SyncAuroraState();
+                UpdateStatusBar();
+                if (!_battleLoading && _networkSlowNotice != null)
+                {
+                    _networkSlowNotice = null;
+                    UpdateSlowStrip();
+                }
+                if (_infoRefreshQueued)
+                {
+                    _infoRefreshQueued = false;
+                    _ = LoadGameInfoAsync(force: true, silent: true);
+                }
             }
         }
     }
@@ -228,30 +254,43 @@ public partial class MainActivity
         label.SetLineSpacing(0, 1.35f);
         row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (showRetry)
-        {
-            var retry = UiKit.Text(this, "重试", 11f, Palette.Accent, bold: true);
-            retry.SetPadding(UiKit.Dp(10), UiKit.Dp(5), UiKit.Dp(4), UiKit.Dp(5));
-            retry.Clickable = true;
-            retry.Click += (_, _) =>
-            {
-                if (_infoLoading)
-                {
-                    ShowToast("正在重新读取，请稍候…");
-                    return;
-                }
-                if (IsBusy)
-                {
-                    ShowToast("正在执行其他任务，完成后可重试");
-                    return;
-                }
-                UiKit.Haptic(retry);
-                SetStatus("正在重新读取游戏内资源与活动数据…");
-                UpdateStatusBar();
-                _ = LoadGameInfoAsync(force: true);
-            };
-            row.AddView(retry);
-        }
+            row.AddView(BuildInfoRetryButton("正在重新读取游戏内资源与活动数据…", () => LoadGameInfoAsync(force: true), 90));
+        // ER01：错误/空数据行 140ms 淡入；低端机 100ms alpha；关闭瞬时。
+        AnimatorUtil.FadeIn(row, 140, 0f, 100);
         return row;
+    }
+
+    /// <summary>RF05 重试按钮：原位换文案 + 14dp spinner，不改变宽度；低端/关闭静态 spinner / 瞬时换文案。</summary>
+    private AuroraButton BuildInfoRetryButton(string statusText, Func<Task> action, int minWidthDp)
+    {
+        var retry = new AuroraButton(this, "重试", Resource.Drawable.ic_refresh, ButtonKind.Ghost, small: true);
+        retry.SetMinimumWidth(UiKit.Dp(minWidthDp));
+        retry.Click += async (_, _) =>
+        {
+            if (_infoLoading)
+                return;
+            if (IsBusy)
+            {
+                SetStatus("正在执行其他任务，完成后可重试");
+                UpdateStatusBar();
+                return;
+            }
+
+            UiKit.Haptic(retry);
+            SetStatus(statusText);
+            UpdateStatusBar();
+            retry.SetLoading(true, "重试中…");
+            try
+            {
+                await action();
+            }
+            finally
+            {
+                if (retry.IsAttachedToWindow)
+                    retry.SetLoading(false);
+            }
+        };
+        return retry;
     }
 
     private LinearLayout BuildInfoPanelHeader(string title, string countText, string collapseKey)
@@ -260,10 +299,10 @@ public partial class MainActivity
         var icon = isActivity ? Resource.Drawable.ic_history : Resource.Drawable.ic_circle_dashed;
         var accent = isActivity ? Palette.Amber : Palette.Sky;
         var trailing = new List<View>();
-        if (_infoLoading)
+        if (_infoLoading || _validating)
         {
             var spinner = new SpinnerView(this);
-            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11));
+            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14));
             trailing.Add(spinner);
         }
         else if (_infoLoadedAt.HasValue)
@@ -280,18 +319,41 @@ public partial class MainActivity
         return BuildSectionHeader(title, icon, accent, string.IsNullOrWhiteSpace(countText) ? null : countText, trailing.ToArray());
     }
 
+    /// <summary>LM04 行内同构骨架：静态三色块（骨架行与真实行共用行高/头像/两行文字度量），头部只保留一个 spinner。</summary>
     private View BuildInfoLoadingRow(string text)
+    {
+        var box = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        box.SetPadding(UiKit.Dp(14), UiKit.Dp(8), UiKit.Dp(14), UiKit.Dp(10));
+        for (var i = 0; i < 2; i++)
+            box.AddView(BuildSkeletonInfoRow());
+        var label = UiKit.Text(this, text, 10.5f, Palette.Text3);
+        label.SetPadding(UiKit.Dp(2), UiKit.Dp(4), 0, 0);
+        box.AddView(label);
+        box.Tag = "skeleton";
+        AnimatorUtil.FadeIn(box, 160, 0f, 100);
+        return box;
+    }
+
+    private View BuildSkeletonInfoRow()
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
-        row.SetPadding(UiKit.Dp(14), UiKit.Dp(16), UiKit.Dp(14), UiKit.Dp(16));
-        var spinner = new SpinnerView(this);
-        spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13));
-        spinner.SetColor(Palette.Accent);
-        row.AddView(spinner);
-        var label = UiKit.Text(this, text, 11.5f, Palette.Text2);
-        label.SetPadding(UiKit.Dp(9), 0, 0, 0);
-        row.AddView(label);
+        row.SetMinimumHeight(UiKit.Dp(58));
+        row.SetPadding(0, UiKit.Dp(8), 0, UiKit.Dp(8));
+        var avatar = new View(this);
+        avatar.Background = UiKit.RoundRect(Palette.Skeleton, 8);
+        row.AddView(avatar, new LinearLayout.LayoutParams(UiKit.Dp(26), UiKit.Dp(26)) { RightMargin = UiKit.Dp(10) });
+        var lines = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var line1 = new View(this);
+        line1.Background = UiKit.RoundRect(Palette.Skeleton, 999);
+        lines.AddView(line1, new LinearLayout.LayoutParams(UiKit.Dp(96), UiKit.Dp(10)));
+        var line2 = new View(this);
+        line2.Background = UiKit.RoundRect(Palette.Skeleton, 999);
+        lines.AddView(line2, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(8)) { TopMargin = UiKit.Dp(7) });
+        row.AddView(lines, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var chip = new View(this);
+        chip.Background = UiKit.RoundRect(Palette.Skeleton, 999);
+        row.AddView(chip, new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(18)));
         return row;
     }
 
@@ -448,27 +510,9 @@ public partial class MainActivity
         titleView.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(6), 0);
         top.AddView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
-        var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
-        retry.SetPadding(UiKit.Dp(8), UiKit.Dp(3), UiKit.Dp(4), UiKit.Dp(3));
-        retry.Clickable = true;
-        retry.Click += (_, _) =>
-        {
-            if (_infoLoading)
-            {
-                ShowToast("正在重新读取，请稍候…");
-                return;
-            }
-            if (IsBusy)
-            {
-                ShowToast("正在执行其他任务，完成后可重试");
-                return;
-            }
-            UiKit.Haptic(retry);
-            SetStatus($"正在重新读取 {snapshot.Community.DisplayName()}（{snapshot.Game}）数据…");
-            UpdateStatusBar();
-            _ = LoadGameInfoAsync(force: true);
-        };
-        top.AddView(retry);
+        top.AddView(BuildInfoRetryButton(
+            $"正在重新读取 {snapshot.Community.DisplayName()}（{snapshot.Game}）数据…",
+            () => LoadGameInfoAsync(force: true), 78));
         row.AddView(top);
 
         var subtitle = RoleSubtitle(snapshot);
@@ -483,6 +527,8 @@ public partial class MainActivity
         error.SetLineSpacing(0, 1.4f);
         error.SetPadding(UiKit.Dp(24), UiKit.Dp(5), 0, 0);
         row.AddView(error);
+        // ER01：加载失败行 140ms 淡入；不抖动、不闪红。
+        AnimatorUtil.FadeIn(row, 140, 0f, 100);
         return row;
     }
 
@@ -636,6 +682,8 @@ public partial class MainActivity
                     ? "当前没有即将结束的活动"
                     : gameFilter.Length > 0 ? "当前游戏筛选下没有活动" : "暂未读取到日常 / 活动数据，可点击重试",
                     showRetry: !soonOnly && gameFilter.Length == 0));
+            // NV03 筛选/数据切换：列表容器 110ms 淡入（不做重排补间、不做逐项移动）。
+            AnimatorUtil.FadeIn(body, 110, 0f, 100);
         }
 
         header.Click += (_, _) =>
@@ -732,7 +780,8 @@ public partial class MainActivity
 
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        if (isEvent)
+        // 活动条目有官方图就显示官方图（无图用统一占位）；带活动图标的日常活动同样展示，减少纯文字块。
+        if (isEvent || !string.IsNullOrWhiteSpace(stat.IconUrl))
         {
             top.AddView(new ActivityIconView(this, stat.IconUrl, 20),
                 new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { RightMargin = UiKit.Dp(8) });
@@ -821,28 +870,39 @@ public partial class MainActivity
         }
 
         var detailParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(stat.Detail))
-            detailParts.Add(stat.Detail);
+        void AddDetailPart(string part)
+        {
+            if (string.IsNullOrWhiteSpace(part))
+                return;
+            // 去重：同一状态文案（如「已完成」「已领取」）不能因为平台 Detail 与状态字段同时给出而重复出现。
+            if (detailParts.Any(existing => existing.Contains(part, StringComparison.Ordinal)))
+                return;
+            if (detailParts.Any(existing => part.Contains(existing, StringComparison.Ordinal)))
+                detailParts.RemoveAll(existing => part.Contains(existing, StringComparison.Ordinal));
+            detailParts.Add(part);
+        }
+
+        AddDetailPart(stat.Detail);
         if (isEvent && stat.EndTimestamp > 0)
         {
             if (stat.StartTimestamp > nowUnix)
-                detailParts.Add("即将开始");
+                AddDetailPart("即将开始");
             else if (deadline.Urgency == ActivityUrgency.Expired)
-                detailParts.Add("已结束");
+                AddDetailPart("已结束");
             else
-                detailParts.Add("剩余 " + InfoText.Duration(deadline.RemainingSeconds));
+                AddDetailPart("剩余 " + InfoText.Duration(deadline.RemainingSeconds));
         }
         else if (isEvent && stat.EndTimestamp <= 0 && stat.StartTimestamp > 0)
         {
-            detailParts.Add(stat.StartTimestamp > nowUnix ? "即将开始" : "进行中");
+            AddDetailPart(stat.StartTimestamp > nowUnix ? "即将开始" : "进行中");
         }
 
         if (!isEvent && stat.Max > 0)
         {
             if (stat.Claimed)
-                detailParts.Add("已领取");
+                AddDetailPart("已领取");
             else if (stat.Completed)
-                detailParts.Add("已完成");
+                AddDetailPart("已完成");
         }
 
         if (detailParts.Count > 0)
@@ -881,14 +941,15 @@ public partial class MainActivity
         progress.Progress = Math.Clamp(current, 0, safeMax);
         progress.ProgressTintList = ColorStateList.ValueOf(color);
         progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(18));
-        // 低端机/加载重建期间不启动每根进度条的 ValueAnimator，避免一次重排同时创建几十个动画对象。
-        if (_motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice && !_validating && !_infoLoading
-            && !_battleLoading && current > 0)
+        // 进度条过渡只在首次出现时播一次；低端机/后续增量更新直接显示最终数值，不再为每根进度条创建动画器。
+        if (_animateProgressBarsOnce && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
+            && !_validating && !_infoLoading && !_battleLoading && current > 0)
         {
             var anim = global::Android.Animation.ValueAnimator.OfInt(0, progress.Progress);
             anim.SetDuration(420);
             anim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
             anim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? progress.Progress);
+            anim.AnimationEnd += (_, _) => AnimatorUtil.CancelAndDispose(anim);
             anim.Start();
         }
 

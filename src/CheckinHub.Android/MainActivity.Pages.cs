@@ -17,6 +17,24 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private bool _recordFilterFailed;
+    private View? _settingsCacheRoot;
+    private PageScrollView? _settingsCacheScroll;
+    private bool _settingsDirty;
+    private string _settingsCacheSignature = string.Empty;
+
+    private string ComputeSettingsSignature()
+        => $"{_motionEnabled}|{_hapticsEnabled}|{_autoUpdateEnabled}|{_completionNotice}|{_roleLayout}|{_themeMode}|{_permStatusKey}";
+
+    private void AttachPageRoot(View root)
+    {
+        if (ReferenceEquals(root.Parent, _pageHost))
+            return;
+        _pageHost.RemoveAllViews();
+        if (root.Parent is ViewGroup parent)
+            parent.RemoveView(root);
+        _pageHost.AddView(root, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
 
     private void RenderPage(bool animate = false)
     {
@@ -26,40 +44,66 @@ public partial class MainActivity
         _dataRenderVersion++;
         _lastRenderPageAt = System.Environment.TickCount64;
         AppDiagnostics.UpdateState(_page.ToString(), _profile.Accounts.Count, CurrentVersionName());
-        using var diagMeasure = AppDiagnostics.Measure(
-            _page == AppPage.Overview ? "RenderPage:overview" : $"RenderPage:{_page}");
-        var savedScroll = _pageScroll?.ScrollY ?? 0;
-        var overviewSignature = _page == AppPage.Overview ? ComputeOverviewSignature() : string.Empty;
-        var reuseOverview = _page == AppPage.Overview
-                            && _overviewCacheRoot != null
-                            && _overviewCacheScroll != null
-                            && overviewSignature.Length > 0
-                            && overviewSignature == _overviewCacheSignature;
-        _pageHost.RemoveAllViews();
-        _pageScroll = null;
-        _pulseView = null;
-        _entranceAnimate = animate && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice;
+        var savedScroll = _filterTransition ? 0 : _pageScroll?.ScrollY ?? 0;
 
-        if (reuseOverview)
+        // 总览常驻视图：结构未变时不再拆整棵视图树，只做区块级增量更新（只改变化的区块）。
+        if (_page == AppPage.Overview && _ovBuilt && _overviewCacheRoot != null
+            && _overviewCacheScroll != null && _overviewCachePulse != null
+            && _ovStructureSignature == ComputeOverviewStructureSignature())
         {
-            _pageHost.AddView(_overviewCacheRoot!, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+            AttachPageRoot(_overviewCacheRoot);
             _pageScroll = _overviewCacheScroll;
             _pulseView = _overviewCachePulse;
             _entranceAnimate = false;
-            if (_pulseView != null)
+            // NV03 筛选切换时滚动位置归零；其余保持上次位置。
+            var overviewScroll = _filterTransition
+                ? 0
+                : (_scrollPositions.TryGetValue(AppPage.Overview, out var overviewY) ? overviewY : 0);
+            _overviewCacheScroll.Post(() =>
             {
-                _pulseView.MotionEnabled = _motionEnabled;
-                _pulseView.Update(ComputePulseStats(), _running, animate: false, dayStates: ComputeSevenDayStates());
-            }
-
+                if (ReferenceEquals(_pageScroll, _overviewCacheScroll))
+                    _overviewCacheScroll.ScrollTo(0, overviewScroll);
+            });
+            using (AppDiagnostics.Measure("UpdateOverview"))
+                UpdateOverviewInPlace();
+            AnimatePageRoot(_overviewCacheRoot, animate);
             Log.Info("CheckinHubPerf",
-                $"RenderPage page={_page} reuse=1 elapsed={SystemClock.ElapsedRealtime() - perfStart}ms");
+                $"RenderPage page=Overview reuse=1 elapsed={SystemClock.ElapsedRealtime() - perfStart}ms");
             _animateResults = false;
             UpdateStatusBar();
             UpdateDock();
             return;
         }
+
+        // 设置页常驻视图：设置未变化时直接复用，避免校验完成/切页每次都重建 400ms+。
+        if (_page == AppPage.Settings && !_settingsDirty && _settingsCacheRoot != null && _settingsCacheScroll != null
+            && _settingsCacheSignature == ComputeSettingsSignature())
+        {
+            AttachPageRoot(_settingsCacheRoot);
+            _pageScroll = _settingsCacheScroll;
+            _pulseView = null;
+            _entranceAnimate = false;
+            var storedSettingsScroll = _scrollPositions.TryGetValue(AppPage.Settings, out var settingsPos) ? settingsPos : 0;
+            _settingsCacheScroll.Post(() =>
+            {
+                if (ReferenceEquals(_pageScroll, _settingsCacheScroll))
+                    _settingsCacheScroll.ScrollTo(0, storedSettingsScroll);
+            });
+            AnimatePageRoot(_settingsCacheRoot, animate);
+            Log.Info("CheckinHubPerf",
+                $"RenderPage page=Settings reuse=1 elapsed={SystemClock.ElapsedRealtime() - perfStart}ms");
+            _animateResults = false;
+            UpdateStatusBar();
+            UpdateDock();
+            return;
+        }
+
+        _pageHost.RemoveAllViews();
+        _pageScroll = null;
+        _pulseView = null;
+        // AM08 区块错落已删除：页面只做一次容器淡入（NV01），不再叠加入场错落。
+        _entranceAnimate = false;
+        using var buildMeasure = AppDiagnostics.Measure($"BuildPage:{_page}");
 
         var scroll = new PageScrollView(this)
         {
@@ -95,10 +139,11 @@ public partial class MainActivity
         scroll.AddView(content, contentParams);
         scroll.Scrolled += (y, oldY) =>
         {
+            _scrollPositions[_page] = y;
+            // 滚动时冻结极光与循环（删除滚动视差/装饰驱动）。
             _aurora.NotifyScrollActivity();
-            _aurora.SetScrollParallax(y);
-            if (_pulseView != null && _motionEnabled && UiKit.MotionEnabled)
-                _pulseView.TranslationY = Math.Min(y * 0.05f, UiKit.Dpf(18));
+            _emptyArt?.PauseBriefly();
+            _checkingPulseBar?.PauseBriefly();
             if (!_running)
                 return;
             var child = scroll.GetChildAt(0);
@@ -115,16 +160,17 @@ public partial class MainActivity
             _overviewCacheRoot = refresher;
             _overviewCacheScroll = scroll;
             _overviewCachePulse = _pulseView;
-            _overviewCacheSignature = overviewSignature.Length > 0 ? overviewSignature : ComputeOverviewSignature();
+            _overviewCacheSignature = string.Empty;
+        }
+        else if (_page == AppPage.Settings)
+        {
+            _settingsCacheRoot = refresher;
+            _settingsCacheScroll = scroll;
+            _settingsDirty = false;
+            _settingsCacheSignature = ComputeSettingsSignature();
         }
 
-        if (animate && _motionEnabled && UiKit.MotionEnabled)
-        {
-            scroll.Alpha = 0f;
-            scroll.TranslationY = UiKit.Dpf(10);
-            scroll.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(300)
-                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(2.2f)).Start();
-        }
+        AnimatePageRoot(refresher, animate);
 
         var targetScroll = animate
             ? (_scrollPositions.TryGetValue(_page, out var stored) ? stored : 0)
@@ -149,20 +195,71 @@ public partial class MainActivity
         UpdateDock();
     }
 
-    private async Task RefreshFromPullAsync()
+    /// <summary>NV01 页面切换：先完成布局，再对容器做 160ms alpha + 4dp 上移；低端机 100ms alpha；关闭瞬时。</summary>
+    private void AnimatePageRoot(View root, bool animate)
+    {
+        if (_filterTransition)
+        {
+            // NV03 筛选：列表 110ms 淡入（低端 100ms alpha；关闭瞬时）。
+            _filterTransition = false;
+            AnimatorUtil.FadeIn(root, 110, 0f, 100);
+            return;
+        }
+
+        if (!animate || !_motionEnabled || !UiKit.MotionEnabled)
+        {
+            AnimatorUtil.CancelView(root);
+            root.Alpha = 1f;
+            root.TranslationY = 0f;
+            return;
+        }
+
+        AnimatorUtil.FadeIn(root, 160, 4f, 100);
+    }
+
+    private async Task<RefreshOutcome> PerformRefreshAsync()
     {
         if (IsBusy)
-            return;
+            return new RefreshOutcome(false, false, "正在执行其他任务");
         if (_profile.Accounts.Count == 0)
         {
             ShowToast("还没有账号可刷新");
-            return;
+            return new RefreshOutcome(true, true, "已是最新");
         }
 
         SetStatus("正在刷新登录状态…");
         await ValidateAllAsync();
         _infoLoadedAt = null;
         await LoadGameInfoAsync(force: true);
+        if (_validationNotice is "timeout" or "offline")
+            return new RefreshOutcome(false, false, "刷新失败，请检查网络后重试");
+        return new RefreshOutcome(true, false, $"已刷新 · {DateTime.Now:HH:mm}");
+    }
+
+    private async Task<RefreshOutcome> RefreshFromPullAsync()
+    {
+        var outcome = await PerformRefreshAsync();
+        UpdateRefreshErrorBar(outcome);
+        return outcome;
+    }
+
+    /// <summary>RF03/RF05：刷新失败显示常驻内联错误条（带重试），成功时 140ms 淡出收起；不再用错误 Toast。</summary>
+    private void UpdateRefreshErrorBar(RefreshOutcome outcome)
+    {
+        if (_refreshErrorBar == null || _refreshErrorLabel == null)
+            return;
+        if (outcome.Success)
+        {
+            SetNoticeStripVisible(_refreshErrorBar, false);
+            return;
+        }
+
+        _refreshErrorLabel.Text = string.IsNullOrWhiteSpace(outcome.Message)
+            ? "刷新登录状态失败，请检查网络后重试"
+            : outcome.Message!;
+        if (_refreshRetryButton != null && _refreshRetryButton.IsAttachedToWindow)
+            _refreshRetryButton.SetLoading(false);
+        SetNoticeStripVisible(_refreshErrorBar, true);
     }
 
     private void ScrollToEnd()
@@ -268,7 +365,9 @@ public partial class MainActivity
         box.SetPadding(UiKit.Dp(14), UiKit.Dp(22), UiKit.Dp(14), UiKit.Dp(22));
 
         var art = new EmptyArtView(this) { MotionEnabled = _motionEnabled };
-        art.SetIcon(iconRes, iconColor);
+        // EM01：空状态中间是静态日印 + 虚线环（仅完整模式可见空闲时慢转）。
+        art.SetDaymark();
+        _emptyArt = art;
         var artLp = new LinearLayout.LayoutParams(UiKit.Dp(72), UiKit.Dp(72))
         {
             Gravity = GravityFlags.CenterHorizontal,
@@ -285,6 +384,7 @@ public partial class MainActivity
         hintView.SetLineSpacing(0, 1.5f);
         hintView.SetPadding(UiKit.Dp(10), UiKit.Dp(5), UiKit.Dp(10), 0);
         box.AddView(hintView);
+        AnimatorUtil.FadeIn(box, 160, 0f, 100);
         return box;
     }
 
@@ -297,30 +397,43 @@ public partial class MainActivity
         var subtitle = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)} · {communityCount} 个社区 · {_profile.Accounts.Count} 个账号";
         var hasAccounts = _profile.Accounts.Count > 0;
 
+        var refreshButton = BuildHeaderButton("刷新登录状态", Resource.Drawable.ic_refresh, ButtonKind.Secondary,
+            hasAccounts && !IsBusy, () => _ = ValidateAllAsync());
+        var stopButton = BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin);
+        stopButton.Visibility = _running && !_stopping ? ViewStates.Visible : ViewStates.Gone;
         var actions = new List<View>
         {
-            BuildHeaderButton("刷新登录状态", Resource.Drawable.ic_refresh, ButtonKind.Secondary, hasAccounts && !IsBusy,
-                () => _ = ValidateAllAsync()),
+            refreshButton,
+            stopButton,
         };
-        if (_running)
-        {
-            actions.Add(BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin));
-        }
 
         var allCompletedToday = hasAccounts && AreAllSelectedGamesCompletedToday();
-        actions.Add(BuildHeaderButton(allCompletedToday ? "重新签到" : "全部签到",
+        var checkinAllButton = BuildHeaderButton(allCompletedToday ? "重新签到" : "全部签到",
             Resource.Drawable.ic_checkin_all, ButtonKind.Primary, hasAccounts && !IsBusy,
-            () => _ = CheckinAllAsync()));
+            () => _ = CheckinAllAsync());
+        if (_running)
+            checkinAllButton.SetLoading(true, _stopping ? "停止中…" : "签到中…");
+        actions.Add(checkinAllButton);
 
         var header = BuildPageHeader("总览", subtitle, null, actions.ToArray());
         if (header != null)
+        {
+            // 常驻复用不重建表头，这里保留引用供 SyncOverviewHeader 原位更新按钮状态。
+            _ovHeaderRefresh = refreshButton;
+            _ovHeaderStop = stopButton;
+            _ovHeaderCheckin = checkinAllButton;
             content.AddView(header);
+        }
 
         foreach (var key in OverviewSectionOrder)
         {
             _overviewSections.Remove(key);
             _collapsibleSections.Remove(key);
         }
+
+        ResetOverviewLive();
+        _ovContent = content;
+        _animateProgressBarsOnce = false;
 
         var staggerViews = new List<View>();
         if (header != null)
@@ -329,14 +442,18 @@ public partial class MainActivity
         content.AddView(quickNavHost);
 
         // 账号区块置顶，其次是今日日签；其余区块沿用统一折叠外壳。
+        _lastSectionBadgeView = null;
         var accountsPanel = BuildAccountsPanel(null);
         AddWithTopMargin(content, accountsPanel, 10);
+        RegisterOverviewHost("accounts", accountsPanel, ComputeAccountsSectionSignature());
         staggerViews.Add(accountsPanel);
 
         var pulseStats = ComputePulseStats();
         var pulsePanel = UiKit.GlassPanel(this);
+        var pulseBadgeText = pulseStats.Total > 0 ? $"{pulseStats.Settled}/{pulseStats.Total}" : "0/0";
         var pulseHeader = BuildSectionHeader("今日日签", Resource.Drawable.ic_calendar_check, Palette.Accent,
-            pulseStats.Total > 0 ? $"{pulseStats.Settled}/{pulseStats.Total}" : null);
+            pulseBadgeText);
+        _ovPulseBadge = _lastSectionBadgeView;
         var pulseBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _pulseView = new PulseDeckView(this) { MotionEnabled = _motionEnabled };
         pulseBody.AddView(_pulseView, new LinearLayout.LayoutParams(
@@ -345,23 +462,31 @@ public partial class MainActivity
         pulsePanel.AddView(pulseBody);
         RegisterSection("pulse", pulsePanel, pulseHeader, pulseBody, quickNav: true);
         AddWithTopMargin(content, pulsePanel, 12);
+        _ovPulseSig = ComputePulseSectionSignature();
+        RegisterOverviewHost("pulse", pulsePanel, _ovPulseSig);
         staggerViews.Add(pulsePanel);
 
         var displayScopeEntry = BuildDisplaySelectionEntry();
         AddWithTopMargin(content, displayScopeEntry, 12);
+        _ovDisplayEntry = displayScopeEntry;
+        _ovScopeSig = $"{SelectedRoleCount()}/{TotalRoleCount()}";
         staggerViews.Add(displayScopeEntry);
 
+        _lastSectionBadgeView = null;
         var resourcePanel = BuildResourcePanel(null, "resource");
         if (resourcePanel != null)
         {
             AddWithTopMargin(content, resourcePanel, 12);
+            RegisterOverviewHost("resource", resourcePanel, ComputeResourceSectionSignature(null));
             staggerViews.Add(resourcePanel);
         }
 
+        _lastSectionBadgeView = null;
         var activityPanel = BuildActivityPanel(null, "activity");
         if (activityPanel != null)
         {
             AddWithTopMargin(content, activityPanel, 12);
+            RegisterOverviewHost("activity", activityPanel, ComputeActivitySectionSignature(null));
             staggerViews.Add(activityPanel);
         }
 
@@ -372,15 +497,19 @@ public partial class MainActivity
             staggerViews.Add(reminderHint);
         }
 
+        _lastSectionBadgeView = null;
         var battlePanel = BuildBattlePanel(null, "battle");
         if (battlePanel != null)
         {
             AddWithTopMargin(content, battlePanel, 12);
+            RegisterOverviewHost("battle", battlePanel, ComputeBattleSectionSignature(null));
             staggerViews.Add(battlePanel);
         }
 
+        _lastSectionBadgeView = null;
         var resultsPanel = BuildResultsPanel(null, "results");
         AddWithTopMargin(content, resultsPanel, 12);
+        RegisterOverviewHost("results", resultsPanel, ComputeResultsSectionSignature());
         staggerViews.Add(resultsPanel);
 
         var quickNav = BuildOverviewQuickNav();
@@ -389,6 +518,9 @@ public partial class MainActivity
             quickNavHost.AddView(quickNav);
             staggerViews.Insert(header != null ? 1 : 0, quickNav);
         }
+
+        _ovBuilt = true;
+        _ovStructureSignature = ComputeOverviewStructureSignature();
 
         if (_entranceAnimate)
         {
@@ -408,11 +540,14 @@ public partial class MainActivity
             BuildHeaderButton("添加账号", Resource.Drawable.ic_plus, ButtonKind.Secondary, !IsBusy,
                 () => ShowAddMethodDialog(community, null)),
         };
-        if (_running && _runScope == community.DisplayName())
+        if (_running && !_stopping && _runScope == community.DisplayName())
             actions.Add(BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin));
 
-        actions.Add(BuildHeaderButton("签到本社区", Resource.Drawable.ic_checkin, ButtonKind.Primary,
-            accounts.Count > 0 && !IsBusy, () => _ = CheckinCommunityAsync(community)));
+        var checkinCommunityButton = BuildHeaderButton("签到本社区", Resource.Drawable.ic_checkin, ButtonKind.Primary,
+            accounts.Count > 0 && !IsBusy, () => _ = CheckinCommunityAsync(community));
+        if (_running && _runScope == community.DisplayName())
+            checkinCommunityButton.SetLoading(true, _stopping ? "停止中…" : "签到中…");
+        actions.Add(checkinCommunityButton);
 
         var header = BuildPageHeader(community.DisplayName(), community.Subtitle(), community, actions.ToArray());
         if (header != null)
@@ -536,7 +671,8 @@ public partial class MainActivity
         panel.SetPadding(UiKit.Dp(16), UiKit.Dp(24), UiKit.Dp(16), UiKit.Dp(24));
 
         var art = new EmptyArtView(this) { MotionEnabled = _motionEnabled };
-        art.SetCommunity(community);
+        art.SetDaymark();
+        _emptyArt = art;
         panel.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(72), UiKit.Dp(72)) { Gravity = GravityFlags.CenterHorizontal });
 
         var title = UiKit.Text(this, $"还没有{community.DisplayName()}账号", 14f, Palette.Text, bold: true);
@@ -609,6 +745,7 @@ public partial class MainActivity
         {
             Gravity = GravityFlags.CenterHorizontal,
         });
+        AnimatorUtil.FadeIn(panel, 160, 0f, 100);
         return panel;
     }
 
@@ -621,11 +758,13 @@ public partial class MainActivity
             BuildFilterChipSmall("全部", !_recordFilterFailed, () =>
             {
                 _recordFilterFailed = false;
+                _filterTransition = true;
                 RenderPage();
             }),
             BuildFilterChipSmall("只看失败", _recordFilterFailed, () =>
             {
                 _recordFilterFailed = true;
+                _filterTransition = true;
                 RenderPage();
             }),
             BuildHeaderButton("导出", Resource.Drawable.ic_copy, ButtonKind.Secondary, true, ExportHistory),
@@ -645,11 +784,13 @@ public partial class MainActivity
             toolbar.AddView(BuildFilterChipSmall("全部", !_recordFilterFailed, () =>
             {
                 _recordFilterFailed = false;
+                _filterTransition = true;
                 RenderPage();
             }));
             var failedChip = BuildFilterChipSmall("只看失败", _recordFilterFailed, () =>
             {
                 _recordFilterFailed = true;
+                _filterTransition = true;
                 RenderPage();
             });
             var failedLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30)) { LeftMargin = UiKit.Dp(6) };
@@ -743,6 +884,8 @@ public partial class MainActivity
             ? UiKit.RoundRect(Palette.AccentSoft, 999, Palette.Alpha(Palette.Accent, 0.25f), 1)
             : UiKit.RoundRect(Palette.ButtonSecondaryBg, 999, Palette.BorderStrong, 1);
         chip.Background = UiKit.Ripple(bg, Palette.InkAlpha(20), 999);
+        if (active)
+            AnimatorUtil.FadeDrawableIn(chip.Background, 140, 100);
         chip.Clickable = true;
         chip.Click += (_, _) => onClick();
         return chip;
@@ -933,6 +1076,7 @@ public partial class MainActivity
             _motionEnabled = motionSwitch.IsOn;
             ApplyMotionSetting();
             SetStatus($"氛围动效已{(_motionEnabled ? "开启" : "关闭")}");
+            _settingsDirty = true;
             RenderPage();
         };
         AddSettingRow(lookGroup, "动效强度", "开启极光背景与界面动效；关闭后等同减弱动效。", motionSwitch);
@@ -1111,6 +1255,7 @@ public partial class MainActivity
                 PersistPrefs();
                 SetStatus($"角色信息排版：{(mode == "a" ? "三行" : "两行")}");
                 UpdateStatusBar();
+                _settingsDirty = true;
                 RenderPage();
             };
             bar.AddView(item);

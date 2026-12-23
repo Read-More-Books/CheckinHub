@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="CheckinHub 应用图标：极光墨上的落定日印">
+  <title>CheckinHub · 日印 Daymark（256 母版）</title>
+  <!-- 由 108 自适应图层裁取中央 72×72 可见区放大到 256，再套圆角方框 -->
+  <defs>
+    <clipPath id="tile-clip">
+      <rect x="0" y="0" width="256" height="256" rx="56"/>
+    </clipPath>
+    <linearGradient id="m-bg-base" x1="10" y1="6" x2="98" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0E252E"/>
+      <stop offset=".52" stop-color="#0A1C24"/>
+      <stop offset="1" stop-color="#0C2830"/>
+    </linearGradient>
+    <radialGradient id="m-bg-teal" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(36 32) rotate(40) scale(56)">
+      <stop offset="0" stop-color="#5FE3CE" stop-opacity=".22"/>
+      <stop offset=".6" stop-color="#5FE3CE" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#5FE3CE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="m-bg-sky" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(84 54) rotate(150) scale(50)">
+      <stop offset="0" stop-color="#6CC8FF" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#6CC8FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="m-bg-amber" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(74 86) scale(38)">
+      <stop offset="0" stop-color="#F5C76A" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#F5C76A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="m-rim" x1="16" y1="12" x2="240" y2="246" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9DF9EA" stop-opacity=".55"/>
+      <stop offset=".42" stop-color="#5FE3CE" stop-opacity=".08"/>
+      <stop offset=".76" stop-color="#6CC8FF" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#F5C76A" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="m-frame" x1="38" y1="31" x2="72" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9DF9EC"/>
+      <stop offset=".46" stop-color="#5FE3CE"/>
+      <stop offset="1" stop-color="#62C8FF"/>
+    </linearGradient>
+    <linearGradient id="m-bar" x1="38" y1="54" x2="76" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9DF9EC"/>
+      <stop offset=".5" stop-color="#5FE3CE"/>
+      <stop offset=".8" stop-color="#8CECD8"/>
+      <stop offset="1" stop-color="#F5C76A"/>
+    </linearGradient>
+    <linearGradient id="m-settle" x1="42" y1="57" x2="66" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A8FCEE"/>
+      <stop offset=".45" stop-color="#5FE3CE"/>
+      <stop offset="1" stop-color="#6CC8FF"/>
+    </linearGradient>
+    <radialGradient id="m-bloom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(54 55) scale(34)">
+      <stop offset="0" stop-color="#5FE3CE" stop-opacity=".15"/>
+      <stop offset=".55" stop-color="#5FE3CE" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#5FE3CE" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <g clip-path="url(#tile-clip)">
+    <g transform="scale(3.5556) translate(-18 -18)">
+      <!-- 背景层 -->
+      <rect width="108" height="108" fill="url(#m-bg-base)"/>
+      <rect width="108" height="108" fill="url(#m-bg-teal)"/>
+      <rect width="108" height="108" fill="url(#m-bg-sky)"/>
+      <rect width="108" height="108" fill="url(#m-bg-amber)"/>
+
+      <!-- 前景层：日印 -->
+      <circle cx="54" cy="55" r="34" fill="url(#m-bloom)"/>
+      <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#m-settle)" fill-opacity=".26"/>
+      <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#m-frame)" stroke-width="6"/>
+      <path d="M38 54h38" fill="none" stroke="url(#m-bar)" stroke-width="6" stroke-linecap="round"/>
+    </g>
+  </g>
+  <rect x="1.25" y="1.25" width="253.5" height="253.5" rx="54.75" fill="none" stroke="url(#m-rim)" stroke-width="2.5"/>
+</svg>

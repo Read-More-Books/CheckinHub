@@ -428,28 +428,50 @@ public sealed class AuroraButton : LinearLayout
 
     public override bool DispatchTouchEvent(MotionEvent? e)
     {
-        if (e != null && Enabled && UiKit.MotionEnabled)
+        if (e != null && Enabled && AnimatorUtil.FullMotion)
         {
             switch (e.ActionMasked)
             {
                 case MotionEventActions.Down:
-                    Animate()?.ScaleX(0.95f).ScaleY(0.95f).SetDuration(90).Start();
+                    AnimatorUtil.CancelView(this);
+                    Animate()?.ScaleX(0.97f).ScaleY(0.97f).SetDuration(90)
+                        .SetInterpolator(AnimatorUtil.Decel1).Start();
                     break;
                 case MotionEventActions.Up:
                 case MotionEventActions.Cancel:
-                    Animate()?.ScaleX(1f).ScaleY(1f).SetDuration(180)
-                        .SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.25f)).Start();
+                    AnimatorUtil.CancelView(this);
+                    Animate()?.ScaleX(1f).ScaleY(1f).SetDuration(160)
+                        .SetInterpolator(AnimatorUtil.Decel1).Start();
                     break;
             }
         }
+        else if (e != null && e.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
+        {
+            ScaleX = 1f;
+            ScaleY = 1f;
+        }
 
         return base.DispatchTouchEvent(e);
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        AnimatorUtil.CancelView(this);
+        base.OnDetachedFromWindow();
     }
 
     public string Text
     {
         get => _label.Text ?? string.Empty;
         set => _label.Text = value;
+    }
+
+    /// <summary>更新非加载态文案（如「全部签到 / 重新签到」），不影响当前加载状态。</summary>
+    public void SetIdleText(string text)
+    {
+        _idleText = text;
+        if (!_isLoading)
+            _label.Text = text;
     }
 
     public void SetIcon(int resId)
@@ -468,10 +490,37 @@ public sealed class AuroraButton : LinearLayout
 
     public void SetLoading(bool loading, string? loadingText = null)
     {
+        var targetText = loading ? loadingText ?? "处理中…" : _idleText;
+        // 按钮宽度预留：切换图标/文案时不改变宽度、不跳动。
+        try
+        {
+            var paint = _label.Paint;
+            if (paint != null)
+            {
+                var textW = Math.Max(paint.MeasureText(_idleText), paint.MeasureText(targetText));
+                var reserve = (int)Math.Ceiling(textW + PaddingLeft + PaddingRight
+                                                + UiKit.Dpf(_small ? 14f : 16f) + UiKit.Dpf(6f));
+                SetMinimumWidth(Math.Max(MinimumWidth, Math.Max(Width, reserve)));
+            }
+        }
+        catch
+        {
+            if (Width > 0)
+                SetMinimumWidth(Math.Max(MinimumWidth, Width));
+        }
+
         _isLoading = loading;
         _spinner.Visibility = loading ? ViewStates.Visible : ViewStates.Gone;
         _icon.Visibility = loading || _icon.Drawable == null ? ViewStates.Gone : ViewStates.Visible;
-        _label.Text = loading ? loadingText ?? "处理中…" : _idleText;
+        _label.Text = targetText;
+        if (loading && AnimatorUtil.FullMotion)
+            AnimatorUtil.FadeIn(_spinner, 140, 0f, 100);
+        else
+        {
+            _spinner.Alpha = 1f;
+            _spinner.TranslationY = 0f;
+        }
+
         base.Enabled = loading ? false : _enabledBeforeLoading;
         RefreshVisual();
     }
@@ -578,9 +627,11 @@ public sealed class AuroraButton : LinearLayout
 public sealed class SpinnerView : View
 {
     private readonly Paint _paint = new(PaintFlags.AntiAlias);
+    private readonly RectF _rect = new();
     private Color _color = Palette.Accent;
     private float _angle;
     private ValueAnimator? _animator;
+    private bool _windowVisible = true;
 
     public SpinnerView(Context context) : base(context)
     {
@@ -597,34 +648,44 @@ public sealed class SpinnerView : View
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        if (UiKit.MotionEnabled)
+        if (AnimatorUtil.FullMotion && _windowVisible)
             Start();
         else
             Invalidate();
     }
 
+    protected override void OnWindowVisibilityChanged(ViewStates visibility)
+    {
+        base.OnWindowVisibilityChanged(visibility);
+        _windowVisible = visibility == ViewStates.Visible;
+        if (!_windowVisible)
+            AnimatorUtil.CancelAndDispose(ref _animator);
+        else if (AnimatorUtil.FullMotion)
+            Start();
+        Invalidate();
+    }
+
     protected override void OnDetachedFromWindow()
     {
-        _animator?.Cancel();
-        _animator?.Dispose();
-        _animator = null;
+        AnimatorUtil.CancelAndDispose(ref _animator);
         base.OnDetachedFromWindow();
     }
 
     private void Start()
     {
-        if (_animator != null || !UiKit.MotionEnabled)
+        if (_animator != null || !AnimatorUtil.FullMotion)
             return;
-        _animator = ValueAnimator.OfFloat(0, 360);
-        _animator.SetDuration(780);
-        _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _animator.RepeatCount = ValueAnimator.Infinite;
-        _animator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(0, 360);
+        animator.SetDuration(780);
+        animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        animator.RepeatCount = ValueAnimator.Infinite;
+        animator.Update += (_, e) =>
         {
             _angle = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
-        _animator.Start();
+        _animator = animator;
+        animator.Start();
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -634,15 +695,16 @@ public sealed class SpinnerView : View
         if (size <= 0)
             return;
         var stroke = Math.Max(UiKit.Dpf(1.6f), size * 0.14f);
-        var rect = new RectF(stroke, stroke, size - stroke, size - stroke);
+        _rect.Set(stroke, stroke, size - stroke, size - stroke);
         _paint.StrokeWidth = stroke;
         _paint.Color = Palette.Alpha(_color, 0.25f);
-        canvas.DrawArc(rect, 0, 360, false, _paint);
-        _paint.Color = UiKit.MotionEnabled ? _color : Palette.Alpha(_color, 0.55f);
+        canvas.DrawArc(_rect, 0, 360, false, _paint);
+        var animate = AnimatorUtil.FullMotion;
+        _paint.Color = animate ? _color : Palette.Alpha(_color, 0.55f);
         canvas.Save();
-        if (UiKit.MotionEnabled)
+        if (animate)
             canvas.Rotate(_angle, size / 2f, size / 2f);
-        canvas.DrawArc(rect, -90, 100, false, _paint);
+        canvas.DrawArc(_rect, -90, 100, false, _paint);
         canvas.Restore();
     }
 }
@@ -672,8 +734,8 @@ public sealed class CheckBoxView : View
         var target = isChecked ? 1f : 0f;
         _checked = isChecked;
         _partial = partial;
-        _animator?.Cancel();
-        if (!animate || !_motion || !UiKit.MotionEnabled || Math.Abs(_t - target) < 0.001f)
+        AnimatorUtil.CancelAndDispose(ref _animator);
+        if (!animate || !_motion || !UiKit.MotionEnabled || !IsAttachedToWindow || Math.Abs(_t - target) < 0.001f)
         {
             _t = target;
             _motion = UiKit.MotionEnabled;
@@ -681,18 +743,25 @@ public sealed class CheckBoxView : View
             return;
         }
 
-        _animator = ValueAnimator.OfFloat(_t, target);
-        _animator.SetDuration(320);
-        _animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.4f));
-        _animator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(_t, target);
+        animator.SetDuration(320);
+        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.4f));
+        animator.Update += (_, e) =>
         {
             _t = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
-        _animator.Start();
+        _animator = animator;
+        animator.Start();
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;
+
+    protected override void OnDetachedFromWindow()
+    {
+        AnimatorUtil.CancelAndDispose(ref _animator);
+        base.OnDetachedFromWindow();
+    }
 
     protected override void OnDraw(Canvas canvas)
     {
@@ -777,9 +846,9 @@ public sealed class ToggleSwitch : View
     public void SetOn(bool value, bool animate = false)
     {
         _on = value;
-        _animator?.Cancel();
+        AnimatorUtil.CancelAndDispose(ref _animator);
         var target = value ? 1f : 0f;
-        if (!animate || !_motion || !UiKit.MotionEnabled)
+        if (!animate || !_motion || !UiKit.MotionEnabled || !IsAttachedToWindow)
         {
             _knobT = target;
             _motion = UiKit.MotionEnabled;
@@ -787,18 +856,39 @@ public sealed class ToggleSwitch : View
             return;
         }
 
-        _animator = ValueAnimator.OfFloat(_knobT, target);
-        _animator.SetDuration(260);
-        _animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
-        _animator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(_knobT, target);
+        animator.SetDuration(260);
+        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
+        animator.Update += (_, e) =>
         {
             _knobT = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
-        _animator.Start();
+        animator.AnimationEnd += (_, _) =>
+        {
+            if (_animator == animator)
+                _animator = null;
+            AnimatorUtil.CancelAndDispose(animator);
+        };
+        _animator = animator;
+        animator.Start();
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;
+
+    protected override void OnDetachedFromWindow()
+    {
+        // 动画被打断时必须落到逻辑状态，否则缓存页复用时旋钮会停在半中间。
+        var wasAnimating = _animator != null;
+        AnimatorUtil.CancelAndDispose(ref _animator);
+        if (wasAnimating)
+        {
+            _knobT = _on ? 1f : 0f;
+            Invalidate();
+        }
+
+        base.OnDetachedFromWindow();
+    }
 
     protected override void OnDraw(Canvas canvas)
     {
@@ -899,17 +989,26 @@ public sealed class GameIconView : View
     }
 }
 
-/// <summary>空状态艺术：旋转虚线环 + 柔光 + 中间图标。</summary>
+/// <summary>空状态艺术：静态日印 + 虚线环；仅完整模式、可见空闲时 30s 慢转，缓存渐变与 Path，不每帧分配。</summary>
 public sealed class EmptyArtView : View
 {
     private readonly Paint _ring = new(PaintFlags.AntiAlias);
     private readonly Paint _glow = new(PaintFlags.AntiAlias);
     private readonly Paint _iconPaint = new(PaintFlags.AntiAlias);
+    private readonly RectF _iconRect = new();
+    private readonly Path _clipPath = new();
+    private RadialGradient? _glowGradient;
+    private int _cacheSize;
     private float _phase;
     private ValueAnimator? _animator;
     private Bitmap? _gameBitmap;
     private Drawable? _vector;
     private bool _motion = true;
+    private bool _isDaymark;
+    private bool _attached;
+    private bool _windowVisible = true;
+    private bool _scrollPaused;
+    private int _pauseGeneration;
 
     public EmptyArtView(Context context) : base(context)
     {
@@ -918,17 +1017,16 @@ public sealed class EmptyArtView : View
         _ring.StrokeWidth = UiKit.Dpf(1.2f);
         _ring.Color = Color.Argb(72, 154, 214, 208);
         _ring.SetPathEffect(new DashPathEffect(new[] { UiKit.Dpf(2f), UiKit.Dpf(4.5f) }, 0));
+        _glow.SetStyle(Paint.Style.Fill);
     }
 
     public void SetMotion(bool enabled)
     {
         _motion = enabled;
+        UpdateAnimator();
         if (!enabled)
-        {
-            _animator?.Cancel();
-            _animator?.Dispose();
-            _animator = null;
-        }
+            _phase = 0f;
+        Invalidate();
     }
 
     public bool MotionEnabled
@@ -937,8 +1035,17 @@ public sealed class EmptyArtView : View
         set => SetMotion(value);
     }
 
+    public void SetDaymark()
+    {
+        _isDaymark = true;
+        _vector = null;
+        _gameBitmap = null;
+        Invalidate();
+    }
+
     public void SetGame(string key)
     {
+        _isDaymark = false;
         _vector = null;
         _gameBitmap = GameCatalog.GetBitmap(Resources, key);
         Invalidate();
@@ -946,6 +1053,7 @@ public sealed class EmptyArtView : View
 
     public void SetCommunity(Community community)
     {
+        _isDaymark = false;
         _vector = null;
         _gameBitmap = CommunityCatalog.GetBitmap(Resources, community);
         Invalidate();
@@ -953,6 +1061,7 @@ public sealed class EmptyArtView : View
 
     public void SetIcon(int resId, Color tint)
     {
+        _isDaymark = false;
         _gameBitmap = null;
         _vector = Resources?.GetDrawable(resId);
         if (_vector != null)
@@ -964,63 +1073,126 @@ public sealed class EmptyArtView : View
         Invalidate();
     }
 
-    protected override void OnAttachedToWindow()
+    /// <summary>滚动期间暂停慢转，停止滚动约 160ms 后恢复（仅完整模式）。</summary>
+    public void PauseBriefly()
     {
-        base.OnAttachedToWindow();
-        if (!_motion)
+        if (!AnimatorUtil.Ambient || !_attached)
             return;
-        _animator = ValueAnimator.OfFloat(0, 360);
-        _animator.SetDuration(26000);
-        _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _animator.RepeatCount = ValueAnimator.Infinite;
-        _animator.Update += (_, e) =>
+        _scrollPaused = true;
+        var generation = ++_pauseGeneration;
+        UpdateAnimator();
+        PostDelayed(() =>
+        {
+            if (generation == _pauseGeneration)
+            {
+                _scrollPaused = false;
+                UpdateAnimator();
+            }
+        }, 160);
+    }
+
+    private bool ShouldRun => _motion && AnimatorUtil.Ambient && _attached && _windowVisible && !_scrollPaused;
+
+    private void UpdateAnimator()
+    {
+        if (ShouldRun)
+            StartLoop();
+        else
+            StopLoop();
+    }
+
+    private void StartLoop()
+    {
+        if (_animator != null)
+            return;
+        var animator = ValueAnimator.OfFloat(0, 360);
+        animator.SetDuration(30000);
+        animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        animator.RepeatCount = ValueAnimator.Infinite;
+        animator.Update += (_, e) =>
         {
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
-        _animator.Start();
+        _animator = animator;
+        animator.Start();
+    }
+
+    private void StopLoop()
+    {
+        AnimatorUtil.CancelAndDispose(ref _animator);
+        _phase = 0f;
+    }
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        _attached = true;
+        UpdateAnimator();
     }
 
     protected override void OnDetachedFromWindow()
     {
-        _animator?.Cancel();
-        _animator?.Dispose();
-        _animator = null;
+        _attached = false;
+        _pauseGeneration++;
+        StopLoop();
         base.OnDetachedFromWindow();
+    }
+
+    protected override void OnWindowVisibilityChanged(ViewStates visibility)
+    {
+        base.OnWindowVisibilityChanged(visibility);
+        _windowVisible = visibility == ViewStates.Visible;
+        UpdateAnimator();
     }
 
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
         float s = Math.Min(Width, Height);
+        if (s <= 0)
+            return;
         float cx = Width / 2f;
         float cy = Height / 2f;
         float radius = s / 2f - UiKit.Dpf(2);
 
-        _glow.SetShader(new RadialGradient(cx, cy, radius * 0.78f,
-            new[] { Color.Argb(48, 95, 227, 206).ToArgb(), Color.Transparent.ToArgb() },
-            new[] { 0f, 1f }, Shader.TileMode.Clamp!));
+        var sizeKey = (int)s;
+        if (_glowGradient == null || _cacheSize != sizeKey)
+        {
+            _cacheSize = sizeKey;
+            _glowGradient = new RadialGradient(cx, cy, Math.Max(1f, radius * 0.78f),
+                new[] { Color.Argb(48, 95, 227, 206).ToArgb(), Color.Transparent.ToArgb() },
+                new[] { 0f, 1f }, Shader.TileMode.Clamp!);
+        }
+
+        _glow.SetShader(_glowGradient);
         canvas.DrawCircle(cx, cy, radius, _glow);
         _glow.SetShader(null);
 
         canvas.Save();
-        canvas.Rotate(_phase, cx, cy);
+        if (_phase != 0f)
+            canvas.Rotate(_phase, cx, cy);
         canvas.DrawCircle(cx, cy, radius, _ring);
         canvas.Restore();
 
-        if (_gameBitmap != null)
+        if (_isDaymark)
+        {
+            // 空状态中间是静态日印（70dp 容器比例，不呼吸、只随虚线环慢转）。
+            DaymarkArt.Draw(canvas, cx, cy, s * 0.97f, alpha: 1f, scale: 1f, bloomAlpha: 0.8f);
+        }
+        else if (_gameBitmap != null)
         {
             float size = s * 44f / 72f;
             float left = cx - size / 2f;
             float top = cy - size / 2f;
             float inset = size * 3f / 64f;
             float r = size * 15f / 64f;
-            var rect = new RectF(left + inset, top + inset, left + size - inset, top + size - inset);
-            using var path = new Path();
-            path.AddRoundRect(rect, r, r, Path.Direction.Cw!);
+            _iconRect.Set(left + inset, top + inset, left + size - inset, top + size - inset);
+            _clipPath.Reset();
+            _clipPath.AddRoundRect(_iconRect, r, r, Path.Direction.Cw!);
             canvas.Save();
-            canvas.ClipPath(path);
-            canvas.DrawBitmap(_gameBitmap, null, rect, _iconPaint);
+            canvas.ClipPath(_clipPath);
+            canvas.DrawBitmap(_gameBitmap, null, _iconRect, _iconPaint);
             canvas.Restore();
         }
         else if (_vector != null)

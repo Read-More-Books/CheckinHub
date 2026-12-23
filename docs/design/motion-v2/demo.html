@@ -1,0 +1,1728 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheckinHub 动效设计 v2 · 可交互演示</title>
+<style>
+  :root{
+    --bg:#060C10; --bg2:#081218; --surface:#0F1D24; --surface2:#132730; --surface3:#1B3540;
+    --line:rgba(154,214,208,.13); --lineStrong:rgba(154,214,208,.26); --lineBright:rgba(126,243,226,.48);
+    --text:#F2F7F5; --text2:#B7C8C7; --text3:#8AA0A1; --mono:#9CB1B2;
+    --accent:#5FE3CE; --accent2:#7FF3E2; --accentSoft:rgba(95,227,206,.12);
+    --sky:#6CC8FF; --amber:#F5C76A; --violet:#B39BFF;
+    --success:#6FE6A6; --info:#73C8FF; --warning:#F6C35B; --danger:#FF8585;
+    --successSoft:rgba(111,230,166,.12); --infoSoft:rgba(115,200,255,.12);
+    --warningSoft:rgba(246,195,91,.12); --dangerSoft:rgba(255,133,133,.12);
+    --ease:cubic-bezier(.22,1,.36,1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#0b1115;color:#d8e4e2;font:13px/1.55 "Microsoft YaHei UI","Segoe UI",system-ui,sans-serif}
+  body{padding:18px 22px 28px}
+  h1{font-size:18px;margin:0 0 4px;color:#f2f7f5}
+  .sub{color:#8aa0a1;font-size:12px;margin:0 0 16px}
+  .wrap{display:flex;gap:22px;align-items:flex-start}
+  /* ---------- 手机壳 ---------- */
+  .phone{width:392px;height:792px;flex:0 0 392px;border-radius:34px;background:var(--bg);
+    border:2px solid #1b2d35;box-shadow:0 26px 70px rgba(0,0,0,.55),0 0 0 8px #0a1217;position:relative;overflow:hidden}
+  .phone-status{height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;
+    font:10px/1 Consolas,monospace;color:#9cb1b2;background:rgba(6,12,16,.9);position:relative;z-index:20}
+  .app{position:absolute;left:0;right:0;top:26px;bottom:0;display:flex;flex-direction:column;overflow:hidden}
+  .aurora{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+  .aurora i{position:absolute;border-radius:50%;filter:blur(42px);opacity:.5}
+  .aurora .a1{width:300px;height:300px;left:180px;top:-80px;background:radial-gradient(circle,rgba(95,227,206,.34),transparent 68%)}
+  .aurora .a2{width:260px;height:260px;left:-80px;top:220px;background:radial-gradient(circle,rgba(108,200,255,.24),transparent 68%)}
+  .aurora .a3{width:280px;height:280px;left:140px;top:520px;background:radial-gradient(circle,rgba(245,199,106,.14),transparent 68%)}
+  .loop-ambient{animation:breathe 9s ease-in-out infinite alternate}
+  .loop-ambient.b2{animation-duration:12s;animation-direction:alternate-reverse}
+  [data-mode="low"] .loop-ambient,[data-mode="off"] .loop-ambient{animation:none!important}
+  @keyframes breathe{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(14px,-10px,0) scale(1.07)}}
+
+  /* ---------- 顶栏 ---------- */
+  .appbar{position:relative;z-index:5;flex:0 0 auto;padding:10px 14px 11px;display:flex;align-items:center;gap:8px;
+    border-bottom:1px solid var(--line);background:rgba(8,18,24,.82)}
+  .appbar .titles{flex:1;min-width:0}
+  .appbar .t{font-size:17px;font-weight:700;line-height:1.2}
+  .appbar .s{font-size:10.5px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .appbar .acts{display:flex;gap:6px;flex:0 0 auto}
+  .btn{border:1px solid var(--lineStrong);background:rgba(20,41,50,.75);color:var(--text);border-radius:9px;
+    padding:6px 9px;font:600 11px/1 "Microsoft YaHei UI";white-space:nowrap;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:linear-gradient(135deg,#6AEBD6,#55D7E3 55%,#4FBBE8);color:#04211D;border-color:transparent;min-width:86px;justify-content:center}
+  .btn.ghost{background:transparent;color:var(--text2);border-color:var(--line)}
+  .btn.danger{background:var(--dangerSoft);color:var(--danger);border-color:rgba(255,133,133,.32)}
+  .btn[disabled]{opacity:.55;pointer-events:none}
+  .btn .mini-spin{width:11px;height:11px}
+  .topline{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;opacity:0;pointer-events:none}
+  .topline.on{opacity:1}
+  .topline i{display:block;width:34%;height:100%;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),var(--sky),transparent)}
+  .topline.on i{animation:slide 1150ms linear infinite}
+  [data-mode="off"] .topline i{animation:none!important;width:100%;opacity:.45;background:var(--accent)}
+  @keyframes slide{from{transform:translateX(-110%)}to{transform:translateX(310%)}}
+
+  /* ---------- 提示条 ---------- */
+  .stripwrap{position:relative;z-index:6;flex:0 0 auto}
+  .strip{margin:8px 12px 0;padding:8px 10px;border-radius:11px;display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.35;
+    border:1px solid transparent}
+  .strip.warn{background:var(--warningSoft);border-color:rgba(246,195,91,.28);color:#f6d79a}
+  .strip.danger{background:var(--dangerSoft);border-color:rgba(255,133,133,.3);color:#ffb3b3}
+  .strip.info{background:var(--infoSoft);border-color:rgba(115,200,255,.28);color:#a8dcff}
+  .strip .grow{flex:1;min-width:0}
+  .strip button{flex:0 0 auto;border:0;background:rgba(255,255,255,.1);color:inherit;font:700 11px/1 "Microsoft YaHei UI";
+    padding:5px 8px;border-radius:7px;cursor:pointer}
+
+  /* ---------- 下拉刷新容器 ---------- */
+  .pull{position:relative;flex:1;min-height:0;overflow:hidden;z-index:2}
+  .pull-indicator{position:absolute;top:0;left:50%;height:34px;transform:translate(-50%,-52px);opacity:0;
+    display:flex;align-items:center;gap:6px;padding:0 12px;border-radius:999px;background:var(--surface);
+    border:1px solid var(--lineStrong);font-size:11px;color:var(--text2);white-space:nowrap;z-index:7;
+    box-shadow:0 6px 18px rgba(0,0,0,.35);will-change:transform,opacity}
+  .pull-indicator .arrow{display:inline-block;font-size:13px;line-height:1;color:var(--accent);will-change:transform}
+  .pull-indicator .spin{display:none}
+  .pull-indicator.busy .arrow{display:none}
+  .pull-indicator.busy .spin{display:inline-block}
+  .pull-indicator.done{color:var(--success);border-color:rgba(111,230,166,.35)}
+  .pull-indicator.fail{color:var(--danger);border-color:rgba(255,133,133,.4)}
+  .pull-content{height:100%;overflow-y:auto;overflow-x:hidden;padding:12px 14px 96px;will-change:transform;
+    scrollbar-width:none}
+  .pull-content::-webkit-scrollbar{display:none}
+
+  /* ---------- 通用卡片 ---------- */
+  .card{background:rgba(15,29,36,.86);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+  .card-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .card-head h3{margin:0;font-size:12.5px;font-weight:700}
+  .card-head .meta{font-size:10px;color:var(--text3);margin-left:auto;font-family:Consolas,monospace}
+  .mini-spin{width:14px;height:14px;border-radius:50%;border:1.6px solid rgba(95,227,206,.25);border-top-color:var(--accent);
+    animation:rot 780ms linear infinite;display:inline-block;flex:0 0 auto}
+  .mini-spin.static{animation:none;border-top-color:rgba(95,227,206,.55)}
+  .mini-spin.hidden{display:none}
+  [data-mode="off"] .mini-spin{animation:none!important;border-top-color:rgba(95,227,206,.6)}
+  @keyframes rot{to{transform:rotate(360deg)}}
+
+  /* ---------- 今日日签卡 ---------- */
+  .daycard{background:
+      radial-gradient(120% 100% at 12% 0%,rgba(95,227,206,.13),transparent 58%),
+      linear-gradient(160deg,rgba(18,38,47,.95),rgba(10,23,30,.95));
+    border:1px solid var(--lineStrong)}
+  .dayrow{display:flex;align-items:center;gap:12px}
+  .ringwrap{position:relative;width:64px;height:64px;flex:0 0 64px}
+  .ringwrap svg{display:block;width:64px;height:64px;transform:rotate(-90deg)}
+  .ringwrap .track{fill:none;stroke:rgba(154,214,208,.16);stroke-width:4.5}
+  .ringwrap .prog{fill:none;stroke:url(#ringGrad);stroke-width:4.5;stroke-linecap:round;transition:none}
+  .ringwrap .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font:700 15px/1 Consolas,monospace;color:#f2f7f5}
+  .ringwrap .num small{font-size:8.5px;font-weight:400;color:var(--text3);margin-left:1px}
+  .ringwrap .ringglow{position:absolute;inset:-6px;border-radius:50%;background:radial-gradient(circle,rgba(95,227,206,.4),transparent 68%);opacity:0;pointer-events:none}
+  .seal{position:absolute;left:50%;top:50%;width:78px;height:78px;margin:-39px 0 0 -39px;opacity:0;transform:scale(.86);
+    will-change:transform,opacity;pointer-events:none;filter:drop-shadow(0 0 10px rgba(95,227,206,.55))}
+  .daytext{flex:1;min-width:0}
+  .daytext .dt{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .daytext .ds{font-size:11px;color:var(--text2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .daytext .dd{font:10px/1.4 Consolas,monospace;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ringwrap.seal-show .num{opacity:0}
+  .cells{display:flex;gap:5px;margin-left:auto;flex:0 0 auto}
+  .cell{width:10px;height:17px;border-radius:4.5px;border:1px solid var(--lineStrong);background:rgba(255,255,255,.02);
+    position:relative}
+  .cell.done{background:var(--accentSoft);border-color:rgba(95,227,206,.55)}
+  .cell.done::after{content:"";position:absolute;left:3px;top:5px;width:4px;height:2px;border-left:1.4px solid var(--accent);
+    border-bottom:1.4px solid var(--accent);transform:rotate(-45deg)}
+  .cell.today{background:var(--accent);border-color:var(--accent);box-shadow:0 0 8px rgba(95,227,206,.4)}
+  .cell.today::after{content:"";position:absolute;left:3px;top:5px;width:4px;height:2px;border-left:1.4px solid #04211D;
+    border-bottom:1.4px solid #04211D;transform:rotate(-45deg)}
+  .cell.pending{border-color:rgba(154,214,208,.24);background:rgba(255,255,255,.015)}
+  .stats{display:flex;margin-top:11px;padding-top:9px;border-top:1px solid var(--line)}
+  .stat{flex:1;text-align:center;font-size:10px;color:var(--text3);position:relative}
+  .stat+.stat::before{content:"";position:absolute;left:0;top:2px;bottom:2px;width:1px;background:var(--line)}
+  .stat b{display:block;font:700 12px/1.4 Consolas,monospace;color:var(--text)}
+  .stat.ok b{color:var(--success)} .stat.info b{color:var(--info)} .stat.bad b{color:var(--danger)}
+
+  /* ---------- 账号 ---------- */
+  .acct{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}
+  .acct:first-of-type{border-top:0;padding-top:0;margin-top:0}
+  .acct-head{display:flex;align-items:center;gap:7px}
+  .chev{width:26px;height:26px;border-radius:8px;border:0;background:transparent;color:var(--text3);cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:0}
+  .chev svg{width:13px;height:13px;transition:none;transform:rotate(0deg)}
+  .avatar{width:28px;height:28px;border-radius:9px;background:linear-gradient(145deg,#234a55,#152b34);flex:0 0 auto;
+    display:flex;align-items:center;justify-content:center;font:700 10px/1 Consolas,monospace;color:var(--accent2)}
+  .acct-info{flex:1;min-width:0}
+  .acct-info .n{font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px}
+  .acct-info .n em{font-style:normal;font:9.5px/1 Consolas,monospace;color:var(--text3)}
+  .acct-info .d{font-size:10px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:999px;font-size:10px;font-weight:600;
+    border:1px solid transparent;white-space:nowrap}
+  .chip.ok{background:var(--successSoft);color:var(--success);border-color:rgba(111,230,166,.25)}
+  .chip.info{background:var(--infoSoft);color:var(--info);border-color:rgba(115,200,255,.25)}
+  .chip.bad{background:var(--dangerSoft);color:var(--danger);border-color:rgba(255,133,133,.28)}
+  .chip.acc{background:var(--accentSoft);color:var(--accent);border-color:rgba(95,227,206,.28)}
+  .chip.warn{background:var(--warningSoft);color:var(--warning);border-color:rgba(246,195,91,.28)}
+  .chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+  .runbar{width:3px;align-self:stretch;border-radius:2px;background:var(--accent);margin-right:-1px;opacity:1}
+  .runbar.pulse{animation:barpulse 900ms ease-in-out infinite alternate}
+  [data-mode="low"] .runbar.pulse,[data-mode="off"] .runbar.pulse{animation:none!important;opacity:.75}
+  @keyframes barpulse{from{opacity:.35}to{opacity:1}}
+  .roleswrap{overflow:hidden;padding-left:33px}
+  .roleswrap.off{display:none}
+  .role{display:flex;align-items:center;gap:6px;padding:5px 0 0;font-size:10.5px;color:var(--text2)}
+  .role i{width:12px;height:12px;border-radius:4px;background:var(--accentSoft);border:1px solid rgba(95,227,206,.4);display:inline-block;flex:0 0 auto}
+  .role span{font-family:Consolas,monospace;font-size:9.5px;color:var(--text3)}
+
+  /* ---------- 结果 ---------- */
+  .filters{display:flex;gap:5px;margin-left:auto}
+  .fchip{position:relative;border:1px solid var(--lineStrong);background:transparent;color:var(--text3);font:600 10px/1 "Microsoft YaHei UI";
+    padding:5px 8px;border-radius:999px;cursor:pointer;overflow:hidden}
+  .fchip .onbg{position:absolute;inset:0;background:var(--accentSoft);border:1px solid rgba(95,227,206,.34);border-radius:999px;opacity:0;pointer-events:none}
+  .fchip.on{color:var(--accent)}
+  .fchip.on .onbg{opacity:1}
+  .fchip span{position:relative}
+  .reslist{position:relative}
+  .res{display:flex;align-items:center;gap:6px;padding:7px 0;border-top:1px solid var(--line);font-size:10.5px;color:var(--text2)}
+  .res:first-child{border-top:0}
+  .res .tm{font:9.5px/1 Consolas,monospace;color:var(--text3);flex:0 0 auto}
+  .res .g{font-family:Consolas,monospace;font-size:9.5px;color:var(--text3);flex:0 0 auto}
+  .res .m{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .res.fail .m{color:#ffb3b3}
+  .res .retry-one{color:var(--accent);font-weight:700;cursor:pointer;border:0;background:transparent;padding:0;font-size:10.5px}
+  .reswrap{position:relative;transition:none}
+  .emptyfilter{padding:12px 4px;text-align:center;color:var(--text3);font-size:11px}
+  .summary{font-size:10px;color:var(--text3);margin-bottom:4px}
+
+  /* ---------- 战绩页 ---------- */
+  .skeleton{padding:2px 0}
+  .sk-row{display:flex;align-items:center;gap:8px;padding:8px 0}
+  .sk{height:9px;border-radius:5px;background:linear-gradient(90deg,#162a33,#1c3540 50%,#162a33);background-size:200% 100%}
+  .sk.w40{width:40%}.sk.w60{width:60%}.sk.w28{width:28%}.sk.w18{width:18%}
+  .skbox{width:26px;height:26px;border-radius:8px;background:#182f38;flex:0 0 auto}
+  .sk-block{animation:skbreathe 1100ms ease-in-out infinite alternate}
+  [data-mode="low"] .sk-block,[data-mode="off"] .sk-block{animation:none!important}
+  @keyframes skbreathe{from{opacity:.62}to{opacity:1}}
+  .kv{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:11px}
+  .kv:first-child{border-top:0}
+  .kv b{font:700 11.5px/1 Consolas,monospace;color:var(--text)}
+  .notice{padding:10px 4px;font-size:11px;color:var(--text2);line-height:1.6;display:flex;gap:9px;align-items:flex-start}
+  .notice .ic{width:22px;height:22px;border-radius:7px;background:var(--warningSoft);color:var(--warning);display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}
+  .notice .grow{flex:1}
+  .link{color:var(--accent);font-weight:700;background:transparent;border:0;padding:0;cursor:pointer;font:700 11px "Microsoft YaHei UI"}
+
+  /* ---------- 设置 / 关于 ---------- */
+  .setrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:11.5px}
+  .setrow:first-child{border-top:0}
+  .setrow .grow{flex:1}
+  .setrow .v{font-size:10.5px;color:var(--text3)}
+  .about{display:flex;align-items:center;gap:12px}
+  .about .daymark{width:94px;height:94px;flex:0 0 auto;margin:-14px -10px -14px -18px}
+  .about .wt{font:700 14px/1.3 "Microsoft YaHei UI"}
+  .about .wt span{color:var(--accent)}
+  .about .wv{font:10px/1.5 Consolas,monospace;color:var(--text3);margin-top:2px}
+
+  /* ---------- 空状态 ---------- */
+  .emptycard{padding:26px 16px 24px;text-align:center}
+  .emptyart{position:relative;width:74px;height:74px;margin:0 auto 10px}
+  .emptyring{position:absolute;inset:0;border-radius:50%;border:1.4px dashed rgba(154,214,208,.42);animation:spinSlow 30s linear infinite}
+  [data-mode="low"] .emptyring,[data-mode="off"] .emptyring{animation:none!important}
+  @keyframes spinSlow{to{transform:rotate(360deg)}}
+  .emptyart .daymark{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;opacity:.92}
+  .emptycard h3{margin:0 0 4px;font-size:13.5px}
+  .emptycard p{margin:0 0 12px;font-size:11px;color:var(--text2)}
+
+  /* ---------- 底部导航 ---------- */
+  .dock{position:absolute;left:14px;right:14px;bottom:12px;height:54px;border-radius:18px;z-index:12;
+    background:rgba(10,22,29,.94);border:1px solid var(--lineStrong);display:flex;align-items:center;justify-content:space-around;
+    box-shadow:0 12px 28px rgba(0,0,0,.45);backdrop-filter:blur(8px)}
+  .nav{position:relative;flex:1;height:44px;border:0;background:transparent;color:var(--text3);cursor:pointer;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 10px/1 "Microsoft YaHei UI"}
+  .nav svg{width:18px;height:18px}
+  .nav .pill{position:absolute;left:12px;right:12px;top:4px;bottom:4px;border-radius:12px;background:var(--accentSoft);opacity:0;pointer-events:none}
+  .nav .bar{position:absolute;left:50%;bottom:3px;width:16px;height:2.5px;margin-left:-8px;border-radius:2px;background:var(--accent);opacity:0;transform:scaleY(.5)}
+  .nav .ico,.nav .lbl{position:relative}
+  .nav.on{color:var(--accent2)}
+  .nav.on .pill{opacity:1}
+  .nav.on .bar{opacity:1;transform:scaleY(1)}
+
+  /* ---------- Toast ---------- */
+  .toast{position:absolute;left:50%;bottom:78px;transform:translate(-50%,10px);opacity:0;z-index:45;
+    background:linear-gradient(160deg,#152c36,#0a171e);border:1px solid rgba(95,227,206,.34);border-radius:999px;
+    padding:8px 14px;font-size:11.5px;font-weight:700;white-space:nowrap;pointer-events:none;
+    box-shadow:0 10px 24px rgba(0,0,0,.45);will-change:transform,opacity}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------- 启动页 ---------- */
+  .launch{position:absolute;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;align-items:center;
+    justify-content:center;overflow:hidden}
+  .launch.off{display:none}
+  .launch .lg-aurora{position:absolute;inset:0;pointer-events:none}
+  .launch .band{position:absolute;left:50%;top:44%;width:360px;height:88px;margin:-44px 0 0 -180px;border-radius:44px;
+    background:linear-gradient(90deg,transparent,rgba(95,227,206,.28),rgba(108,200,255,.2),transparent);filter:blur(26px);opacity:0}
+  .launch .blob{position:absolute;left:50%;top:44%;width:260px;height:260px;margin:-130px 0 0 -130px;border-radius:50%;opacity:0;
+    background:radial-gradient(circle,rgba(95,227,206,.2),transparent 68%)}
+  .launch .mark{width:94px;height:94px;margin-top:-40px;opacity:0;will-change:transform,opacity}
+  .launch .word{font:700 22px/1.2 "Microsoft YaHei UI";margin-top:18px;opacity:0}
+  .launch .word span{color:var(--accent)}
+  .launch .date{font:10.5px/1 Consolas,monospace;color:var(--text3);margin-top:8px;opacity:0}
+  .launch .cap{font-size:11.5px;color:var(--text2);margin-top:22px;opacity:0}
+  .launch .lcells{display:flex;gap:6px;margin-top:14px}
+  .launch .lcell{width:18px;height:24px;border-radius:5px;border:1.2px solid rgba(95,227,206,.42);background:var(--accentSoft);
+    display:flex;align-items:center;justify-content:center;opacity:0}
+  .launch .lcell::after{content:"";width:7px;height:4px;border-left:1.7px solid var(--accent);border-bottom:1.7px solid var(--accent);transform:rotate(-45deg)}
+  .launch .lcell.today{background:var(--accent);border-color:var(--accent)}
+  .launch .lcell.today::after{border-color:#04211D}
+
+  /* ---------- 右侧控制台 ---------- */
+  .panel{flex:1;min-width:420px;max-width:640px;display:flex;flex-direction:column;gap:12px}
+  .box{background:#111b20;border:1px solid #22343c;border-radius:14px;padding:12px 14px}
+  .box h2{margin:0 0 8px;font-size:12px;color:#8ff0e0;letter-spacing:.02em}
+  .modes{display:flex;gap:6px}
+  .mode{flex:1;border:1px solid #2a3d45;background:#16242b;color:#b7c8c7;border-radius:9px;padding:8px 6px;font:600 11.5px "Microsoft YaHei UI";cursor:pointer}
+  .mode.on{background:rgba(95,227,206,.14);border-color:rgba(95,227,206,.5);color:#8ff0e0}
+  .mode small{display:block;font-weight:400;font-size:9.5px;color:#7f9595;margin-top:2px}
+  .mode.on small{color:#7fb9b0}
+  .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .act{border:1px solid #263941;background:#142229;color:#d4e4e1;border-radius:9px;padding:7px 8px;font:600 11px/1.25 "Microsoft YaHei UI";
+    cursor:pointer;text-align:left}
+  .act:hover{border-color:#3c616c;background:#182a33}
+  .act[data-cat]{position:relative}
+  .act small{display:block;font-weight:400;font-size:9.5px;color:#7f9595;margin-top:2px}
+  .hud{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:10.5px;color:#8aa0a1}
+  .hud b{display:block;font:700 15px/1.3 Consolas,monospace;color:#e9f5f2}
+  .legend{font-size:10.5px;color:#8aa0a1;line-height:1.7;margin-top:8px}
+  .legend b{color:#c9dcda}
+  .log{margin-top:8px;font:10px/1.6 Consolas,monospace;color:#7f9595;max-height:64px;overflow:hidden}
+  #testReport{white-space:pre-wrap;font:11px/1.5 Consolas,monospace;color:#9fe8d8;margin-top:8px}
+  .hint{font-size:10.5px;color:#7f9595;margin:2px 0 8px}
+</style>
+</head>
+<body>
+<!-- 共享 SVG 渐变 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-frame" x1="38" y1="31" x2="72" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9DF9EC"/><stop offset=".46" stop-color="#5FE3CE"/><stop offset="1" stop-color="#62C8FF"/>
+    </linearGradient>
+    <linearGradient id="g-bar" x1="38" y1="54" x2="76" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9DF9EC"/><stop offset=".5" stop-color="#5FE3CE"/><stop offset=".8" stop-color="#8CECD8"/><stop offset="1" stop-color="#F5C76A"/>
+    </linearGradient>
+    <linearGradient id="g-settle" x1="42" y1="57" x2="66" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A8FCEE"/><stop offset=".45" stop-color="#5FE3CE"/><stop offset="1" stop-color="#6CC8FF"/>
+    </linearGradient>
+    <radialGradient id="g-bloom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(54 55) scale(34)">
+      <stop offset="0" stop-color="#5FE3CE" stop-opacity=".15"/><stop offset="1" stop-color="#5FE3CE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7FF3E2"/><stop offset=".55" stop-color="#5FE3CE"/><stop offset="1" stop-color="#62C8FF"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<h1>CheckinHub 动效设计 v2 · 交互演示</h1>
+<p class="sub">落定（Daymark Motion）· 只动画 transform / alpha · 切换右上「完整 / 低端机 / 关闭氛围」对比三种状态</p>
+
+<div class="wrap">
+  <!-- ================= 手机 ================= -->
+  <div class="phone" id="phone">
+    <div class="phone-status"><span>09:12</span><span>CheckinHub · 动效演示</span><span>5G ▮▮▮</span></div>
+    <div class="app" id="app">
+      <!-- 背景极光（仅完整模式漂移） -->
+      <div class="aurora">
+        <i class="a1 loop-ambient" data-loop="ambient"></i>
+        <i class="a2 loop-ambient b2" data-loop="ambient"></i>
+        <i class="a3 loop-ambient" data-loop="ambient"></i>
+      </div>
+
+      <!-- 顶栏 -->
+      <div class="appbar">
+        <div class="titles">
+          <div class="t" id="pageTitle">总览</div>
+          <div class="s" id="pageSub">12月24日 周四 · 4 个社区 · 2 个账号</div>
+        </div>
+        <div class="acts">
+          <button class="btn ghost" id="btnRefresh">刷新</button>
+          <button class="btn ghost" id="btnStop" style="display:none">停止</button>
+          <button class="btn primary" id="btnCheckin">全部签到</button>
+        </div>
+        <div class="topline" id="topLine"><i></i></div>
+      </div>
+
+      <!-- 提示条 -->
+      <div class="stripwrap" id="stripWrap"></div>
+
+      <!-- 下拉刷新 -->
+      <div class="pull" id="pull">
+        <div class="pull-indicator" id="pullIndicator">
+          <span class="arrow" id="pullArrow">↻</span>
+          <span class="mini-spin spin" id="pullSpin" data-loop="state"></span>
+          <span id="pullLabel">下拉刷新登录状态</span>
+        </div>
+        <div class="pull-content" id="pullContent">
+
+          <!-- 总览 -->
+          <div class="page" id="page-overview">
+            <div id="emptyBox" style="display:none">
+              <div class="card emptycard">
+                <div class="emptyart">
+                  <div class="emptyring" data-loop="ambient"></div>
+                  <svg class="daymark" viewBox="0 0 108 108">
+                    <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#g-settle)" fill-opacity=".26"/>
+                    <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#g-frame)" stroke-width="6"/>
+                    <path d="M38 54h38" fill="none" stroke="url(#g-bar)" stroke-width="6" stroke-linecap="round"/>
+                  </svg>
+                </div>
+                <h3>准备第一张日签</h3>
+                <p>添加账号，开始每日签到。整块只淡入一次；虚线环只在完整模式下 30s 慢转。</p>
+                <button class="btn" id="btnRestore">恢复示例数据</button>
+              </div>
+            </div>
+
+            <div id="mainBox">
+              <!-- 日签卡 -->
+              <div class="card daycard">
+                <div class="dayrow">
+                  <div class="ringwrap">
+                    <div class="ringglow" id="ringGlow"></div>
+                    <svg viewBox="0 0 64 64">
+                      <circle class="track" cx="32" cy="32" r="25"></circle>
+                      <circle class="prog" id="ringProg" cx="32" cy="32" r="25"
+                        stroke-dasharray="157.08" stroke-dashoffset="78.54"></circle>
+                    </svg>
+                    <div class="num"><span id="ringNum">2</span><small>/4</small></div>
+                    <svg class="seal" id="seal" viewBox="0 0 108 108">
+                      <circle cx="54" cy="55" r="34" fill="url(#g-bloom)"/>
+                      <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#g-settle)" fill-opacity=".42"/>
+                      <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#g-frame)" stroke-width="6"/>
+                      <path d="M38 54h38" fill="none" stroke="url(#g-bar)" stroke-width="6" stroke-linecap="round"/>
+                    </svg>
+                  </div>
+                  <div class="daytext">
+                    <div class="dt" id="dayTitle">今日日签</div>
+                    <div class="ds" id="daySub">2/4 已落定 · 2 个待签到</div>
+                    <div class="dd" id="dayDate">12月24日 周四</div>
+                  </div>
+                  <div class="cells" id="cells">
+                    <div class="cell done"></div><div class="cell done"></div><div class="cell pending"></div>
+                    <div class="cell done"></div><div class="cell done"></div><div class="cell done"></div>
+                    <div class="cell today" id="todayCell"></div>
+                  </div>
+                </div>
+                <div class="stats">
+                  <div class="stat ok">成功<b id="stOk">2</b></div>
+                  <div class="stat info">已签到<b id="stInfo">0</b></div>
+                  <div class="stat bad">失败<b id="stBad">0</b></div>
+                  <div class="stat">未签到<b id="stNone">2</b></div>
+                </div>
+              </div>
+
+              <!-- 账号 -->
+              <div class="card" id="acctCard">
+                <div class="card-head">
+                  <h3>账号 2 个</h3>
+                  <span class="meta" id="acctMeta">上次校验 09:08</span>
+                </div>
+                <div class="acct" data-acct="0">
+                  <div class="acct-head">
+                    <span class="runbar" id="runBar1" data-loop="state" style="display:none"></span>
+                    <button class="chev" data-chev="0" aria-label="展开角色">
+                      <svg viewBox="0 0 12 12"><path d="M2.5 4L6 7.5 9.5 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="avatar">原</div>
+                    <div class="acct-info">
+                      <div class="n">账号 1 <em>UID 100***</em></div>
+                      <div class="d" id="acctSub1">已选 2/3 个游戏 · 待签到</div>
+                    </div>
+                    <span class="chip ok" id="chip1"><span class="dot"></span>已登录</span>
+                  </div>
+                  <div class="roleswrap" id="roles0">
+                    <div class="role"><i></i>原神 <span>天空岛 · 100***</span></div>
+                    <div class="role"><i></i>崩坏：星穹铁道 <span>星穹列车 · 101***</span></div>
+                  </div>
+                </div>
+                <div class="acct" data-acct="1">
+                  <div class="acct-head">
+                    <span class="runbar" id="runBar2" style="display:none"></span>
+                    <button class="chev" data-chev="1" aria-label="展开角色">
+                      <svg viewBox="0 0 12 12"><path d="M2.5 4L6 7.5 9.5 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="avatar" style="color:#9fe0ff">鸣</div>
+                    <div class="acct-info">
+                      <div class="n">账号 2 <em>UID 200***</em></div>
+                      <div class="d" id="acctSub2">已选 1/2 个游戏 · 待签到</div>
+                    </div>
+                    <span class="chip ok" id="chip2"><span class="dot"></span>已登录</span>
+                  </div>
+                  <div class="roleswrap off" id="roles1">
+                    <div class="role"><i></i>鸣潮 <span>索拉里斯 · 200***</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 本次签到 -->
+              <div class="card" id="resultCard">
+                <div class="card-head">
+                  <h3>本次签到</h3>
+                  <div class="filters" id="filters">
+                    <button class="fchip on" data-filter="all"><span class="onbg"></span><span>全部</span></button>
+                    <button class="fchip" data-filter="fail"><span class="onbg"></span><span>失败</span></button>
+                    <button class="fchip" data-filter="done"><span class="onbg"></span><span>已签到</span></button>
+                  </div>
+                </div>
+                <div class="summary" id="runSummary">09:12 · 全部社区 · 2 个账号</div>
+                <div class="reswrap" id="resWrap">
+                  <div class="reslist" id="resultList"></div>
+                </div>
+                <button class="btn danger" id="btnRetryFail" style="display:none;margin-top:8px">重试失败项</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 战绩 -->
+          <div class="page" id="page-records" style="display:none">
+            <div class="card">
+              <div class="card-head">
+                <h3>游戏内资源与活动</h3>
+                <span class="mini-spin hidden" id="recSpin" data-loop="state"></span>
+                <span class="meta" id="recMeta">09:12 更新</span>
+                <button class="link" id="btnRecRefresh" style="margin-left:6px">刷新</button>
+              </div>
+              <div id="recBody"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>深渊 / 终局战绩</h3></div>
+              <div id="recBody2"></div>
+            </div>
+          </div>
+
+          <!-- 设置 -->
+          <div class="page" id="page-settings" style="display:none">
+            <div class="card">
+              <div class="card-head"><h3>外观与动效</h3></div>
+              <div class="setrow"><span class="grow">氛围动效</span><span class="v" id="setMotion">开 · 完整</span></div>
+              <div class="setrow"><span class="grow">主题</span><span class="v">极光墨</span></div>
+              <div class="setrow"><span class="grow">动效原则</span><span class="v">只动 transform / alpha</span></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>关于</h3></div>
+              <div class="about">
+                <svg class="daymark" viewBox="0 0 108 108">
+                  <circle cx="54" cy="55" r="34" fill="url(#g-bloom)"/>
+                  <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#g-settle)" fill-opacity=".26"/>
+                  <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#g-frame)" stroke-width="6"/>
+                  <path d="M38 54h38" fill="none" stroke="url(#g-bar)" stroke-width="6" stroke-linecap="round"/>
+                </svg>
+                <div>
+                  <div class="wt">Checkin<span>Hub</span></div>
+                  <div class="wv">v2.0 · 日印 Daymark</div>
+                  <div class="wv" style="margin-top:4px;color:#7f9595">此处的日印保持静态：品牌位只在启动时演一次落定。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 底部导航 -->
+      <div class="dock" id="dock">
+        <button class="nav on" data-nav="overview">
+          <span class="pill"></span><span class="bar"></span>
+          <svg class="ico" viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="6" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="11.5" y="2.5" width="6" height="6" rx="1.6" fill="currentColor" opacity=".28" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="11.5" width="6" height="6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12.2 14.6l1.7 1.7 3-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="lbl">总览</span>
+        </button>
+        <button class="nav" data-nav="records">
+          <span class="pill"></span><span class="bar"></span>
+          <svg class="ico" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.2V10l2.5 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="lbl">战绩</span>
+        </button>
+        <button class="nav" data-nav="settings">
+          <span class="pill"></span><span class="bar"></span>
+          <svg class="ico" viewBox="0 0 20 20"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="7" cy="6" r="2" fill="#0a161d" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="10" r="2" fill="#0a161d" stroke="currentColor" stroke-width="1.5"/><circle cx="8.5" cy="14" r="2" fill="#0a161d" stroke="currentColor" stroke-width="1.5"/></svg>
+          <span class="lbl">设置</span>
+        </button>
+      </div>
+
+      <!-- Toast -->
+      <div class="toast" id="toast"></div>
+
+      <!-- 启动页 -->
+      <div class="launch off" id="launch">
+        <div class="lg-aurora">
+          <div class="blob" id="lgBlob"></div>
+          <div class="band" id="lgBand"></div>
+        </div>
+        <svg class="mark" id="lgMark" viewBox="0 0 108 108">
+          <circle cx="54" cy="55" r="34" fill="url(#g-bloom)"/>
+          <path id="lgFill" d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#g-settle)" fill-opacity=".26"/>
+          <rect id="lgFrame" x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#g-frame)" stroke-width="6"/>
+          <path id="lgBar" d="M38 54h38" fill="none" stroke="url(#g-bar)" stroke-width="6" stroke-linecap="round" pathLength="38" stroke-dasharray="38" stroke-dashoffset="38"/>
+        </svg>
+        <div class="word" id="lgWord">Checkin<span>Hub</span></div>
+        <div class="date" id="lgDate">12月24日 周四</div>
+        <div class="cap" id="lgCap">正在整理今日日签</div>
+        <div class="lcells" id="lgCells">
+          <div class="lcell"></div><div class="lcell"></div><div class="lcell"></div><div class="lcell"></div>
+          <div class="lcell"></div><div class="lcell"></div><div class="lcell today"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 控制台 ================= -->
+  <div class="panel">
+    <div class="box">
+      <h2>氛围动效模式（对比开 / 关）</h2>
+      <div class="modes" id="modes">
+        <button class="mode on" data-mode="full">完整<small>全部动效</small></button>
+        <button class="mode" data-mode="low">低端机<small>去循环 · 只留 alpha</small></button>
+        <button class="mode" data-mode="off">关闭氛围<small>瞬时切换 · 状态不丢</small></button>
+      </div>
+      <div class="hint" style="margin-top:8px">关闭 ≠ 禁用功能：下拉刷新仍可拖动，只是指示器静态显示、无回弹动画。</div>
+    </div>
+
+    <div class="box">
+      <h2>动作台</h2>
+      <div class="acts">
+        <button class="act" data-act="launch">重播冷启动<small>日印落定 · 七格</small></button>
+        <button class="act" data-act="firstload">首次加载账号<small>同构骨架 → 内容</small></button>
+        <button class="act" data-act="validate">校验登录态<small>旧数据保留 · 顶线</small></button>
+        <button class="act" data-act="recload">加载资源 / 活动<small>行内骨架 · 头部 spinner</small></button>
+        <button class="act" data-act="recfail">模拟读取失败<small>错误行 + 重试</small></button>
+        <button class="act" data-act="foreground">回前台自动刷新<small>轻提示 · 无骨架</small></button>
+        <button class="act" data-act="pull">模拟下拉刷新<small>阻尼 · 完成收束</small></button>
+        <button class="act" data-act="pullfail">刷新失败<small>结果 + 错误条重试</small></button>
+        <button class="act" data-act="pages">切换页面<small>淡入 160ms</small></button>
+        <button class="act" data-act="filter">切换筛选<small>全部→失败→已签到</small></button>
+        <button class="act" data-act="collapse">展开 / 折叠账号<small>不补高度 · 淡入</small></button>
+        <button class="act" data-act="checkin">开始签到<small>逐条落定 · 日印</small></button>
+        <button class="act" data-act="stop">中途停止<small>无印章 · 保留结果</small></button>
+        <button class="act" data-act="fail">失败与重试<small>含失败项不放印章</small></button>
+        <button class="act" data-act="empty">清空 → 空状态<small>只淡入一次</small></button>
+        <button class="act" data-act="restore">恢复示例数据<small>空 → 内容</small></button>
+        <button class="act" data-act="strip">显示错误提示条<small>滑入 · 常驻可操作</small></button>
+        <button class="act" data-act="toast">显示 Toast<small>单实例 · 220ms</small></button>
+        <button class="act" data-act="autodemo">▶ 自动演示一遍<small>按典型流程走</small></button>
+      </div>
+      <div class="hint" style="margin-top:8px">手机顶部支持手动按住下拉（阻尼 0.35 / 阈值 72dp）；也可用「模拟下拉刷新」。</div>
+    </div>
+
+    <div class="box">
+      <h2>动效账本（当前实时）</h2>
+      <div class="hud">
+        <div>常驻循环<b id="hudLoops">0</b></div>
+        <div>一次性动画<b id="hudOnce">0</b></div>
+        <div>状态<b id="hudState">空闲</b></div>
+        <div>模式<b id="hudMode">完整</b></div>
+      </div>
+      <div class="legend">
+        <b>A 级</b> 单 View 属性动画（alpha / translate / scale）：一个节点，GPU 合成，约 0.1–0.3ms/帧。<br>
+        <b>B 级</b> 小面积自绘（14dp spinner / 60dp 进度环 / 48dp 日印）：一次 invalidate，Paint / Path 缓存，约 0.3–0.8ms/帧。<br>
+        <b>C 级</b> 容器级属性动画（整卡 / 页面 alpha）：不触发重排，约 0.2–0.5ms/帧。<br>
+        <b>D 级</b> 全屏环境层（极光漂移）：仅空闲可见时 30fps，滚动 / 工作 / 后台立即停，低端机与关闭模式不跑。
+      </div>
+      <div class="log" id="log">就绪。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
+  const EASE = 'cubic-bezier(.22,1,.36,1)';
+  let mode = 'full';           // full | low | off
+  let onceActive = 0;          // 当前一次性动画数量（估算展示）
+  let currentPage = 'overview';
+  let currentFilter = 'all';
+  let running = false;
+  let runTimers = [];
+  let sealTimer = null;
+  let launchBusy = false;
+
+  // ---------------- 日志 / HUD ----------------
+  const logEl = $('log');
+  function log(msg){
+    const t = new Date();
+    const stamp = String(t.getMinutes()).padStart(2,'0') + ':' + String(t.getSeconds()).padStart(2,'0');
+    logEl.textContent = `[${stamp}] ${msg}`;
+  }
+  function updateHud(){
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+      let n = el;
+      while (n && n !== document.documentElement) {
+        if (getComputedStyle(n).display === 'none' || getComputedStyle(n).visibility === 'hidden') return false;
+        n = n.parentElement;
+      }
+      return true;
+    };
+    let loops = 0;
+    document.querySelectorAll('[data-loop]').forEach(el => {
+      if (!el.dataset.loop) return;
+      if (!visible(el)) return;
+      const kind = el.dataset.loop;
+      if (kind === 'ambient') { if (mode === 'full') loops++; }
+      else { if (mode !== 'off') loops++; }
+    });
+    $('hudLoops').textContent = loops;
+    $('hudOnce').textContent = onceActive;
+    $('hudMode').textContent = mode === 'full' ? '完整' : mode === 'low' ? '低端机' : '关闭';
+    $('hudState').textContent = running ? '签到中' : launchBusy ? '启动' : refreshing ? '刷新中' : '空闲';
+  }
+  function setState(s){ $('hudState').textContent = s; }
+
+  // ---------------- 动效工具：只动 transform / alpha ----------------
+  function once(el, frames, opts = {}){
+    if (!el || mode === 'off') return null;
+    let dur = opts.duration ?? 180;
+    let fr = frames;
+    if (mode === 'low'){
+      dur = Math.min(dur, 110);
+      // 低端机：删位移与缩放，只保留 alpha
+      fr = frames.map(f => {
+        const o = {};
+        if ('opacity' in f) o.opacity = f.opacity;
+        return o;
+      });
+    }
+    const delay = opts.delay || 0;
+    onceActive++; updateHud();
+    let doneFlag = false;
+    const done = () => { if (doneFlag) return; doneFlag = true; onceActive = Math.max(0, onceActive - 1); updateHud(); };
+    const a = el.animate(fr, { duration: dur, delay: delay, easing: opts.easing || EASE, fill: 'none' });
+    a.onfinish = done; a.oncancel = done;
+    // 计数也按真实时间收束，不依赖动画结束回调（无头/掉帧环境同样准确）
+    setTimeout(done, delay + dur + 24);
+    return a;
+  }
+  // 进入：从 opacity 0（+ 可选 6px 下移）到元素当前样式
+  function enter(el, opts = {}){
+    if (el) el.getAnimations().forEach(a => { try { a.cancel(); } catch (_) {} });
+    if (!el || mode === 'off') return;
+    const y = opts.y ?? 0;
+    const from = { opacity: 0 };
+    const to = { opacity: 1 };
+    if (mode === 'full' && y) { from.transform = `translateY(${y}px)`; to.transform = 'translateY(0)'; }
+    once(el, [from, to], { duration: opts.duration ?? 160, delay: opts.delay ?? 0, easing: opts.easing || EASE });
+  }
+
+  // ---------------- 模式切换 ----------------
+  function setMode(next){
+    mode = next;
+    root.dataset.mode = next;
+    document.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', b.dataset.mode === next));
+    $('setMotion').textContent = next === 'full' ? '开 · 完整' : next === 'low' ? '开 · 低端机降级' : '关 · 仅保留状态';
+    document.querySelectorAll('#pullSpin').forEach(el => el.classList.toggle('static', next !== 'full'));
+    // 模式切换后，把当前元素稳定到最终状态
+    if (next !== 'full'){
+      document.querySelectorAll('[data-loop="ambient"]').forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    }
+    if (next === 'off'){
+      const seal = $('seal');
+      if (seal && seal.dataset.shown === '1'){ seal.style.opacity = '1'; seal.style.transform = 'scale(1)'; }
+    }
+    log('切换模式：' + (next === 'full' ? '完整动效' : next === 'low' ? '低端机（去循环，只留 alpha）' : '关闭氛围动效（瞬时）'));
+    updateHud();
+  }
+  document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  // ---------------- Toast / 提示条 ----------------
+  let toastTimer = null;
+  function showToast(text){
+    const el = $('toast');
+    if (toastTimer) clearTimeout(toastTimer);
+    if (mode === 'off'){
+      el.textContent = text; el.classList.add('show');
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+      return;
+    }
+    el.textContent = text;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.style.opacity = '';
+    el.classList.add('show');
+    const enterDur = mode === 'full' ? 200 : 100;
+    // 用 WAAPI 覆盖 class 过渡，保证只动 transform/opacity
+    const from = mode === 'full'
+      ? { opacity: 0, transform: 'translate(-50%, 8px)' }
+      : { opacity: 0, transform: 'translate(-50%, 0)' };
+    const to = { opacity: 1, transform: 'translate(-50%, 0)' };
+    el.animate([from, to], { duration: enterDur, easing: EASE }); onceActive++; setTimeout(() => { onceActive = Math.max(0, onceActive-1); updateHud(); }, enterDur);
+    toastTimer = setTimeout(() => {
+      if (mode === 'off'){ el.classList.remove('show'); return; }
+      const out = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: mode === 'full' ? 160 : 90, easing: EASE, fill: 'forwards' });
+      out.onfinish = () => { el.classList.remove('show'); el.style.opacity = ''; out.cancel(); };
+      toastTimer = setTimeout(() => { el.classList.remove('show'); }, 200);
+    }, 2200);
+    updateHud();
+  }
+
+  let stripEl = null;
+  function showStrip(kind, text, opts = {}){
+    if (stripEl) stripEl.remove();
+    const el = document.createElement('div');
+    el.className = 'strip ' + kind;
+    el.innerHTML = `<span class="grow"></span>` + (opts.retry ? `<button type="button">${opts.retryLabel || '重试'}</button>` : '');
+    el.querySelector('.grow').textContent = text;
+    $('stripWrap').appendChild(el);
+    stripEl = el;
+    enter(el, { y: -4, duration: 180 });
+    if (opts.retry){
+      el.querySelector('button').addEventListener('click', () => {
+        if (opts.onRetry) opts.onRetry(el);
+      });
+    }
+    return el;
+  }
+  function hideStrip(){
+    if (!stripEl) return;
+    const el = stripEl; stripEl = null;
+    if (mode === 'off'){ el.remove(); return; }
+    const a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: mode === 'full' ? 140 : 80, easing: EASE, fill: 'forwards' });
+    setTimeout(() => el.remove(), mode === 'full' ? 150 : 90);
+    a.onfinish = () => {};
+  }
+
+  // ---------------- 启动：日印落定 ----------------
+  const lg = {
+    launch: $('launch'), mark: $('lgMark'), bar: $('lgBar'), fill: $('lgFill'), frame: $('lgFrame'),
+    word: $('lgWord'), date: $('lgDate'), cap: $('lgCap'), blob: $('lgBlob'), band: $('lgBand'), cells: [...document.querySelectorAll('.lcell')]
+  };
+  function resetLaunchVisual(){
+    [lg.blob, lg.band].forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.style.opacity = '0'; });
+    [lg.mark, lg.word, lg.date, lg.cap].forEach(el => { el.getAnimations().forEach(a => a.cancel()); el.style.opacity = '0'; el.style.transform = ''; });
+    lg.bar.style.strokeDashoffset = '38';
+    lg.fill.style.opacity = '0';
+    lg.cells.forEach(c => { c.getAnimations().forEach(a => a.cancel()); c.style.opacity = '0'; c.style.transform = ''; });
+  }
+  function setLaunchFinalStatic(){
+    resetLaunchVisual();
+    [lg.blob, lg.band].forEach(el => el.style.opacity = '1');
+    [lg.mark, lg.word, lg.date, lg.cap].forEach(el => el.style.opacity = '1');
+    lg.mark.style.transform = 'none';
+    lg.bar.style.strokeDashoffset = '0';
+    lg.fill.style.opacity = '.26';
+    lg.cells.forEach(c => { c.style.opacity = '1'; c.style.transform = 'none'; });
+  }
+  function playLaunch(){
+    return new Promise(resolve => {
+      if (launchBusy) { resolve(); return; }
+      launchBusy = true; updateHud();
+      lg.launch.classList.remove('off');
+      resetLaunchVisual();
+      setState('启动');
+      if (mode === 'off'){
+        setLaunchFinalStatic();
+        setTimeout(() => { lg.launch.classList.add('off'); launchBusy = false; updateHud(); resolve(); }, 160);
+        return;
+      }
+      if (mode === 'low'){
+        [lg.blob, lg.band].forEach(el => el.style.opacity = '1');
+        [lg.mark, lg.word, lg.date, lg.cap].forEach(el => { el.style.opacity = '0'; once(el, [{opacity:0},{opacity:1}], {duration:110}); el.style.opacity = '1'; });
+        lg.bar.style.strokeDashoffset = '0'; lg.fill.style.opacity = '.26';
+        lg.cells.forEach(c => { c.style.opacity = '1'; });
+        setTimeout(() => {
+          lg.launch.classList.add('off'); launchBusy = false; updateHud(); resolve();
+        }, 320);
+        return;
+      }
+      // 完整模式：0–520ms
+      once(lg.blob, [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 240, easing: EASE });
+      once(lg.band, [{ opacity: 0, transform: 'scaleX(.6)' }, { opacity: 1, transform: 'scaleX(1)' }], { duration: 280, easing: EASE });
+      lg.blob.style.opacity = '1'; lg.band.style.opacity = '1';
+      // 日印落定：外框 + 中横描出 + 下格微亮
+      once(lg.mark, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, delay: 80 });
+      lg.mark.style.opacity = '1';
+      lg.bar.animate([{ strokeDashoffset: 38 }, { strokeDashoffset: 0 }], { duration: 180, delay: 140, easing: EASE, fill: 'both' });
+      once(lg.fill, [{ opacity: 0 }, { opacity: 0.26 }], { duration: 140, delay: 220 });
+      lg.fill.style.opacity = '.26';
+      once(lg.word, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 180, delay: 140 });
+      once(lg.date, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 220 });
+      once(lg.cap, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 300 });
+      lg.word.style.opacity = '1'; lg.date.style.opacity = '1'; lg.cap.style.opacity = '1';
+      lg.cells.forEach((c, i) => {
+        once(c, [{ opacity: 0, transform: 'translateY(4px) scale(.92)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }],
+          { duration: 160, delay: 260 + i * 32 });
+        c.style.opacity = '1';
+      });
+      setTimeout(() => {
+        if (mode === 'full'){
+          const a = lg.launch.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: EASE, fill: 'forwards' });
+          setTimeout(() => { lg.launch.classList.add('off'); lg.launch.style.opacity = ''; launchBusy = false; updateHud(); resolve(); }, 180);
+        } else {
+          lg.launch.classList.add('off'); launchBusy = false; updateHud(); resolve();
+        }
+      }, 540);
+    });
+  }
+
+  // ---------------- 页面切换 ----------------
+  const pageTitles = { overview: '总览', records: '战绩', settings: '设置' };
+  const pageSubs = {
+    overview: '12月24日 周四 · 4 个社区 · 2 个账号',
+    records: '资源 / 活动 / 深渊战绩 · 本地缓存优先',
+    settings: '签到行为、外观与动效、本地数据'
+  };
+  function switchPage(page, animate = true){
+    if (page === currentPage && animate) return;
+    currentPage = page;
+    ['overview','records','settings'].forEach(p => {
+      const el = $('page-' + p);
+      el.style.display = p === page ? 'block' : 'none';
+    });
+    $('pageTitle').textContent = pageTitles[page];
+    $('pageSub').textContent = pageSubs[page];
+    document.querySelectorAll('.nav').forEach(n => {
+      const on = n.dataset.nav === page;
+      n.classList.toggle('on', on);
+      const pill = n.querySelector('.pill');
+      if (on && animate && mode !== 'off'){
+        once(pill, [{ opacity: 0 }, { opacity: 1 }], { duration: mode === 'full' ? 160 : 100 });
+        const bar = n.querySelector('.bar');
+        if (mode === 'full') once(bar, [{ transform: 'scaleY(.5)', opacity: 0 }, { transform: 'scaleY(1)', opacity: 1 }], { duration: 180 });
+      }
+    });
+    if (animate){
+      const pg = $('page-' + page);
+      enter(pg, { y: 4, duration: 160 });
+    }
+    updateHud();
+  }
+  document.querySelectorAll('.nav').forEach(n => n.addEventListener('click', () => switchPage(n.dataset.nav)));
+
+  // ---------------- 下拉刷新 ----------------
+  let refreshing = false;
+  let pull = 0;
+  let dragging = false, dragStartY = 0;
+  const pullEl = $('pull'), pullContent = $('pullContent'), indicator = $('pullIndicator'),
+        arrow = $('pullArrow'), pullLabel = $('pullLabel');
+  function applyPull(){
+    indicator.style.opacity = String(Math.min(pull / 28, 1));
+    indicator.style.transform = `translate(-50%, ${-52 + Math.min(pull, 44)}px)`;
+    if (mode === 'full') arrow.style.transform = `rotate(${pull * 2.4}deg)`;
+    else arrow.style.transform = 'none';
+    pullContent.style.transform = `translateY(${pull * 0.5}px)`;
+    if (!refreshing){
+      pullLabel.textContent = pull >= 72 ? '松开刷新登录状态' : '下拉刷新登录状态';
+    }
+  }
+  function setPullElastic(ms = 180){
+    if (mode === 'off'){ pull = 0; applyPull(); indicator.style.opacity = '0'; indicator.style.transform = 'translate(-50%,-52px)'; pullContent.style.transform = 'translateY(0)'; return Promise.resolve(); }
+    const dur = mode === 'full' ? ms : Math.min(ms, 100);
+    return new Promise(res => {
+      const from = pull;
+      const start = performance.now();
+      const tick = () => {
+        const t = Math.min(1, (performance.now() - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        pull = from * (1 - e);
+        applyPull();
+        if (t < 1) setTimeout(tick, 16); else { pull = 0; applyPull(); indicator.style.opacity = '0'; indicator.style.transform = 'translate(-50%,-52px)'; pullContent.style.transform = 'translateY(0)'; res(); }
+      };
+      setTimeout(tick, 0);
+    });
+  }
+  function animatePullTo(target, ms = 180){
+    if (mode === 'off'){ pull = target; applyPull(); return Promise.resolve(); }
+    const dur = mode === 'full' ? ms : Math.min(ms, 100);
+    return new Promise(res => {
+      const from = pull, start = performance.now();
+      const tick = () => {
+        const t = Math.min(1, (performance.now() - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        pull = from + (target - from) * e;
+        applyPull();
+        if (t < 1) setTimeout(tick, 16); else res();
+      };
+      setTimeout(tick, 0);
+    });
+  }
+  function setIndicatorDone(text, cls){
+    indicator.classList.remove('done','fail'); if (cls) indicator.classList.add(cls);
+    pullLabel.textContent = text;
+  }
+  async function runRefreshFlow({ fail = false, simulated = false } = {}){
+    if (refreshing) return;
+    refreshing = true; updateHud();
+    indicator.classList.add('busy');
+    indicator.classList.remove('done','fail');
+    pullLabel.textContent = '正在刷新登录状态…';
+    if (simulated) { pull = Math.max(pull, 60); await animatePullTo(44, 180); }
+    else { await animatePullTo(44, 180); }
+    log('刷新中：指示器停在 44dp，内容停在 26dp，spinner 780ms 循环');
+    await wait(1300);
+    if (fail){
+      setIndicatorDone('刷新失败 · 点击重试', 'fail');
+      await wait(700);
+      showStrip('danger', '刷新登录状态失败：网络连接不可用。旧数据已保留，可重试。', {
+        retry: true, retryLabel: '重试',
+        onRetry: async (el) => {
+          el.querySelector('button').disabled = true;
+          el.querySelector('button').textContent = '重试中…';
+          await wait(900);
+          hideStrip();
+          showToast('已刷新登录状态');
+          $('acctMeta').textContent = '上次校验 09:12';
+        }
+      });
+      log('刷新失败：指示器停 700ms 后收束，错误条常驻且可重试');
+    } else {
+      setIndicatorDone('已刷新 · 09:12', 'done');
+      $('acctMeta').textContent = '上次校验 09:12';
+      await wait(500);
+      log('刷新完成：结果停留 500ms（已刷新 / 已是最新），再 180ms 收起');
+    }
+    indicator.classList.remove('busy');
+    await animatePullTo(0, 180);
+    indicator.classList.remove('done','fail');
+    indicator.style.opacity = '0';
+    indicator.style.transform = 'translate(-50%,-52px)';
+    pullContent.style.transform = 'translateY(0)';
+    refreshing = false; updateHud();
+  }
+  function wait(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+  // 指针手动下拉
+  pullEl.addEventListener('pointerdown', (e) => {
+    if (refreshing || currentPage !== 'overview') return;
+    if (pullContent.scrollTop > 0) return;
+    dragging = true; dragStartY = e.clientY;
+    pullEl.setPointerCapture(e.pointerId);
+  });
+  pullEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dy = e.clientY - dragStartY;
+    if (dy <= 0){ if (pull !== 0){ pull = 0; applyPull(); } return; }
+    e.preventDefault();
+    pull = Math.min(dy * 0.35, 96);
+    applyPull();
+  });
+  async function endDrag(){
+    if (!dragging) return;
+    dragging = false;
+    if (pull >= 72){
+      refreshing = true; updateHud();
+      indicator.classList.add('busy');
+      pullLabel.textContent = '正在刷新登录状态…';
+      await animatePullTo(44, 180);
+      indicator.classList.remove('busy');
+      refreshing = false;
+      await runRefreshFlowAuto();
+    } else {
+      await setPullElastic(180);
+    }
+  }
+  async function runRefreshFlowAuto(){
+    // 与 runRefreshFlow 后半段一致（已到 44dp）
+    refreshing = true; updateHud();
+    indicator.classList.add('busy');
+    pullLabel.textContent = '正在刷新登录状态…';
+    await wait(1300);
+    setIndicatorDone('已刷新 · 09:12', 'done');
+    $('acctMeta').textContent = '上次校验 09:12';
+    await wait(500);
+    indicator.classList.remove('busy');
+    await animatePullTo(0, 180);
+    indicator.classList.remove('done');
+    indicator.style.opacity = '0'; indicator.style.transform = 'translate(-50%,-52px)';
+    pullContent.style.transform = 'translateY(0)';
+    refreshing = false; updateHud();
+  }
+  pullEl.addEventListener('pointerup', endDrag);
+  pullEl.addEventListener('pointercancel', endDrag);
+
+  // ---------------- 顶线 / 校验 / 自动刷新 ----------------
+  let lineTimer = null;
+  function setTopLine(on){
+    const el = $('topLine');
+    el.classList.toggle('on', on);
+    el.dataset.loop = on ? 'state' : '';
+    updateHud();
+  }
+  async function validateFlow(){
+    if (running || refreshing) return;
+    switchPage('overview');
+    setTopLine(true); $('chip1').innerHTML = '<span class="dot"></span>校验中';
+    $('chip1').className = 'chip acc'; $('chip2').className = 'chip acc';
+    $('chip2').innerHTML = '<span class="dot"></span>校验中';
+    log('校验登录态：旧数据保留，只在顶栏加 2dp 进度线，不弹全屏骨架');
+    await wait(1100);
+    $('chip1').className = 'chip ok'; $('chip1').innerHTML = '<span class="dot"></span>已登录';
+    $('chip2').className = 'chip ok'; $('chip2').innerHTML = '<span class="dot"></span>已登录';
+    enter($('chip1')); enter($('chip2'));
+    setTopLine(false);
+    $('acctMeta').textContent = '上次校验 09:12';
+    showToast('登录态已校验 · 2 个账号正常');
+  }
+  async function foregroundFlow(){
+    if (running || refreshing) return;
+    setTopLine(true);
+    log('回前台自动刷新：不加骨架、不弹 Toast；只加 2dp 顶线与状态文字，完成后时间戳淡入');
+    await wait(1000);
+    setTopLine(false);
+    const sub = $('pageSub');
+    enter(sub, { duration: 140 });
+    if (currentPage === 'overview') $('acctMeta').textContent = '上次校验 09:12';
+    updateHud();
+  }
+
+  // ---------------- 首次加载骨架 / 校验 ----------------
+  function skeletonRows(n){
+    let h = '<div class="skeleton sk-block" data-loop="ambient">';
+    for (let i = 0; i < n; i++){
+      h += `<div class="sk-row"><span class="skbox"></span><div style="flex:1"><div class="sk w60" style="margin-bottom:6px"></div><div class="sk w40"></div></div><div class="sk w18"></div></div>`;
+    }
+    return h + '</div>';
+  }
+  async function firstLoadFlow(){
+    switchPage('overview');
+    const box = $('acctCard');
+    const original = box.innerHTML;
+    const head = box.querySelector('.card-head');
+    // 用同构骨架替换列表区域（保留标题栏）
+    const holder = document.createElement('div');
+    holder.innerHTML = skeletonRows(2);
+    const sk = holder.firstElementChild;
+    [...box.children].forEach(ch => { if (!ch.classList.contains('card-head')) ch.style.display = 'none'; });
+    box.appendChild(sk);
+    enter(sk, { duration: 160 });
+    log('首次加载：骨架与真实行同高，单容器 alpha 呼吸 1.1s，仅 1 个循环');
+    await wait(1300);
+    // 内容淡入、骨架淡出
+    if (mode === 'off'){ sk.remove(); [...box.children].forEach(ch => ch.style.display = ''); }
+    else {
+      const a = sk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: mode === 'full' ? 120 : 80, fill: 'forwards' });
+      await wait(mode === 'full' ? 110 : 70);
+      sk.remove();
+      [...box.children].forEach(ch => { ch.style.display = ''; });
+      await wait(30);
+      enter(box.querySelectorAll('.acct')[0], { y: 4, duration: 160 });
+      enter(box.querySelectorAll('.acct')[1], { y: 4, duration: 160 });
+    }
+    showToast('已载入 2 个账号');
+  }
+
+  // ---------------- 战绩页加载 / 失败 ----------------
+  function recordsContent(){
+    return `
+      <div class="kv"><span>原神 · 原石</span><b>12,340</b></div>
+      <div class="kv"><span>原神 · 体力</span><b>142 / 200</b></div>
+      <div class="kv"><span>崩坏：星穹铁道 · 星琼</span><b>8,100</b></div>
+      <div class="kv"><span>崩坏：星穹铁道 · 开拓力</span><b>180 / 240</b></div>`;
+  }
+  function recordsBoss(){
+    return `<div class="kv"><span>深渊 · 12 层</span><b>9 / 9 ★</b></div><div class="kv"><span>终局 · 难度 IV</span><b>已通关</b></div>`;
+  }
+  function renderRecords(state){
+    const b1 = $('recBody'), b2 = $('recBody2'), spin = $('recSpin');
+    if (state === 'loading'){
+      spin.classList.remove('hidden');
+      b1.innerHTML = skeletonRows(2); b2.innerHTML = skeletonRows(2);
+      const s1 = b1.firstElementChild, s2 = b2.firstElementChild;
+      s1.classList.add('sk-block'); s2.classList.add('sk-block');
+      enter(s1); enter(s2);
+    } else if (state === 'error'){
+      spin.classList.add('hidden');
+      b1.innerHTML = `<div class="notice"><span class="ic">!</span><span class="grow">暂未读取到资源 / 活动数据（可能登录态校验超时或接口未返回），可点击重试。</span><button class="link" id="recRetry">重试</button></div>`;
+      b2.innerHTML = `<div class="notice"><span class="ic">!</span><span class="grow">暂未读取到深渊 / 战绩数据。</span></div>`;
+      enter(b1.firstElementChild); enter(b2.firstElementChild);
+      $('recRetry').addEventListener('click', () => { loadRecords(false); });
+    } else {
+      spin.classList.add('hidden');
+      b1.innerHTML = recordsContent(); b2.innerHTML = recordsBoss();
+      enter(b1); enter(b2, { delay: 40 });
+    }
+    updateHud();
+  }
+  async function loadRecords(fail){
+    switchPage('records');
+    $('recMeta').textContent = '正在读取…';
+    renderRecords('loading');
+    log('资源 / 活动 / 战绩加载：区块标题保留，头部 14dp spinner，行内同构骨架；旧数据刷新时不显示骨架');
+    await wait(1300);
+    if (fail){
+      renderRecords('error');
+      $('recMeta').textContent = '读取失败';
+      log('读取失败：错误行 140ms 淡入，重试按钮常驻');
+    } else {
+      renderRecords('content');
+      $('recMeta').textContent = '09:12 更新';
+      log('加载完成：骨架 120ms 淡出，内容 160ms 淡入（同区、同高）');
+    }
+  }
+
+  // ---------------- 折叠 / 展开 ----------------
+  const rolesOpen = [true, false];
+  function setRoles(idx, open, animate = true){
+    const wrap = $('roles' + idx);
+    const chev = document.querySelector(`[data-chev="${idx}"] svg`);
+    const targetRot = open ? 0 : -90;
+    const token = wrap.dataset.token = String(Number(wrap.dataset.token || 0) + 1);
+    rolesOpen[idx] = open;
+    wrap.getAnimations().forEach(a => { try { a.cancel(); } catch (_) {} });
+    chev.getAnimations().forEach(a => { try { a.cancel(); } catch (_) {} });
+    if (!animate || mode === 'off'){
+      wrap.classList.toggle('off', !open);
+      wrap.style.opacity = ''; wrap.style.transform = '';
+      chev.style.transform = `rotate(${targetRot}deg)`;
+      return;
+    }
+    if (open){
+      wrap.classList.remove('off');
+      wrap.style.opacity = ''; wrap.style.transform = '';
+      enter(wrap, { y: -4, duration: 160 });
+      if (mode === 'full') once(chev, [{ transform: `rotate(${open ? -90 : 0}deg)` }, { transform: `rotate(${targetRot}deg)` }], { duration: 180 });
+      else chev.animate([{ transform: 'rotate(-90deg)' }, { transform: 'rotate(0deg)' }], { duration: 100 });
+      chev.style.transform = `rotate(${targetRot}deg)`;
+    } else {
+      const dur = mode === 'full' ? 90 : 60;
+      wrap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: 'linear', fill: 'forwards' });
+      chev.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(-90deg)' }], { duration: mode === 'full' ? 180 : 100 });
+      chev.style.transform = `rotate(${targetRot}deg)`;
+      onceActive++; updateHud();
+      // 状态收束用定时器保证，不依赖动画结束事件（动画被取消/掉帧时仍能完成收起）
+      setTimeout(() => {
+        onceActive = Math.max(0, onceActive - 1); updateHud();
+        if (wrap.dataset.token !== token) return;
+        wrap.classList.add('off');
+        wrap.getAnimations().forEach(x => { try { x.cancel(); } catch (_) {} });
+      }, dur + 10);
+    }
+  }
+  document.querySelectorAll('.chev').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.chev);
+      setRoles(i, !rolesOpen[i], true);
+      log(i === 0 ? (rolesOpen[i] ? '展开角色：一次布局 + 内容 160ms 淡入上移，箭头旋转 180ms' : '折叠角色：先 90ms 淡出，再一次收起；不做高度补间') : (rolesOpen[i] ? '展开' : '折叠'));
+    });
+  });
+
+  // ---------------- 筛选 ----------------
+  const filters = ['all', 'fail', 'done'];
+  function renderResults(){
+    const list = $('resultList');
+    const items = results.filter(r => currentFilter === 'all' ? true : currentFilter === 'fail' ? r.kind === 'fail' : r.kind === 'already');
+    if (items.length === 0){
+      list.innerHTML = `<div class="emptyfilter">${currentFilter === 'fail' ? '本次没有失败项' : '还没有签到结果'}</div>`;
+      return;
+    }
+    list.innerHTML = items.map(r => `
+      <div class="res ${r.kind === 'fail' ? 'fail' : ''}">
+        <span class="tm">${r.time}</span>
+        <span class="chip ${r.kind === 'ok' ? 'ok' : r.kind === 'already' ? 'info' : 'bad'}">${r.kind === 'ok' ? '成功' : r.kind === 'already' ? '已签到' : '失败'}</span>
+        <span class="g">${r.game}</span>
+        <span class="m">${r.msg}</span>
+      </div>`).join('');
+  }
+  async function switchFilter(next){
+    if (next === currentFilter) return;
+    const list = $('resWrap');
+    currentFilter = next;
+    document.querySelectorAll('.fchip').forEach(c => {
+      const on = c.dataset.filter === next;
+      c.classList.toggle('on', on);
+      if (on && mode !== 'off') once(c.querySelector('.onbg'), [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
+    });
+    if (mode === 'off'){ renderResults(); return; }
+    const durOut = mode === 'full' ? 70 : 50;
+    const a = list.animate([{ opacity: 1 }, { opacity: 0 }], { duration: durOut, fill: 'forwards' });
+    await wait(durOut);
+    renderResults();
+    const durIn = mode === 'full' ? 110 : 70;
+    list.animate([{ opacity: 0 }, { opacity: 1 }], { duration: durIn, easing: EASE });
+    a.cancel();
+    log('筛选切换：chip 底色 140ms 交叉淡入，列表 70ms 淡出 → 换内容 → 110ms 淡入；不做重排补间');
+  }
+  document.querySelectorAll('.fchip').forEach(c => c.addEventListener('click', () => switchFilter(c.dataset.filter)));
+
+  // ---------------- 签到流程 ----------------
+  let results = [
+    { time: '09:12:03', kind: 'ok', game: '原神', msg: '社区签到成功，获得 20 米游币' },
+  ];
+  const TOTAL = 4;
+  let settled = 2;
+  const RING_C = 157.08;
+  function setRing(val, animate = true){
+    const circle = $('ringProg');
+    const target = RING_C * (1 - val / TOTAL);
+    const from = parseFloat(circle.style.strokeDashoffset || String(RING_C * (1 - settled / TOTAL)));
+    // 注意：settled 已更新时从旧值算起；由调用方传入 from
+    if (!animate || mode === 'off'){ circle.style.strokeDashoffset = String(target); }
+    else {
+      const dur = mode === 'full' ? 360 : 120;
+      const anim = circle.animate([{ strokeDashoffset: from }, { strokeDashoffset: target }], { duration: dur, easing: EASE, fill: 'both' });
+      anim.onfinish = () => { circle.style.strokeDashoffset = String(target); anim.cancel(); };
+      onceActive++; updateHud(); setTimeout(() => { onceActive = Math.max(0, onceActive - 1); updateHud(); }, dur);
+    }
+  }
+  function updateDayCard(){
+    $('ringNum').textContent = String(settled);
+    const failCount = results.filter(r => r.kind === 'fail').length;
+    const alreadyCount = results.filter(r => r.kind === 'already').length;
+    const okCount = results.filter(r => r.kind === 'ok').length;
+    const noneCount = Math.max(0, TOTAL - okCount - alreadyCount - failCount);
+    $('stOk').textContent = String(okCount); $('stInfo').textContent = String(alreadyCount);
+    $('stBad').textContent = String(failCount); $('stNone').textContent = String(noneCount);
+    if (!running){
+      $('daySub').textContent = failCount > 0
+        ? `${settled}/${TOTAL} 已落定 · ${failCount} 个需处理`
+        : settled >= TOTAL ? `${TOTAL}/${TOTAL} 已落定 · 全部完成` : `${settled}/${TOTAL} 已落定 · ${TOTAL - settled} 个待签到`;
+    }
+    $('btnRetryFail').style.display = failCount > 0 && !running ? 'inline-flex' : 'none';
+  }
+  function hideSeal(instant = true){
+    if (sealTimer) clearTimeout(sealTimer);
+    const seal = $('seal');
+    seal.getAnimations().forEach(a => a.cancel());
+    seal.dataset.shown = '0';
+    seal.closest('.ringwrap').classList.remove('seal-show');
+    if (instant || mode === 'off'){ seal.style.opacity = '0'; seal.style.transform = 'scale(.86)'; }
+  }
+  function playSeal(){
+    const seal = $('seal');
+    hideSeal(true);
+    seal.dataset.shown = '1';
+    seal.closest('.ringwrap').classList.add('seal-show');
+    const currentRun = ++sealRunToken;
+    if (mode === 'off'){
+      seal.style.opacity = '1'; seal.style.transform = 'scale(1)';
+      log('落定（关闭氛围）：直接显示静态「已落定」徽标 + 文案，不播放动画');
+      updateDayCard(); return;
+    }
+    if (mode === 'low'){
+      seal.style.opacity = '1'; seal.style.transform = 'scale(1)';
+      once(seal, [{ opacity: 0 }, { opacity: 1 }], { duration: 110 });
+      log('落定（低端机）：只保留 110ms alpha，不缩放不过冲');
+      updateDayCard(); return;
+    }
+    // 完整：日印印章 scale .86→1，停留 1.2s，再 300ms 淡出
+    once(seal, [
+      { opacity: 0, transform: 'scale(.86)' },
+      { opacity: 1, transform: 'scale(1.02)', offset: .72 },
+      { opacity: 1, transform: 'scale(1)' }
+    ], { duration: 320, easing: 'cubic-bezier(.2,1.15,.3,1)' });
+    seal.style.opacity = '1'; seal.style.transform = 'scale(1)';
+    once($('ringGlow'), [{ opacity: 0 }, { opacity: .55, offset: .35 }, { opacity: 0 }], { duration: 480 });
+    sealTimer = setTimeout(() => {
+      if (currentRun !== sealRunToken) return;
+      const a = seal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: EASE, fill: 'forwards' });
+      setTimeout(() => {
+        if (currentRun !== sealRunToken) return;
+        seal.style.opacity = '0'; seal.style.transform = 'scale(.86)'; seal.dataset.shown = '0';
+        seal.closest('.ringwrap').classList.remove('seal-show');
+        a.cancel();
+      }, 310);
+    }, 320 + 1200);
+    log('落定：日印印章 320ms 落定 → 停留 1.2s → 300ms 淡出；每次运行最多一次');
+    updateDayCard();
+  }
+  let sealRunToken = 0;
+
+  function clearRunTimers(){ runTimers.forEach(t => clearTimeout(t)); runTimers = []; }
+  const CHECKIN_STEPS = [
+    { time: '09:12:05', kind: 'ok', game: '原神', msg: '游戏签到成功（本月第 24 天）' },
+    { time: '09:12:06', kind: 'ok', game: '崩坏：星穹铁道', msg: '社区签到成功，获得 20 米游币' },
+    { time: '09:12:07', kind: 'already', game: '鸣潮', msg: '今日已签到' },
+  ];
+  function setRunningUi(on){
+    running = on;
+    $('btnCheckin').disabled = on;
+    $('btnCheckin').innerHTML = on ? `<span class="mini-spin${mode !== 'full' ? ' static' : ''}"></span>签到中…` : '全部签到';
+    $('btnStop').style.display = on ? 'inline-flex' : 'none';
+    $('btnStop').disabled = false;
+    $('btnStop').textContent = '停止';
+    $('runBar1').style.display = on ? 'block' : 'none';
+    $('runBar1').classList.toggle('pulse', on);
+    if (on){
+      setTopLine(true);
+      $('dayTitle').textContent = '签到进行中';
+      $('daySub').textContent = '正在签到 0/4 · 账号 1 · 米游社';
+      $('acctSub1').textContent = '已选 2/3 个游戏 · 签到中…';
+    } else {
+      setTopLine(false);
+      $('dayTitle').textContent = '今日日签';
+      $('acctSub1').textContent = '已选 2/3 个游戏 · 今日已签到';
+      $('runBar1').classList.remove('pulse');
+    }
+    updateDayCard();
+    updateHud();
+  }
+  function startCheckin(){
+    if (running) return;
+    clearRunTimers();
+    hideSeal(false);
+    results = [];
+    settled = 0;
+    currentFilter = 'all';
+    document.querySelectorAll('.fchip').forEach(c => c.classList.toggle('on', c.dataset.filter === 'all'));
+    renderResults();
+    updateDayCard();
+    $('ringProg').style.strokeDashoffset = String(RING_C);
+    setRunningUi(true);
+    log('开始签到：按钮原位换文案+spinner（不跳宽度），2dp 顶线亮起，极光暂停；不盖全屏遮罩');
+    return new Promise(resolve => {
+      CHECKIN_STEPS.forEach((item, idx) => {
+        runTimers.push(setTimeout(() => {
+          if (!running) return;
+          const prev = settled;
+          results.push({ ...item });
+          if (item.kind !== 'fail') settled = Math.min(TOTAL, settled + 1);
+          renderResults();
+          const rows = $('resultList').querySelectorAll('.res');
+          const last = rows[rows.length - 1];
+          if (last) enter(last, { y: 6, duration: 160 });
+          // 进度环
+          const circle = $('ringProg');
+          const from = parseFloat(circle.style.strokeDashoffset || String(RING_C * (1 - prev / TOTAL)));
+          const target = RING_C * (1 - settled / TOTAL);
+          if (mode === 'off'){ circle.style.strokeDashoffset = String(target); }
+          else {
+            const dur = mode === 'full' ? 360 : 120;
+            const anim = circle.animate([{ strokeDashoffset: from }, { strokeDashoffset: target }], { duration: dur, easing: EASE, fill: 'both' });
+            anim.onfinish = () => { circle.style.strokeDashoffset = String(target); anim.cancel(); };
+          }
+          $('ringNum').textContent = String(settled);
+          $('daySub').textContent = `正在签到 ${settled}/${TOTAL} · ${item.game}`;
+          updateDayCard();
+          updateHud();
+        }, 380 + idx * 440));
+      });
+      runTimers.push(setTimeout(() => {
+        if (!running) return;
+        const failCount = results.filter(r => r.kind === 'fail').length;
+        setRunningUi(false);
+        settled = TOTAL;
+        if (failCount === 0){
+          $('runSummary').textContent = '09:12 · 全部社区 · 4 个账号落定';
+          playSeal();
+          showToast('4 个账号全部落定');
+        } else {
+          $('runSummary').textContent = `09:12 · 全部社区 · ${settled} 个落定 · ${failCount} 个需处理`;
+          showToast(`${settled} 个落定 · ${failCount} 个需处理`);
+        }
+        updateDayCard();
+        resolve();
+      }, 380 + CHECKIN_STEPS.length * 440 + 260));
+    });
+  }
+  function stopCheckin(){
+    if (!running) return;
+    clearRunTimers();
+    $('btnStop').disabled = true; $('btnStop').innerHTML = '<span class="mini-spin"></span>停止中';
+    $('runBar1').classList.remove('pulse');
+    runTimers.push(setTimeout(() => {
+      const doneCount = settled;
+      setRunningUi(false);
+      $('daySub').textContent = `已停止 · 保留已完成 ${doneCount} 个结果`;
+      $('runSummary').textContent = `09:12 · 已停止 · 保留已完成结果`;
+      $('btnStop').innerHTML = '停止';
+      enter($('daySub'));
+      log('停止：运行行呼吸与顶线立即停；不播印章；按钮恢复，状态文字说明「保留已完成结果」');
+    }, 420));
+  }
+  async function failScenario(){
+    switchPage('overview');
+    if (running) return;
+    clearRunTimers();
+    hideSeal(true);
+    settled = 3;
+    $('ringNum').textContent = '3';
+    $('ringProg').style.strokeDashoffset = String(RING_C * 0.25);
+    results = [
+      { time: '09:12:03', kind: 'ok', game: '原神', msg: '社区签到成功，获得 20 米游币' },
+      { time: '09:12:04', kind: 'ok', game: '崩坏：星穹铁道', msg: '游戏签到成功（本月第 24 天）' },
+      { time: '09:12:05', kind: 'already', game: '原神', msg: '今日已签到' },
+      { time: '09:12:06', kind: 'fail', game: '鸣潮', msg: '登录状态已过期，请重新登录', failRetryable: true },
+    ];
+    currentFilter = 'all';
+    document.querySelectorAll('.fchip').forEach(c => c.classList.toggle('on', c.dataset.filter === 'all'));
+    renderResults();
+    $('runSummary').textContent = '09:12 · 全部社区 · 3 个落定 · 1 个需处理';
+    updateDayCard();
+    $('btnRetryFail').style.display = 'inline-flex';
+    log('含失败项：不放印章（避免庆祝失败），失败行用静态警示色；重试按钮出现一次，不抖动不闪红；错误不用 Toast');
+  }
+  function retryFailed(){
+    if (running) return;
+    const btn = $('btnRetryFail');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="mini-spin static"></span>重试中…';
+    log('失败重试：按钮原位保留宽度，换文案 + spinner；结果回来改写那一行');
+    setTimeout(() => {
+      const row = results.find(r => r.kind === 'fail');
+      if (row){ row.kind = 'ok'; row.msg = '重试成功，已签到'; }
+      btn.disabled = false; btn.innerHTML = '重试失败项';
+      settled = TOTAL;
+      $('ringNum').textContent = String(TOTAL);
+      $('ringProg').style.strokeDashoffset = '0';
+      currentFilter = 'all';
+      document.querySelectorAll('.fchip').forEach(c => c.classList.toggle('on', c.dataset.filter === 'all'));
+      renderResults();
+      $('runSummary').textContent = '09:12 · 全部社区 · 4 个账号落定';
+      updateDayCard();
+      if (!results.some(r => r.kind === 'fail')){
+        $('btnRetryFail').style.display = 'none';
+        playSeal();
+        showToast('4 个账号全部落定');
+      }
+    }, 720);
+  }
+  $('btnRetryFail').addEventListener('click', retryFailed);
+
+  // ---------------- 空状态 ----------------
+  let hadAccounts = true;
+  function showEmpty(){
+    hadAccounts = false;
+    switchPage('overview');
+    $('mainBox').style.display = 'none';
+    $('emptyBox').style.display = 'block';
+    $('btnRefresh').disabled = true;
+    $('btnCheckin').disabled = true;
+    $('pageSub').textContent = '12月24日 周四 · 准备第一张日签';
+    enter($('emptyBox').firstElementChild, { duration: 160 });
+    log('空状态：整块 160ms 淡入一次；虚线环只在完整模式下 30s 慢转，低端机/关闭时静止');
+    updateHud();
+  }
+  function restoreAccounts(){
+    switchPage('overview');
+    $('emptyBox').style.display = 'none';
+    $('mainBox').style.display = 'block';
+    $('btnRefresh').disabled = false;
+    $('btnCheckin').disabled = false;
+    $('pageSub').textContent = pageSubs.overview;
+    enter($('mainBox'), { duration: 160 });
+    updateHud();
+  }
+  $('btnRestore').addEventListener('click', restoreAccounts);
+
+  // ---------------- 按钮绑定 ----------------
+  $('btnCheckin').addEventListener('click', () => startCheckin());
+  $('btnStop').addEventListener('click', stopCheckin);
+  $('btnRefresh').addEventListener('click', validateFlow);
+  $('btnRecRefresh').addEventListener('click', () => loadRecords(false));
+
+  const acts = {
+    launch: () => playLaunch(),
+    firstload: () => firstLoadFlow(),
+    validate: () => validateFlow(),
+    recload: () => { switchPage('records'); loadRecords(false); },
+    recfail: () => { switchPage('records'); loadRecords(true); },
+    foreground: () => foregroundFlow(),
+    pull: () => { switchPage('overview'); return runRefreshFlow({ simulated: true }); },
+    pullfail: () => { switchPage('overview'); return runRefreshFlow({ simulated: true, fail: true }); },
+    pages: () => { const order = ['overview','records','settings']; switchPage(order[(order.indexOf(currentPage) + 1) % 3]); },
+    filter: () => { switchPage('overview'); const i = filters.indexOf(currentFilter); switchFilter(filters[(i + 1) % filters.length]); },
+    collapse: () => { switchPage('overview'); setRoles(0, !rolesOpen[0], true); log(rolesOpen[0] ? '展开角色：淡入 + 上移 4px，无高度补间' : '折叠角色：90ms 淡出后一次收起'); },
+    checkin: () => { switchPage('overview'); startCheckin(); },
+    stop: () => stopCheckin(),
+    fail: () => failScenario(),
+    empty: () => showEmpty(),
+    restore: () => restoreAccounts(),
+    strip: () => showStrip('warn', '网络较慢，读取可能延后。已保留当前内容，可稍后重试。', {
+        retry: true, retryLabel: '重试',
+        onRetry: async (el) => { el.querySelector('button').textContent = '重试中…'; el.querySelector('button').disabled = true; await wait(800); hideStrip(); showToast('已重新读取'); }
+      }),
+    toast: () => showToast('已复制 UID'),
+    autodemo: () => autoDemo()
+  };
+  document.querySelectorAll('.act').forEach(b => b.addEventListener('click', () => {
+    const fn = acts[b.dataset.act];
+    if (fn) fn();
+  }));
+
+  async function autoDemo(){
+    switchPage('overview');
+    await playLaunch();
+    await wait(180);
+    await validateFlow();
+    await wait(250);
+    await runRefreshFlow({ simulated: true });
+    await wait(200);
+    switchFilter('fail');
+    await wait(400);
+    switchFilter('all');
+    await wait(250);
+    setRoles(0, false, true);
+    await wait(350);
+    setRoles(0, true, true);
+    await wait(300);
+    await startCheckin();
+    await wait(600);
+    switchPage('records');
+    await wait(300);
+    await loadRecords(false);
+    await wait(300);
+    switchPage('overview');
+    showToast('自动演示完成 · 可切换模式后重播');
+  }
+
+  // 初始化刷新渲染
+  renderResults();
+
+  // 初始：完整模式播一次冷启动
+  const params = new URLSearchParams(location.search);
+  if (params.get('mode')) setMode(params.get('mode'));
+  const scene = params.get('scene');
+  if (scene) applyScene(scene);
+  else if (params.get('test') === '1') runSelfTest();
+  else {
+    playLaunch();
+  }
+
+  // ---------------- 场景（供无头截图与自测） ----------------
+  function applyScene(name){
+    if (name === 'brand'){
+      lg.launch.classList.remove('off'); setLaunchFinalStatic();
+      return;
+    }
+    if (name === 'checkin'){
+      lg.launch.classList.add('off');
+      results = [
+        { time:'09:12:03', kind:'ok', game:'原神', msg:'社区签到成功，获得 20 米游币' },
+        { time:'09:12:04', kind:'already', game:'原神', msg:'今日已签到' },
+      ];
+      settled = 2; renderResults(); updateDayCard();
+      setRunningUi(true);
+      $('daySub').textContent = '正在签到 2/4 · 崩坏：星穹铁道';
+      updateHud();
+      return;
+    }
+    if (name === 'seal'){
+      lg.launch.classList.add('off');
+      results = CHECKIN_STEPS.map(r => ({ ...r }));
+      settled = 4;
+      renderResults();
+      $('ringProg').style.strokeDashoffset = '0';
+      $('ringNum').textContent = '4';
+      $('daySub').textContent = '4/4 已落定 · 全部完成';
+      $('runSummary').textContent = '09:12 · 全部社区 · 4 个账号落定';
+      $('stOk').textContent = '2'; $('stInfo').textContent = '1'; $('stBad').textContent = '0'; $('stNone').textContent = '0';
+      $('acctSub1').textContent = '已选 2/3 个游戏 · 今日已签到';
+      const seal = $('seal'); seal.dataset.shown = '1'; seal.style.opacity = '1'; seal.style.transform = 'scale(1)';
+      seal.closest('.ringwrap').classList.add('seal-show');
+      updateHud();
+      return;
+    }
+    if (name === 'refresh'){
+      lg.launch.classList.add('off');
+      refreshing = true; pull = 44; applyPull();
+      indicator.classList.add('busy');
+      pullLabel.textContent = '正在刷新登录状态…';
+      updateHud();
+      return;
+    }
+    if (name === 'records-loading'){
+      lg.launch.classList.add('off');
+      switchPage('records', false);
+      $('recMeta').textContent = '正在读取…';
+      renderRecords('loading');
+      updateHud();
+      return;
+    }
+    if (name === 'records-error'){
+      lg.launch.classList.add('off');
+      switchPage('records', false);
+      $('recMeta').textContent = '读取失败';
+      renderRecords('error');
+      updateHud();
+      return;
+    }
+    if (name === 'empty'){
+      lg.launch.classList.add('off');
+      showEmpty();
+      updateHud();
+      return;
+    }
+    if (name === 'error'){
+      lg.launch.classList.add('off');
+      showStrip('danger', '刷新登录状态失败：网络连接不可用。旧数据已保留，可重试。', { retry: true, retryLabel: '重试' });
+      failScenario();
+      updateHud();
+      return;
+    }
+  }
+
+  // ---------------- 自测（?test=1，供无头 dump-dom 读取） ----------------
+  async function runSelfTest(){
+    const pre = document.createElement('pre');
+    pre.id = 'testReport';
+    pre.textContent = 'SELFTEST\n';
+    document.body.appendChild(pre);
+    const report = [];
+    const check = (name, cond, detail = '') => { const line = `${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`; report.push(line); pre.textContent += line + '\n'; };
+    const step = (s) => { pre.textContent += '· ' + s + '\n'; };
+    window.addEventListener('error', e => { pre.textContent += 'ERROR ' + e.message + '\n'; });
+    try {
+      // 1) 完整模式：启动 → 可交互
+      step('1 launch');
+      setMode('full');
+      await playLaunch();
+      check('冷启动日印落定完成并退场', lg.launch.classList.contains('off'));
+      check('启动后主界面可用', !$('btnCheckin').disabled);
+      // 2) 校验
+      step('2 validate');
+      await validateFlow();
+      check('校验完成后状态为已登录', $('chip1').textContent.includes('已登录'));
+      // 3) 下拉刷新
+      step('3 refresh');
+      await runRefreshFlow({ simulated: true });
+      check('下拉刷新完成并收起指示器', indicator.style.opacity === '0' && !refreshing);
+      // 4) 签到完整流程 + 印章
+      step('4 checkin');
+      const p = startCheckin();
+      await p;
+      check('签到结束后恢复按钮', !running && !$('btnCheckin').disabled);
+      check('全部落定后出现印章', $('seal').dataset.shown === '1');
+      check('本次签到 3 条结果', $('resultList').querySelectorAll('.res').length === 3);
+      // 5) 筛选
+      step('5 filter');
+      await switchFilter('fail');
+      check('失败筛选显示空提示', $('resultList').textContent.includes('没有失败项'));
+      await switchFilter('all');
+      // 6) 折叠展开
+      step('6 roles');
+      setRoles(0, false, true); await wait(220);
+      check('折叠后角色区隐藏', $('roles0').classList.contains('off'));
+      setRoles(0, true, true); await wait(240);
+      check('展开后角色区可见', !$('roles0').classList.contains('off'));
+      // 7) 战绩加载
+      step('7 records');
+      await loadRecords(false);
+      check('战绩加载后显示内容', $('recBody').textContent.includes('原石'));
+      // 8) 失败重试
+      step('8 fail');
+      await failScenario(); await wait(100);
+      check('失败场景显示重试按钮', $('btnRetryFail').style.display !== 'none');
+      $('btnRetryFail').click(); await wait(900);
+      check('重试后无失败项且出现印章', results.every(r => r.kind !== 'fail') && $('seal').dataset.shown === '1');
+      // 9) 停止中途签到
+      step('9 stop');
+      switchPage('overview');
+      hideSeal(true);
+      startCheckin(); await wait(700);
+      stopCheckin(); await wait(700);
+      check('停止后恢复按钮且保留部分结果', !running && results.length < 3);
+      // 10) 关闭模式：功能仍可用
+      step('10 off mode');
+      setMode('off');
+      const q = startCheckin(); await q;
+      check('关闭氛围：签到仍能完成并显示静态结果', !running && $('seal').style.opacity === '1');
+      setMode('low');
+      check('低端机：无环境循环', document.querySelectorAll('[data-loop="ambient"]').length > 0 && getComputedStyle(document.querySelector('[data-loop="ambient"]')).animationName === 'none');
+      setMode('full');
+      check('恢复完整模式', root.dataset.mode === 'full');
+      // 11) 页面切换 & 空状态
+      step('11 pages/empty');
+      switchPage('records'); await wait(250);
+      check('页面切换生效', $('page-records').style.display === 'block');
+      showEmpty(); await wait(200);
+      check('空状态显示', $('emptyBox').style.display === 'block' && $('mainBox').style.display === 'none');
+      restoreAccounts();
+      check('恢复数据', $('mainBox').style.display === 'block');
+    } catch (e) {
+      const line = 'EXCEPTION ' + (e && e.stack ? e.stack : e);
+      report.push(line); pre.textContent += line + '\n';
+    }
+    pre.textContent += 'DONE\n';
+  }
+})();
+</script>
+</body>
+</html>

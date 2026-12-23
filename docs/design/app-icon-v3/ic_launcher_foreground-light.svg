@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="CheckinHub 自适应图标前景层：晨光纸配色（可选浅色版）">
+  <title>CheckinHub · 自适应图标前景层（晨光纸配色 · 可选）</title>
+  <defs>
+    <linearGradient id="fgl-frame" x1="38" y1="31" x2="72" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#129080"/>
+      <stop offset=".55" stop-color="#0B7468"/>
+      <stop offset="1" stop-color="#0A6B8F"/>
+    </linearGradient>
+    <linearGradient id="fgl-bar" x1="38" y1="54" x2="76" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#129080"/>
+      <stop offset=".55" stop-color="#0B7468"/>
+      <stop offset="1" stop-color="#1C6FA8"/>
+    </linearGradient>
+    <linearGradient id="fgl-settle" x1="42" y1="57" x2="66" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#17A28E"/>
+      <stop offset=".55" stop-color="#0D7A6D"/>
+      <stop offset="1" stop-color="#0C6F93"/>
+    </linearGradient>
+  </defs>
+  <path d="M41 54h26v13.6a5.4 5.4 0 0 1-5.4 5.4H46.4a5.4 5.4 0 0 1-5.4-5.4V54Z" fill="url(#fgl-settle)" fill-opacity=".18"/>
+  <rect x="38" y="32" width="32" height="44" rx="8.4" fill="none" stroke="url(#fgl-frame)" stroke-width="6"/>
+  <path d="M38 54h38" fill="none" stroke="url(#fgl-bar)" stroke-width="6" stroke-linecap="round"/>
+</svg>

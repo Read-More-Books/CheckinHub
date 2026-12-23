@@ -263,7 +263,6 @@ public partial class MainActivity
                 foreach (var (role, value) in snapshot)
                     role.Selected = value;
                 _store.Save(_profile);
-                InvalidateOverviewCache();
                 CloseModal();
                 SetStatus($"已更新总览显示范围：{SelectedRoleCount()}/{TotalRoleCount()} 个角色");
                 UpdateStatusBar();

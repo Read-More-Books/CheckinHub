@@ -161,9 +161,7 @@ public sealed class AuroraBackgroundView : View
 
     private void StopAnimator()
     {
-        _animator?.Cancel();
-        _animator?.Dispose();
-        _animator = null;
+        AnimatorUtil.CancelAndDispose(ref _animator);
     }
 
     private void EnsureCaches(int w, int h)
@@ -213,7 +211,7 @@ public sealed class AuroraBackgroundView : View
 
         float drift = Animated ? _phase : 0.35f;
         float dx = (float)Math.Sin(drift * Math.PI * 2) * UiKit.Dpf(22);
-        float dy = (float)Math.Cos(drift * Math.PI * 2) * UiKit.Dpf(14) + _parallax;
+        float dy = (float)Math.Cos(drift * Math.PI * 2) * UiKit.Dpf(14);
         DrawBlob(canvas, _blobTealGradient, w * 0.82f + dx, -h * 0.02f + dy, w * 0.72f);
         DrawBlob(canvas, _blobSkyGradient, w * 0.08f - dx * 0.8f, h * 0.32f - dy, w * 0.62f);
         DrawBlob(canvas, _blobAmberGradient, w * 0.48f + dy, h * 1.02f + dx * 0.5f, w * 0.78f);
@@ -231,7 +229,6 @@ public sealed class AuroraBackgroundView : View
         }
     }
 
-    private float _parallax;
     private int _scrollGeneration;
 
     /// <summary>滚动期间暂停极光动画，停止滚动约 160ms 后恢复。</summary>
@@ -245,19 +242,6 @@ public sealed class AuroraBackgroundView : View
             if (generation == _scrollGeneration)
                 ScrollPaused = false;
         }, 160);
-    }
-
-    /// <summary>M13 滚动视差：背景以 0.08 系数缓慢上移，限幅 24dp。</summary>
-    public void SetScrollParallax(int scrollY)
-    {
-        if (!_motionEnabled)
-            return;
-        var target = Math.Clamp(scrollY * 0.08f, 0f, UiKit.Dpf(24));
-        if (Math.Abs(target - _parallax) < 0.5f)
-            return;
-        _parallax = target;
-        if (!_scrollPaused)
-            Invalidate();
     }
 
     private void DrawBlob(Canvas canvas, RadialGradient? gradient, float cx, float cy, float radius)
@@ -289,23 +273,48 @@ public sealed class PulseDeckView : View
 {
     private readonly Paint _paint = new(PaintFlags.AntiAlias);
     private readonly Paint _textPaint = new(PaintFlags.AntiAlias);
+    private readonly Paint _haloPaint = new(PaintFlags.AntiAlias);
+    private readonly GradientDrawable _cardBg = new();
+    private readonly RectF _arcRect = new();
+    private readonly RectF _cellRect = new();
+    private readonly Path _clipPath = new();
+    private readonly DashPathEffect _dashEffect;
+    private readonly Typeface _sansBold = UiKit.Sans(true);
+    private readonly Typeface _sans = UiKit.Sans(false);
+    private readonly Typeface _mono = UiKit.Mono(false);
+    private readonly Typeface _monoBold = UiKit.Mono(true);
     private PulseStats _stats = new(0, 0, 0, 0, 0);
     private bool _running;
     private float _ratio;
     private float _targetRatio;
-    private float _displayedCount;
+    private int _displayedCount;
+    private string _countText = "0";
+    private string _totalText = "/0";
+    private string _titleText = "准备第一张日签";
+    private string _dateText = string.Empty;
+    private string _descText = string.Empty;
+    private readonly string[] _statTexts = { "0", "0", "0", "0" };
     private ValueAnimator? _ratioAnimator;
-    private ValueAnimator? _orbitAnimator;
     private ValueAnimator? _stampAnimator;
-    private float _orbit;
-    private float _stampT;
+    private ValueAnimator? _stampFadeAnimator;
+    private ValueAnimator? _haloAnimator;
+    private float _stampScale = 1f;
     private float _stampAlpha;
+    private float _haloAlpha;
+    private bool _sealActive;
+    private int _pulseGeneration;
+    private int _sealGeneration;
     private bool _motionEnabled = true;
+    private bool _attached;
     private DaySignState[] _dayStates = new DaySignState[7];
 
     public PulseDeckView(Context context) : base(context)
     {
         LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(128));
+        _dashEffect = new DashPathEffect(new[] { UiKit.Dpf(2f), UiKit.Dpf(5f) }, 0);
+        _cardBg.SetCornerRadius(UiKit.Dpf(16));
+        _haloPaint.SetStyle(Paint.Style.Stroke);
+        _haloPaint.StrokeWidth = UiKit.Dpf(9f);
     }
 
     public bool MotionEnabled
@@ -316,15 +325,22 @@ public sealed class PulseDeckView : View
             _motionEnabled = value;
             if (!value)
             {
+                AnimatorUtil.CancelAndDispose(ref _ratioAnimator);
                 _ratio = _targetRatio;
                 _displayedCount = _stats.Settled;
-                _orbit = 0;
-                StopOrbit();
+                if (_sealActive)
+                {
+                    // 关闭动效：取消进行中的落定/淡出并让待执行定时器失效，静态保留印章。
+                    _sealGeneration++;
+                    AnimatorUtil.CancelAndDispose(ref _stampAnimator);
+                    AnimatorUtil.CancelAndDispose(ref _stampFadeAnimator);
+                    AnimatorUtil.CancelAndDispose(ref _haloAnimator);
+                    _stampScale = 1f;
+                    _stampAlpha = 1f;
+                    _haloAlpha = 0f;
+                }
+                UpdateTexts();
                 Invalidate();
-            }
-            else if (_running)
-            {
-                StartOrbit();
             }
         }
     }
@@ -336,148 +352,283 @@ public sealed class PulseDeckView : View
         _dayStates = dayStates != null && dayStates.Count == 7
             ? dayStates.ToArray()
             : new DaySignState[7];
+        if (running)
+            ResetStamp();
         UpdateDayDescription();
         _targetRatio = stats.Total == 0 ? 0f : Math.Clamp((float)stats.Settled / stats.Total, 0f, 1f);
-        _ratioAnimator?.Cancel();
-        if (!animate || !_motionEnabled)
+        AnimatorUtil.CancelAndDispose(ref _ratioAnimator);
+        _pulseGeneration++;
+        var generation = _pulseGeneration;
+
+        // 只有已挂载且处于完整动效模式时才补间进度环；低端机/关闭动效直接跳目标值。
+        var canAnimate = animate && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
+                         && _attached && IsAttachedToWindow;
+        if (!canAnimate)
         {
             _ratio = _targetRatio;
             _displayedCount = stats.Settled;
+            UpdateTexts();
             Invalidate();
-        }
-        else
-        {
-            _ratioAnimator = ValueAnimator.OfFloat(_ratio, _targetRatio);
-            _ratioAnimator.SetDuration(850);
-            _ratioAnimator.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
-            var startCount = _displayedCount;
-            _ratioAnimator.Update += (_, e) =>
-            {
-                var t = (float)(e.Animation?.AnimatedValue ?? _targetRatio);
-                _ratio = t;
-                _displayedCount = startCount + (stats.Settled - startCount) * Math.Clamp(_targetRatio <= 0 ? 1f : t / _targetRatio, 0f, 1f);
-                Invalidate();
-            };
-            _ratioAnimator.Start();
+            return;
         }
 
-        if (running && _motionEnabled)
-            StartOrbit();
-        else
-            StopOrbit();
+        var animator = ValueAnimator.OfFloat(_ratio, _targetRatio);
+        animator.SetDuration(360);
+        animator.SetInterpolator(AnimatorUtil.Decel1);
+        animator.Update += (_, e) =>
+        {
+            // 只动环的比例；数字不逐帧改，环结束时直接赋最终值（见下方定时器提交）。
+            _ratio = (float)(e.Animation?.AnimatedValue ?? _targetRatio);
+            Invalidate();
+        };
+        animator.AnimationEnd += (_, _) =>
+        {
+            if (_ratioAnimator == animator)
+                _ratioAnimator = null;
+            AnimatorUtil.CancelAndDispose(animator);
+        };
+        _ratioAnimator = animator;
+        animator.Start();
+
+        // 状态收束用定时器提交，不依赖动画结束回调（被打断/掉帧也正确）。
+        PostDelayed(() =>
+        {
+            if (generation != _pulseGeneration)
+                return;
+            _ratio = _targetRatio;
+            _displayedCount = stats.Settled;
+            UpdateTexts();
+            Invalidate();
+        }, 360);
+        UpdateTexts();
         Invalidate();
+    }
+
+    private void UpdateTexts()
+    {
+        _countText = _displayedCount.ToString();
+        _totalText = "/" + _stats.Total;
+        _titleText = _stats.Total == 0 ? "准备第一张日签" : (_running ? "签到进行中" : "今日日签");
+        _descText = BuildDescription();
+        _statTexts[0] = _stats.Success.ToString();
+        _statTexts[1] = _stats.Already.ToString();
+        _statTexts[2] = _stats.Failed.ToString();
+        _statTexts[3] = _stats.None.ToString();
+        var now = DateTimeOffset.Now;
+        _dateText = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}";
     }
 
     private void UpdateDayDescription()
     {
         var today = DateTime.Today;
+        var todayIndex = ((int)today.DayOfWeek + 6) % 7;
+        var weekStart = today.AddDays(-todayIndex);
         var parts = new List<string>(7);
         for (var i = 0; i < 7; i++)
         {
-            var date = today.AddDays(i - 6);
-            var label = i == 6 && _running
+            var date = weekStart.AddDays(i);
+            var label = i == todayIndex && _running
                 ? "签到中"
-                : _dayStates[i] switch
-                {
-                    DaySignState.Complete => "完成",
-                    DaySignState.Incomplete => "未完成",
-                    _ => "无记录",
-                };
+                : date > today
+                    ? "未到"
+                    : _dayStates[i] switch
+                    {
+                        DaySignState.Complete => "完成",
+                        DaySignState.Incomplete => "未完成",
+                        _ => "无记录",
+                    };
             parts.Add($"{date.Month}/{date.Day} {label}");
         }
 
-        ContentDescription = "近七日签到：" + string.Join("，", parts);
+        ContentDescription = "本周签到：" + string.Join("，", parts);
     }
 
+    /// <summary>新一轮签到开始时清除上一轮静态印章（低端机/关闭动效会保留静态印章，直到下一轮）。</summary>
+    public void ResetStamp()
+    {
+        _sealGeneration++;
+        AnimatorUtil.CancelAndDispose(ref _stampAnimator);
+        AnimatorUtil.CancelAndDispose(ref _stampFadeAnimator);
+        AnimatorUtil.CancelAndDispose(ref _haloAnimator);
+        _sealActive = false;
+        _stampAlpha = 0f;
+        _stampScale = 1f;
+        _haloAlpha = 0f;
+        Invalidate();
+    }
+
+    /// <summary>CK03 落定：完整 320ms 落定（轻过冲）→ 1.2s 停留 → 300ms 淡出；低端机 110ms alpha 后静态保留；关闭直接静态。</summary>
     public void PlayStamp()
     {
-        if (!_motionEnabled)
+        if (!_motionEnabled || !UiKit.MotionEnabled || !_attached || !IsAttachedToWindow)
         {
-            _stampT = 1f;
+            // 关闭动效/未挂载：清掉上一轮残留动画与定时器，直接静态显示印章。
+            ResetStamp();
+            _sealActive = true;
+            _stampScale = 1f;
             _stampAlpha = 1f;
+            _haloAlpha = 0f;
             Invalidate();
             return;
         }
 
-        _stampAnimator?.Cancel();
-        _stampT = 0f;
-        _stampAlpha = 0f;
-        _stampAnimator = ValueAnimator.OfFloat(0f, 1f);
-        _stampAnimator.SetDuration(560);
-        _stampAnimator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.7f));
-        _stampAnimator.Update += (_, e) =>
+        if (UiKit.LowEndDevice)
         {
-            _stampT = (float)(e.Animation?.AnimatedValue ?? 1f);
-            _stampAlpha = Math.Clamp(_stampT * 1.4f, 0f, 1f);
-            Invalidate();
-        };
-        _stampAnimator.AnimationEnd += (_, _) =>
-        {
-            if (!_motionEnabled)
-                return;
+            ResetStamp();
+            _sealActive = true;
+            _stampScale = 1f;
+            _stampAlpha = 0f;
+            var lowGeneration = _sealGeneration;
+            var alphaAnim = ValueAnimator.OfFloat(0f, 1f);
+            alphaAnim.SetDuration(110);
+            alphaAnim.SetInterpolator(AnimatorUtil.Decel1);
+            alphaAnim.Update += (_, e) =>
+            {
+                _stampAlpha = (float)(e.Animation?.AnimatedValue ?? 1f);
+                Invalidate();
+            };
+            alphaAnim.AnimationEnd += (_, _) =>
+            {
+                if (_stampAnimator == alphaAnim)
+                    _stampAnimator = null;
+                AnimatorUtil.CancelAndDispose(alphaAnim);
+            };
+            _stampAnimator = alphaAnim;
+            alphaAnim.Start();
+            // 状态收束用定时器兜底：动画被打断也保证静态印章完全显现。
             PostDelayed(() =>
             {
-                if (!_motionEnabled)
+                if (lowGeneration != _sealGeneration || !_sealActive)
                     return;
-                var fade = ValueAnimator.OfFloat(1f, 0f);
-                fade.SetDuration(500);
-                fade.Update += (_, e) =>
-                {
-                    _stampAlpha = (float)(e.Animation?.AnimatedValue ?? 0f);
-                    Invalidate();
-                };
-                fade.AnimationEnd += (_, _) =>
-                {
-                    _stampT = 0f;
-                    _stampAlpha = 0f;
-                    fade.Dispose();
-                    Invalidate();
-                };
-                fade.Start();
-            }, 1500);
+                AnimatorUtil.CancelAndDispose(ref _stampAnimator);
+                _stampScale = 1f;
+                _stampAlpha = 1f;
+                Invalidate();
+            }, 110);
+            Invalidate();
+            return;
+        }
+
+        ResetStamp();
+        _sealActive = true;
+        _stampAlpha = 0f;
+        _stampScale = 0.86f;
+        _haloAlpha = 0f;
+        var sealGeneration = _sealGeneration;
+
+        // 环外柔光 480ms 一次
+        var halo = ValueAnimator.OfFloat(0f, 1f);
+        halo.SetDuration(480);
+        halo.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        halo.Update += (_, e) =>
+        {
+            var p = (float)(e.Animation?.AnimatedValue ?? 1f);
+            _haloAlpha = (float)Math.Sin(Math.PI * Math.Clamp(p, 0f, 1f)) * 0.65f;
+            Invalidate();
         };
-        _stampAnimator.Start();
+        halo.AnimationEnd += (_, _) =>
+        {
+            if (_haloAnimator == halo)
+                _haloAnimator = null;
+            AnimatorUtil.CancelAndDispose(halo);
+        };
+        _haloAnimator = halo;
+        halo.Start();
+
+        // 320ms 落定（唯一一次轻过冲）
+        var stamp = ValueAnimator.OfFloat(0f, 1f);
+        stamp.SetDuration(320);
+        stamp.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
+        stamp.Update += (_, e) =>
+        {
+            var t = (float)(e.Animation?.AnimatedValue ?? 1f);
+            _stampScale = 0.86f + 0.14f * t;
+            _stampAlpha = Math.Clamp(t * 2.2f, 0f, 1f);
+            Invalidate();
+        };
+        stamp.AnimationEnd += (_, _) =>
+        {
+            if (_stampAnimator == stamp)
+                _stampAnimator = null;
+            AnimatorUtil.CancelAndDispose(stamp);
+        };
+        _stampAnimator = stamp;
+        stamp.Start();
+
+        PostDelayed(() =>
+        {
+            if (sealGeneration != _sealGeneration || !_sealActive)
+                return;
+            _stampScale = 1f;
+            _stampAlpha = 1f;
+            Invalidate();
+        }, 320);
+
+        // 停留 1.2s → 300ms 淡出；停留与淡出结束都用定时器提交状态
+        PostDelayed(() =>
+        {
+            if (sealGeneration != _sealGeneration || !_sealActive || !_attached)
+                return;
+            AnimatorUtil.CancelAndDispose(ref _stampFadeAnimator);
+            var fade = ValueAnimator.OfFloat(1f, 0f);
+            fade.SetDuration(300);
+            fade.SetInterpolator(AnimatorUtil.Decel1);
+            fade.Update += (_, e) =>
+            {
+                _stampAlpha = (float)(e.Animation?.AnimatedValue ?? 0f);
+                Invalidate();
+            };
+            fade.AnimationEnd += (_, _) =>
+            {
+                if (_stampFadeAnimator == fade)
+                    _stampFadeAnimator = null;
+                AnimatorUtil.CancelAndDispose(fade);
+            };
+            _stampFadeAnimator = fade;
+            fade.Start();
+            PostDelayed(() =>
+            {
+                if (sealGeneration != _sealGeneration)
+                    return;
+                _sealActive = false;
+                _stampAlpha = 0f;
+                _stampScale = 1f;
+                _haloAlpha = 0f;
+                Invalidate();
+            }, 300);
+        }, 320 + 1200);
     }
 
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        if (_running && _motionEnabled)
-            StartOrbit();
+        _attached = true;
     }
 
     protected override void OnDetachedFromWindow()
     {
-        StopOrbit();
-        _ratioAnimator?.Cancel();
-        _ratioAnimator?.Dispose();
-        _stampAnimator?.Cancel();
-        _stampAnimator?.Dispose();
-        base.OnDetachedFromWindow();
-    }
-
-    private void StartOrbit()
-    {
-        if (_orbitAnimator != null)
-            return;
-        _orbitAnimator = ValueAnimator.OfFloat(0f, 360f);
-        _orbitAnimator.SetDuration(3200);
-        _orbitAnimator.RepeatCount = ValueAnimator.Infinite;
-        _orbitAnimator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _orbitAnimator.Update += (_, e) =>
+        _attached = false;
+        _pulseGeneration++;
+        _sealGeneration++;
+        // 先提交进度环最终状态，避免常驻复用视图在切换页面后停在半途。
+        _ratio = _targetRatio;
+        _displayedCount = _stats.Settled;
+        UpdateTexts();
+        var keepStaticSeal = _sealActive && (!_motionEnabled || UiKit.LowEndDevice || !UiKit.MotionEnabled)
+                             && _stampAnimator == null;
+        AnimatorUtil.CancelAndDispose(ref _ratioAnimator);
+        AnimatorUtil.CancelAndDispose(ref _stampAnimator);
+        AnimatorUtil.CancelAndDispose(ref _stampFadeAnimator);
+        AnimatorUtil.CancelAndDispose(ref _haloAnimator);
+        if (!keepStaticSeal)
         {
-            _orbit = (float)(e.Animation?.AnimatedValue ?? 0f);
-            Invalidate();
-        };
-        _orbitAnimator.Start();
-    }
+            _sealActive = false;
+            _stampAlpha = 0f;
+            _stampScale = 1f;
+            _haloAlpha = 0f;
+        }
 
-    private void StopOrbit()
-    {
-        _orbitAnimator?.Cancel();
-        _orbitAnimator?.Dispose();
-        _orbitAnimator = null;
-        _orbit = 0f;
+        base.OnDetachedFromWindow();
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -488,31 +639,10 @@ public sealed class PulseDeckView : View
         if (w <= 0 || h <= 0)
             return;
 
-        var card = new RectF(0, 0, w, h);
-        using (var bg = new GradientDrawable())
-        {
-            bg.SetColor(Palette.Surface);
-            bg.SetCornerRadius(UiKit.Dpf(16));
-            bg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(77) : Palette.Line);
-            bg.SetBounds(0, 0, (int)w, (int)h);
-            bg.Draw(canvas);
-        }
-
-        if (_running && _motionEnabled)
-        {
-            canvas.Save();
-            using var clip = new Path();
-            clip.AddRoundRect(card, UiKit.Dpf(16), UiKit.Dpf(16), Path.Direction.Cw!);
-            canvas.ClipPath(clip);
-            float sweep = (w + UiKit.Dpf(80)) * ((_orbit % 360f) / 360f) - UiKit.Dpf(80);
-            using var shimmer = new LinearGradient(sweep, 0, sweep + UiKit.Dpf(80), 0,
-                new[] { Color.Transparent.ToArgb(), Palette.AccentTint(22).ToArgb(), Color.Transparent.ToArgb() },
-                new[] { 0f, 0.5f, 1f }, Shader.TileMode.Clamp!);
-            using var shimPaint = new Paint(PaintFlags.AntiAlias);
-            shimPaint.SetShader(shimmer);
-            canvas.DrawRect(0, 0, w, h, shimPaint);
-            canvas.Restore();
-        }
+        _cardBg.SetColor(Palette.Surface);
+        _cardBg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(77) : Palette.Line);
+        _cardBg.SetBounds(0, 0, (int)w, (int)h);
+        _cardBg.Draw(canvas);
 
         float pad = UiKit.Dpf(14);
         float ringLeft = pad;
@@ -531,38 +661,40 @@ public sealed class PulseDeckView : View
 
         _paint.StrokeWidth = UiKit.Dpf(1.2f);
         _paint.Color = _running ? Palette.AccentTint(115) : Palette.LineTint(48);
-        _paint.SetPathEffect(new DashPathEffect(new[] { UiKit.Dpf(2f), UiKit.Dpf(5f) }, 0));
-        canvas.Save();
-        canvas.Rotate(_orbit, cx, cy);
+        _paint.SetPathEffect(_dashEffect);
         canvas.DrawCircle(cx, cy, trackR + UiKit.Dpf(5), _paint);
-        canvas.Restore();
         _paint.SetPathEffect(null);
 
         if (_ratio > 0.001f)
         {
-            var arcRect = new RectF(cx - trackR, cy - trackR, cx + trackR, cy + trackR);
+            _arcRect.Set(cx - trackR, cy - trackR, cx + trackR, cy + trackR);
             _paint.StrokeWidth = UiKit.Dpf(4);
             _paint.Color = Palette.Accent;
             _paint.SetShader(null);
-            canvas.DrawArc(arcRect, -90, 360 * _ratio, false, _paint);
+            canvas.DrawArc(_arcRect, -90, 360 * _ratio, false, _paint);
         }
 
-        var count = (int)Math.Round(_displayedCount);
-        DrawCenteredText(canvas, count.ToString(), cx, cy + UiKit.Dpf(1), 16f, Palette.Text, true, true);
-        DrawCenteredText(canvas, "/" + _stats.Total, cx, cy + UiKit.Dpf(12), 8.5f, Palette.Text3, false, true);
+        // 印章出现时隐藏环中心数字，避免与日印重叠；淡出后/低端关闭模式由副标题承担信息。
+        if (!_sealActive)
+        {
+            DrawCenteredText(canvas, _countText, cx, cy + UiKit.Dpf(1), 16f, Palette.Text, true, true);
+            DrawCenteredText(canvas, _totalText, cx, cy + UiKit.Dpf(12), 8.5f, Palette.Text3, false, true);
+        }
 
-        // 右侧七格日签
+        // 右侧七格日签：按自然周排列，今天落在实际星期位置（周一=第 1 格）
         float cellW = UiKit.Dpf(10);
         float cellH = UiKit.Dpf(18);
         float gap = UiKit.Dpf(2);
         float stampsWidth = 7 * cellW + 6 * gap;
         float stampsLeft = w - pad - stampsWidth;
         float stampsTop = ringTop + UiKit.Dpf(2);
+        var todayIndex = ((int)DateTime.Today.DayOfWeek + 6) % 7;
         for (var i = 0; i < 7; i++)
         {
             float x = stampsLeft + i * (cellW + gap);
-            var rect = new RectF(x, stampsTop, x + cellW, stampsTop + cellH);
-            var isToday = i == 6;
+            _cellRect.Set(x, stampsTop, x + cellW, stampsTop + cellH);
+            var rect = _cellRect;
+            var isToday = i == todayIndex;
             var state = _dayStates[i];
             Color fill;
             Color stroke;
@@ -614,68 +746,56 @@ public sealed class PulseDeckView : View
             _fillRound(canvas, rect, UiKit.Dpf(4.5f), fill, stroke, Math.Max(1f, UiKit.Dpf(1)));
             if (showCheck)
             {
-                using var check = new Paint(PaintFlags.AntiAlias);
-                check.Color = (isToday && state == DaySignState.Complete) ? Palette.AccentInk : Palette.Accent;
-                check.SetStyle(Paint.Style.Stroke);
-                check.StrokeWidth = UiKit.Dpf(1.6f);
-                check.StrokeCap = Paint.Cap.Round;
-                check.StrokeJoin = Paint.Join.Round;
-                using var path = new Path();
+                _paint.SetStyle(Paint.Style.Stroke);
+                _paint.StrokeWidth = UiKit.Dpf(1.6f);
+                _paint.StrokeCap = Paint.Cap.Round;
+                _paint.StrokeJoin = Paint.Join.Round;
+                _paint.Color = (isToday && state == DaySignState.Complete) ? Palette.AccentInk : Palette.Accent;
                 float mx = rect.Left + cellW * 0.24f;
                 float my = rect.Top + cellH * 0.54f;
-                path.MoveTo(mx, my);
-                path.LineTo(rect.Left + cellW * 0.43f, my + cellH * 0.16f);
-                path.LineTo(rect.Left + cellW * 0.77f, rect.Top + cellH * 0.33f);
-                canvas.DrawPath(path, check);
+                canvas.DrawLine(mx, my, rect.Left + cellW * 0.43f, my + cellH * 0.16f, _paint);
+                canvas.DrawLine(rect.Left + cellW * 0.43f, my + cellH * 0.16f, rect.Left + cellW * 0.77f, rect.Top + cellH * 0.33f, _paint);
             }
             else if (showDash)
             {
-                using var dash = new Paint(PaintFlags.AntiAlias);
-                dash.Color = Palette.Warning;
-                dash.SetStyle(Paint.Style.Stroke);
-                dash.StrokeWidth = UiKit.Dpf(1.6f);
-                dash.StrokeCap = Paint.Cap.Round;
-                canvas.DrawLine(rect.Left + cellW * 0.28f, rect.CenterY(), rect.Right - cellW * 0.28f, rect.CenterY(), dash);
+                _paint.SetStyle(Paint.Style.Stroke);
+                _paint.StrokeWidth = UiKit.Dpf(1.6f);
+                _paint.StrokeCap = Paint.Cap.Round;
+                _paint.Color = Palette.Warning;
+                canvas.DrawLine(rect.Left + cellW * 0.28f, rect.CenterY(), rect.Right - cellW * 0.28f, rect.CenterY(), _paint);
             }
             else if (showDot)
             {
-                using var dot = new Paint(PaintFlags.AntiAlias);
-                dot.Color = Palette.Accent;
-                dot.Alpha = _running && _motionEnabled
-                    ? (int)(150 + 105 * (0.5f + 0.5f * (float)Math.Sin(_orbit / 30f)))
-                    : 255;
-                canvas.DrawCircle(rect.CenterX(), rect.CenterY(), UiKit.Dpf(1.5f), dot);
+                _paint.SetStyle(Paint.Style.Fill);
+                _paint.Color = Palette.Accent;
+                canvas.DrawCircle(rect.CenterX(), rect.CenterY(), UiKit.Dpf(1.5f), _paint);
             }
         }
 
         // 标题 / 日期 / 副标题
         float textX = ringLeft + UiKit.Dpf(60) + UiKit.Dpf(11);
         float maxTextRight = stampsLeft - UiKit.Dpf(8);
-        string title = _stats.Total == 0 ? "准备第一张日签" : (_running ? "签到进行中" : "今日日签");
-        _textPaint.SetTypeface(UiKit.Sans(true));
+        _textPaint.SetTypeface(_sansBold);
         _textPaint.TextSize = UiKit.Dpf(15f);
         _textPaint.Color = Palette.Text;
         _textPaint.TextAlign = Paint.Align.Left;
         _textPaint.LetterSpacing = 0f;
-        canvas.DrawText(title, textX, ringTop + UiKit.Dpf(17), _textPaint);
+        canvas.DrawText(_titleText, textX, ringTop + UiKit.Dpf(17), _textPaint);
 
-        var now = DateTimeOffset.Now;
-        var dateText = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}";
-        var titleW = _textPaint.MeasureText(title);
-        _textPaint.SetTypeface(UiKit.Mono(false));
+        var titleW = _textPaint.MeasureText(_titleText);
+        _textPaint.SetTypeface(_mono);
         _textPaint.TextSize = UiKit.Dpf(9f);
         _textPaint.Color = Palette.Text3;
         var dateX = textX + titleW + UiKit.Dpf(7);
-        if (dateX + _textPaint.MeasureText(dateText) <= maxTextRight)
-            canvas.DrawText(dateText, dateX, ringTop + UiKit.Dpf(16), _textPaint);
+        if (dateX + _textPaint.MeasureText(_dateText) <= maxTextRight)
+            canvas.DrawText(_dateText, dateX, ringTop + UiKit.Dpf(16), _textPaint);
 
-        var desc = BuildDescription();
-        _textPaint.SetTypeface(UiKit.Sans(false));
+        _textPaint.SetTypeface(_sans);
         _textPaint.TextSize = UiKit.Dpf(11f);
         _textPaint.Color = Palette.Text2;
         canvas.Save();
         canvas.ClipRect(textX, ringTop + UiKit.Dpf(22), maxTextRight, ringTop + UiKit.Dpf(44));
-        canvas.DrawText(desc, textX, ringTop + UiKit.Dpf(39), _textPaint);
+        canvas.DrawText(_descText, textX, ringTop + UiKit.Dpf(39), _textPaint);
         canvas.Restore();
 
         // 底部四态统计条
@@ -697,12 +817,12 @@ public sealed class PulseDeckView : View
             canvas.DrawLine(sx, lineY + UiKit.Dpf(9), sx, h - UiKit.Dpf(9), _paint);
         }
 
-        DrawStatItem(canvas, pad + statW * 0.5f, statCy, Palette.Success, "成功", _stats.Success);
-        DrawStatItem(canvas, pad + statW * 1.5f, statCy, Palette.Info, "已签到", _stats.Already);
-        DrawStatItem(canvas, pad + statW * 2.5f, statCy, Palette.Danger, "失败", _stats.Failed);
-        DrawStatItem(canvas, pad + statW * 3.5f, statCy, Palette.Text4, "未签到", _stats.None);
+        DrawStatItem(canvas, pad + statW * 0.5f, statCy, Palette.Success, "成功", _statTexts[0]);
+        DrawStatItem(canvas, pad + statW * 1.5f, statCy, Palette.Info, "已签到", _statTexts[1]);
+        DrawStatItem(canvas, pad + statW * 2.5f, statCy, Palette.Danger, "失败", _statTexts[2]);
+        DrawStatItem(canvas, pad + statW * 3.5f, statCy, Palette.Text4, "未签到", _statTexts[3]);
 
-        if (_stampT > 0f || _stampAlpha > 0f)
+        if (_sealActive && _stampAlpha > 0f)
             DrawStamp(canvas, cx, cy);
     }
 
@@ -738,13 +858,12 @@ public sealed class PulseDeckView : View
         return $"{_stats.Settled}/{total} 已落定 · 还有 {total - _stats.Settled} 个待处理";
     }
 
-    private void DrawStatItem(Canvas canvas, float centerX, float cy, Color dotColor, string label, int value)
+    private void DrawStatItem(Canvas canvas, float centerX, float cy, Color dotColor, string label, string valueText)
     {
-        var valueText = value.ToString();
-        _textPaint.SetTypeface(UiKit.Sans(false));
+        _textPaint.SetTypeface(_sans);
         _textPaint.TextSize = UiKit.Dpf(10f);
         var labelW = _textPaint.MeasureText(label);
-        _textPaint.SetTypeface(UiKit.Mono(true));
+        _textPaint.SetTypeface(_monoBold);
         _textPaint.TextSize = UiKit.Dpf(11.5f);
         var valueW = _textPaint.MeasureText(valueText);
         float dotD = UiKit.Dpf(6);
@@ -752,20 +871,20 @@ public sealed class PulseDeckView : View
         float totalW = dotD + gap + labelW + gap + valueW;
         float x = centerX - totalW / 2f;
 
-        using (var dot = new Paint(PaintFlags.AntiAlias))
-        {
-            dot.Color = dotColor;
-            canvas.DrawCircle(x + dotD / 2f, cy, dotD / 2f, dot);
-        }
+        _paint.SetStyle(Paint.Style.Fill);
+        _paint.SetShader(null);
+        _paint.SetPathEffect(null);
+        _paint.Color = dotColor;
+        canvas.DrawCircle(x + dotD / 2f, cy, dotD / 2f, _paint);
 
         float baseline = cy + UiKit.Dpf(3.5f);
-        _textPaint.SetTypeface(UiKit.Sans(false));
+        _textPaint.SetTypeface(_sans);
         _textPaint.TextSize = UiKit.Dpf(10f);
         _textPaint.Color = Palette.Text3;
         _textPaint.TextAlign = Paint.Align.Left;
         canvas.DrawText(label, x + dotD + gap, baseline, _textPaint);
 
-        _textPaint.SetTypeface(UiKit.Mono(true));
+        _textPaint.SetTypeface(_monoBold);
         _textPaint.TextSize = UiKit.Dpf(11.5f);
         _textPaint.Color = Palette.Text;
         canvas.DrawText(valueText, x + dotD + gap + labelW + gap, baseline, _textPaint);
@@ -784,47 +903,29 @@ public sealed class PulseDeckView : View
 
     private void DrawStamp(Canvas canvas, float cx, float cy)
     {
-        float scale = 0.4f + 0.6f * _stampT;
-        if (_stampT > 1f)
-            scale = _stampT;
-        float radius = UiKit.Dpf(30) * Math.Clamp(scale, 0.1f, 1.25f);
-        canvas.Save();
-        canvas.Rotate((1f - Math.Clamp(_stampT, 0f, 1f)) * -15f, cx, cy);
-        using var paint = new Paint(PaintFlags.AntiAlias);
-        paint.Alpha = (int)(255 * Math.Clamp(_stampAlpha, 0f, 1f));
-        paint.SetShader(new RadialGradient(cx, cy, radius,
-            new[] { Palette.AccentGradientStart.ToArgb(), Palette.AccentGradientMid.ToArgb(), Palette.AccentGradientEnd.ToArgb() },
-            new[] { 0f, 0.55f, 1f }, Shader.TileMode.Clamp!));
-        canvas.DrawCircle(cx, cy, radius, paint);
-        paint.SetShader(null);
-        paint.SetStyle(Paint.Style.Stroke);
-        paint.StrokeWidth = UiKit.Dpf(2);
-        paint.Color = Palette.Alpha(Color.White, 0.67f * Math.Clamp(_stampAlpha, 0f, 1f));
-        canvas.DrawCircle(cx, cy, radius, paint);
+        float alpha = Math.Clamp(_stampAlpha, 0f, 1f);
+        if (alpha <= 0.001f)
+            return;
+        // 环外柔光 480ms 一次（环外描边，不铺满卡片）
+        if (_haloAlpha > 0.01f)
+        {
+            _haloPaint.Color = Palette.Alpha(Palette.Accent, _haloAlpha * alpha);
+            canvas.DrawCircle(cx, cy, UiKit.Dpf(34), _haloPaint);
+        }
 
-        paint.SetStyle(Paint.Style.Stroke);
-        paint.StrokeWidth = UiKit.Dpf(2.2f);
-        paint.StrokeCap = Paint.Cap.Round;
-        paint.StrokeJoin = Paint.Join.Round;
-        paint.Color = Palette.Alpha(Palette.AccentInk, Math.Clamp(_stampAlpha, 0f, 1f));
-        using var check = new Path();
-        check.MoveTo(cx - radius * 0.34f, cy - radius * 0.04f);
-        check.LineTo(cx - radius * 0.08f, cy + radius * 0.22f);
-        check.LineTo(cx + radius * 0.38f, cy - radius * 0.26f);
-        canvas.DrawPath(check, paint);
-
-        _textPaint.SetTypeface(UiKit.Sans(true));
-        _textPaint.TextSize = UiKit.Dpf(8.5f);
-        _textPaint.Color = Palette.Alpha(Palette.AccentInk, Math.Clamp(_stampAlpha, 0f, 1f));
-        _textPaint.TextAlign = Paint.Align.Center;
-        canvas.DrawText("已落定", cx, cy + radius * 0.66f, _textPaint);
-        _textPaint.TextAlign = Paint.Align.Left;
-        canvas.Restore();
+        // 48dp「日印」小印章（容器按可见比例放大到 78dp，居中盖在进度环上）
+        DaymarkArt.Draw(canvas, cx, cy, UiKit.Dpf(78f),
+            alpha: alpha,
+            scale: Math.Clamp(_stampScale, 0.5f, 1.3f),
+            frameProgress: 1f,
+            barProgress: 1f,
+            settleProgress: 1f,
+            bloomAlpha: 0.4f * alpha);
     }
 
     private void DrawCenteredText(Canvas canvas, string text, float cx, float baseline, float sizeSp, Color color, bool bold, bool mono)
     {
-        _textPaint.SetTypeface(mono ? UiKit.Mono(bold) : UiKit.Sans(bold));
+        _textPaint.SetTypeface(mono ? (bold ? _monoBold : _mono) : (bold ? _sansBold : _sans));
         _textPaint.TextSize = UiKit.Dpf(sizeSp);
         _textPaint.Color = color;
         _textPaint.TextAlign = Paint.Align.Center;
@@ -918,8 +1019,8 @@ public sealed class QrCodeView : View
 
     public void PlayDone()
     {
-        _doneAnimator?.Cancel();
-        if (!_motionEnabled)
+        AnimatorUtil.CancelAndDispose(ref _doneAnimator);
+        if (!_motionEnabled || !IsAttachedToWindow)
         {
             _doneT = 1f;
             Invalidate();
@@ -927,15 +1028,22 @@ public sealed class QrCodeView : View
         }
 
         _doneT = 0f;
-        _doneAnimator = ValueAnimator.OfFloat(0f, 1f);
-        _doneAnimator.SetDuration(450);
-        _doneAnimator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.6f));
-        _doneAnimator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(0f, 1f);
+        animator.SetDuration(450);
+        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.6f));
+        animator.Update += (_, e) =>
         {
             _doneT = (float)(e.Animation?.AnimatedValue ?? 1f);
             Invalidate();
         };
-        _doneAnimator.Start();
+        animator.AnimationEnd += (_, _) =>
+        {
+            if (_doneAnimator == animator)
+                _doneAnimator = null;
+            AnimatorUtil.CancelAndDispose(animator);
+        };
+        _doneAnimator = animator;
+        animator.Start();
     }
 
     protected override void OnAttachedToWindow()
@@ -948,32 +1056,30 @@ public sealed class QrCodeView : View
     protected override void OnDetachedFromWindow()
     {
         StopLaser();
-        _doneAnimator?.Cancel();
-        _doneAnimator?.Dispose();
+        AnimatorUtil.CancelAndDispose(ref _doneAnimator);
         base.OnDetachedFromWindow();
     }
 
     private void StartLaser()
     {
-        if (_laserAnimator != null)
+        if (_laserAnimator != null || !IsAttachedToWindow)
             return;
-        _laserAnimator = ValueAnimator.OfFloat(0f, 1f);
-        _laserAnimator.SetDuration(2600);
-        _laserAnimator.RepeatCount = ValueAnimator.Infinite;
-        _laserAnimator.SetInterpolator(new global::Android.Views.Animations.AccelerateDecelerateInterpolator());
-        _laserAnimator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(0f, 1f);
+        animator.SetDuration(2600);
+        animator.RepeatCount = ValueAnimator.Infinite;
+        animator.SetInterpolator(new global::Android.Views.Animations.AccelerateDecelerateInterpolator());
+        animator.Update += (_, e) =>
         {
             _laserT = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
-        _laserAnimator.Start();
+        _laserAnimator = animator;
+        animator.Start();
     }
 
     private void StopLaser()
     {
-        _laserAnimator?.Cancel();
-        _laserAnimator?.Dispose();
-        _laserAnimator = null;
+        AnimatorUtil.CancelAndDispose(ref _laserAnimator);
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -1142,60 +1248,134 @@ public sealed class QrCodeView : View
     }
 }
 
-/// <summary>进行中状态呼吸条（M09）：1400ms 周期透明度呼吸。</summary>
+/// <summary>CK06 运行中当前账号左侧 3dp 呼吸条：完整模式 900ms 往返（alpha 0.35↔1），低端/关闭静止 0.75。</summary>
 public sealed class PulseBarView : View
 {
     private ValueAnimator? _animator;
+    private bool _attached;
+    private bool _windowVisible = true;
+    private bool _scrollPaused;
+    private int _pauseGeneration;
 
     public PulseBarView(Context context) : base(context)
     {
         SetBackgroundColor(Palette.Accent);
+        ApplyStaticAlpha();
+    }
+
+    private bool ShouldRun => AnimatorUtil.Ambient && _attached && _windowVisible && !_scrollPaused;
+
+    private void ApplyStaticAlpha()
+    {
+        Alpha = AnimatorUtil.FullMotion ? 0.35f : 0.75f;
+    }
+
+    private void UpdateAnimator()
+    {
+        if (ShouldRun)
+            Start();
+        else
+            Stop();
+    }
+
+    private void Start()
+    {
+        if (_animator != null)
+            return;
+        var animator = ValueAnimator.OfFloat(0.35f, 1f);
+        animator.SetDuration(900);
+        animator.RepeatCount = ValueAnimator.Infinite;
+        animator.RepeatMode = ValueAnimatorRepeatMode.Reverse;
+        animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        animator.Update += (_, e) => Alpha = (float)(e.Animation?.AnimatedValue ?? 1f);
+        _animator = animator;
+        animator.Start();
+    }
+
+    private void Stop()
+    {
+        AnimatorUtil.CancelAndDispose(ref _animator);
+        ApplyStaticAlpha();
+    }
+
+    /// <summary>滚动期间立即停呼吸，停止滚动约 160ms 后恢复。</summary>
+    public void PauseBriefly()
+    {
+        if (!AnimatorUtil.Ambient || !_attached)
+            return;
+        _scrollPaused = true;
+        var generation = ++_pauseGeneration;
+        UpdateAnimator();
+        PostDelayed(() =>
+        {
+            if (generation == _pauseGeneration)
+            {
+                _scrollPaused = false;
+                UpdateAnimator();
+            }
+        }, 160);
     }
 
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        if (!UiKit.MotionEnabled)
-        {
-            Alpha = 1f;
-            return;
-        }
-
-        _animator = ValueAnimator.OfFloat(0.4f, 1f);
-        _animator.SetDuration(700);
-        _animator.RepeatCount = ValueAnimator.Infinite;
-        _animator.RepeatMode = ValueAnimatorRepeatMode.Reverse;
-        _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _animator.Update += (_, e) => Alpha = (float)(e.Animation?.AnimatedValue ?? 1f);
-        _animator.Start();
+        _attached = true;
+        UpdateAnimator();
     }
 
     protected override void OnDetachedFromWindow()
     {
-        _animator?.Cancel();
-        _animator?.Dispose();
-        _animator = null;
+        _attached = false;
+        _pauseGeneration++;
+        AnimatorUtil.CancelAndDispose(ref _animator);
         base.OnDetachedFromWindow();
+    }
+
+    protected override void OnWindowVisibilityChanged(ViewStates visibility)
+    {
+        base.OnWindowVisibilityChanged(visibility);
+        _windowVisible = visibility == ViewStates.Visible;
+        if (!_windowVisible)
+        {
+            if (_animator != null)
+            {
+                AnimatorUtil.CancelAndDispose(ref _animator);
+                ApplyStaticAlpha();
+            }
+        }
+        else
+        {
+            UpdateAnimator();
+        }
     }
 }
 
-/// <summary>下拉刷新容器（M12）：下拉阻尼 0.35、阈值 72dp、内容与指示器联动视差。</summary>
+/// <summary>下拉刷新结果：成功 / 已是最新 / 失败（失败同时由页面常驻错误条承接重试，不再 Toast）。</summary>
+public readonly record struct RefreshOutcome(bool Success, bool Empty = false, string? Message = null);
+
+/// <summary>
+/// 下拉刷新容器（RF01–RF03）：阻尼 0.35、阈值 72dp、上限 96dp；状态机
+/// Idle → Pulling → Armed → Refreshing → Result(ok/empty/fail) → Collapsing。
+/// 关闭氛围动效时仍可拖动与显示状态文字，只是不做回弹/淡出动画。
+/// </summary>
 public sealed class PullRefreshLayout : FrameLayout
 {
     private readonly PageScrollView _scroll;
-    private readonly Func<Task> _onRefresh;
+    private readonly Func<Task<RefreshOutcome>> _onRefresh;
     private readonly LinearLayout _indicator;
     private readonly ImageView _arrow;
     private readonly SpinnerView _spinner;
+    private readonly View _resultDot;
     private readonly TextView _label;
     private float _downRawY;
     private float _pull;
     private bool _dragging;
     private bool _refreshing;
+    private bool _resultPhase;
+    private ValueAnimator? _pullAnimator;
+    private int _stateGeneration;
 
-    private float IndicatorHeight => UiKit.Dpf(34);
-
-    public PullRefreshLayout(Context context, PageScrollView scroll, Func<Task> onRefresh) : base(context)
+    public PullRefreshLayout(Context context, PageScrollView scroll, Func<Task<RefreshOutcome>> onRefresh) : base(context)
     {
         _scroll = scroll;
         _onRefresh = onRefresh;
@@ -1213,6 +1393,14 @@ public sealed class PullRefreshLayout : FrameLayout
         _spinner = new SpinnerView(context) { Visibility = ViewStates.Gone };
         _spinner.SetColor(Palette.Accent);
         _indicator.AddView(_spinner, new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)));
+        _resultDot = new View(context);
+        _resultDot.Background = UiKit.RoundRect(Palette.Success, 999);
+        _resultDot.Visibility = ViewStates.Gone;
+        var dotLp = new LinearLayout.LayoutParams(UiKit.Dp(7), UiKit.Dp(7))
+        {
+            RightMargin = UiKit.Dp(6),
+        };
+        _indicator.AddView(_resultDot, dotLp);
         _label = UiKit.Text(context, "下拉刷新登录状态", 11.5f, Palette.Text2);
         _label.SetPadding(UiKit.Dp(6), 0, 0, 0);
         _indicator.AddView(_label);
@@ -1228,7 +1416,8 @@ public sealed class PullRefreshLayout : FrameLayout
 
     public override bool OnInterceptTouchEvent(MotionEvent? ev)
     {
-        if (ev == null || _refreshing || !UiKit.MotionEnabled)
+        // 关闭氛围动效也必须能下拉刷新（修正旧版 !UiKit.MotionEnabled 直接拦截的问题）。
+        if (ev == null || _refreshing)
             return false;
         switch (ev.ActionMasked)
         {
@@ -1268,7 +1457,7 @@ public sealed class PullRefreshLayout : FrameLayout
                 if (_pull >= UiKit.Dpf(72))
                     _ = StartRefreshAsync();
                 else
-                    ResetPullAsync();
+                    AnimateResetPull();
                 return true;
         }
 
@@ -1277,20 +1466,70 @@ public sealed class PullRefreshLayout : FrameLayout
 
     private void ApplyPull()
     {
+        var threshold = UiKit.Dpf(72);
         _indicator.Alpha = Math.Clamp(_pull / UiKit.Dpf(28), 0f, 1f);
         _indicator.TranslationY = -UiKit.Dpf(52) + _pull;
         _scroll.TranslationY = _pull * 0.5f;
-        _arrow.Rotation = _pull * 2.4f;
-        var threshold = UiKit.Dpf(72);
+        _arrow.Rotation = UiKit.MotionEnabled ? _pull * 2.4f : 0f;
         _label.Text = _pull >= threshold ? "松开刷新登录状态" : "下拉刷新登录状态";
     }
 
-    private void ResetPullAsync()
+    private void ApplyRefreshPull(float pull, float indicatorAlpha = 1f)
     {
+        _pull = pull;
+        var shown = Math.Min(pull, UiKit.Dpf(44));
+        _indicator.Alpha = indicatorAlpha;
+        _indicator.TranslationY = -UiKit.Dpf(52) + shown;
+        _scroll.TranslationY = Math.Min(pull, UiKit.Dpf(26));
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        _stateGeneration++;
+        AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+        _refreshing = false;
+        _resultPhase = false;
+        _dragging = false;
+        _pull = 0f;
+        _scroll.TranslationY = 0f;
+        _indicator.Alpha = 0f;
+        _indicator.TranslationY = -UiKit.Dpf(52);
+        base.OnDetachedFromWindow();
+    }
+
+    private void ResetVisualState()
+    {
+        _pull = 0f;
+        _refreshing = false;
+        _resultPhase = false;
+        _arrow.Visibility = ViewStates.Visible;
+        _arrow.Rotation = 0f;
+        _arrow.Alpha = 1f;
+        _spinner.Visibility = ViewStates.Gone;
+        _spinner.Alpha = 1f;
+        _resultDot.Visibility = ViewStates.Gone;
+        _label.Text = "下拉刷新登录状态";
+        _label.SetTextColor(Palette.Text2);
+        _scroll.TranslationY = 0f;
+        _indicator.Alpha = 0f;
+        _indicator.TranslationY = -UiKit.Dpf(52);
+    }
+
+    private void AnimateResetPull()
+    {
+        AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+        var generation = ++_stateGeneration;
+        var duration = AnimatorUtil.Ms(180, 100);
+        if (duration <= 0 || !IsAttachedToWindow)
+        {
+            ResetVisualState();
+            return;
+        }
+
         var from = _pull;
         var anim = ValueAnimator.OfFloat(from, 0f);
-        anim.SetDuration(180);
-        anim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
+        anim.SetDuration(duration);
+        anim.SetInterpolator(AnimatorUtil.Decel1);
         anim.Update += (_, e) =>
         {
             _pull = (float)(e.Animation?.AnimatedValue ?? 0f);
@@ -1298,12 +1537,20 @@ public sealed class PullRefreshLayout : FrameLayout
         };
         anim.AnimationEnd += (_, _) =>
         {
-            _indicator.Alpha = 0f;
-            _indicator.TranslationY = -UiKit.Dpf(52);
-            _scroll.TranslationY = 0f;
-            anim.Dispose();
+            if (_pullAnimator == anim)
+                _pullAnimator = null;
+            AnimatorUtil.CancelAndDispose(anim);
         };
+        _pullAnimator = anim;
         anim.Start();
+        // 状态收束用定时器提交，不依赖动画结束回调。
+        PostDelayed(() =>
+        {
+            if (generation != _stateGeneration)
+                return;
+            AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+            ResetVisualState();
+        }, duration);
     }
 
     private async Task StartRefreshAsync()
@@ -1311,52 +1558,150 @@ public sealed class PullRefreshLayout : FrameLayout
         if (_refreshing)
             return;
         _refreshing = true;
-        _arrow.Visibility = ViewStates.Gone;
-        _spinner.Visibility = ViewStates.Visible;
+        var generation = ++_stateGeneration;
+        UiKit.Haptic(this, UiKit.HapticKind.Light);
+        _resultPhase = false;
+        _resultDot.Visibility = ViewStates.Gone;
+        _label.SetTextColor(Palette.Text2);
         _label.Text = "正在刷新登录状态…";
-        var anim = ValueAnimator.OfFloat(_pull, UiKit.Dpf(34));
-        anim.SetDuration(180);
-        anim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
-        anim.Update += (_, e) =>
+        AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+
+        // 箭头淡出、spinner 淡入（关闭动效时瞬时切换）
+        _spinner.Visibility = ViewStates.Visible;
+        _spinner.Alpha = 1f;
+        if (UiKit.MotionEnabled)
         {
-            _pull = (float)(e.Animation?.AnimatedValue ?? UiKit.Dpf(34));
-            _indicator.Alpha = 1f;
-            _indicator.TranslationY = -UiKit.Dpf(52) + Math.Min(_pull, UiKit.Dpf(44));
-            _scroll.TranslationY = Math.Min(_pull, UiKit.Dpf(26));
-        };
-        anim.Start();
+            AnimatorUtil.FadeTo(_arrow, 0f, 140, 100);
+            AnimatorUtil.FadeIn(_spinner, 140, 0f, 100);
+            var arrow = _arrow;
+            PostDelayed(() =>
+            {
+                if (generation == _stateGeneration && _refreshing)
+                    arrow.Visibility = ViewStates.Gone;
+            }, AnimatorUtil.Ms(140, 100));
+        }
+        else
+        {
+            _arrow.Visibility = ViewStates.Gone;
+        }
+
+        // 松手后停在 44dp / 内容 26dp
+        var settle = AnimatorUtil.Ms(180, 100);
+        var fromPull = _pull;
+        if (settle <= 0 || !IsAttachedToWindow)
+        {
+            ApplyRefreshPull(UiKit.Dpf(44));
+        }
+        else
+        {
+            var settleAnim = ValueAnimator.OfFloat(fromPull, UiKit.Dpf(44));
+            settleAnim.SetDuration(settle);
+            settleAnim.SetInterpolator(AnimatorUtil.Decel1);
+            settleAnim.Update += (_, e) =>
+            {
+                ApplyRefreshPull((float)(e.Animation?.AnimatedValue ?? UiKit.Dpf(44)));
+            };
+            settleAnim.AnimationEnd += (_, _) =>
+            {
+                if (_pullAnimator == settleAnim)
+                    _pullAnimator = null;
+                AnimatorUtil.CancelAndDispose(settleAnim);
+            };
+            _pullAnimator = settleAnim;
+            settleAnim.Start();
+        }
+
+        RefreshOutcome outcome;
         try
         {
-            await _onRefresh();
+            outcome = await _onRefresh();
         }
         catch
         {
-            // 错误由页面状态条呈现
+            outcome = new RefreshOutcome(false, false, "刷新失败");
         }
-        finally
+
+        if (generation != _stateGeneration || !IsAttachedToWindow)
         {
-            _refreshing = false;
-            var back = ValueAnimator.OfFloat(_pull, 0f);
-            back.SetDuration(180);
-            back.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
-            back.Update += (_, e) =>
-            {
-                _pull = (float)(e.Animation?.AnimatedValue ?? 0f);
-                _indicator.Alpha = Math.Clamp(_pull / UiKit.Dpf(28), 0f, 1f);
-                _indicator.TranslationY = -UiKit.Dpf(52) + Math.Min(_pull, UiKit.Dpf(44));
-                _scroll.TranslationY = Math.Min(_pull, UiKit.Dpf(26));
-            };
-            back.AnimationEnd += (_, _) =>
-            {
-                _arrow.Visibility = ViewStates.Visible;
-                _spinner.Visibility = ViewStates.Gone;
-                _scroll.TranslationY = 0f;
-                _indicator.Alpha = 0f;
-                _indicator.TranslationY = -UiKit.Dpf(52);
-                back.Dispose();
-            };
-            back.Start();
+            if (generation == _stateGeneration)
+                ResetVisualState();
+            return;
         }
+
+        AnimateResult(outcome, generation);
+    }
+
+    private void AnimateResult(RefreshOutcome outcome, int generation)
+    {
+        AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+        _resultPhase = true;
+        _spinner.Visibility = ViewStates.Gone;
+        _arrow.Visibility = ViewStates.Gone;
+        _resultDot.Visibility = ViewStates.Visible;
+        _resultDot.Background = UiKit.RoundRect(outcome.Success ? Palette.Success : Palette.Danger, 999);
+        _label.SetTextColor(outcome.Success ? Palette.Success : Palette.Danger);
+        if (outcome.Success)
+            _label.Text = outcome.Empty ? "已是最新" : outcome.Message ?? $"已刷新 · {DateTime.Now:HH:mm}";
+        else
+            _label.Text = "刷新失败";
+        ApplyRefreshPull(UiKit.Dpf(44), 1f);
+        if (UiKit.MotionEnabled)
+            AnimatorUtil.FadeIn(_resultDot, 140, 0f, 100);
+
+        // 成功停留 500ms 后 180ms 收起；失败停留 300ms 后 600ms 收起。
+        // 低端机：结果文字停留 600ms 后直接收起；关闭动效：停留 600ms 后直接消失。
+        var holdMs = UiKit.MotionEnabled && !UiKit.LowEndDevice
+            ? (outcome.Success ? 500 : 300)
+            : 600;
+        var collapseMs = !UiKit.MotionEnabled
+            ? 0
+            : UiKit.LowEndDevice
+                ? 0
+                : (outcome.Success ? 180 : 600);
+
+        PostDelayed(() =>
+        {
+            if (generation != _stateGeneration)
+                return;
+            AnimateCollapse(collapseMs, generation);
+        }, holdMs);
+    }
+
+    private void AnimateCollapse(int duration, int generation)
+    {
+        AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+        if (duration <= 0 || !IsAttachedToWindow)
+        {
+            ResetVisualState();
+            return;
+        }
+
+        var anim = ValueAnimator.OfFloat(0f, 1f);
+        anim.SetDuration(duration);
+        anim.SetInterpolator(AnimatorUtil.Decel1);
+        anim.Update += (_, e) =>
+        {
+            var p = Math.Clamp((float)(e.Animation?.AnimatedValue ?? 1f), 0f, 1f);
+            _indicator.Alpha = 1f - p;
+            _indicator.TranslationY = -UiKit.Dpf(52) + UiKit.Dpf(44) * (1f - p);
+            _scroll.TranslationY = UiKit.Dpf(26) * (1f - p);
+        };
+        anim.AnimationEnd += (_, _) =>
+        {
+            if (_pullAnimator == anim)
+                _pullAnimator = null;
+            AnimatorUtil.CancelAndDispose(anim);
+        };
+        _pullAnimator = anim;
+        anim.Start();
+        // 状态收束用定时器提交，避免动画被打断后卡在收起中。
+        PostDelayed(() =>
+        {
+            if (generation != _stateGeneration)
+                return;
+            AnimatorUtil.CancelAndDispose(ref _pullAnimator);
+            ResetVisualState();
+        }, duration);
     }
 }
 

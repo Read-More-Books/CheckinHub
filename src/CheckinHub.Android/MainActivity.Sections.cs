@@ -19,6 +19,7 @@ public partial class MainActivity
         public FrameLayout Toggle = null!;
         public ImageView Chevron = null!;
         public bool Collapsed;
+        public int Generation;
     }
 
     private static readonly string[] OverviewSectionOrder =
@@ -39,6 +40,8 @@ public partial class MainActivity
 
     private static readonly string SectionCollapsedPrefix = "overview_section_collapsed_";
 
+    private TextView? _lastSectionBadgeView;
+
     private void InvalidateOverviewCache()
     {
         _overviewCacheRoot = null;
@@ -46,6 +49,7 @@ public partial class MainActivity
         _overviewCachePulse = null;
         _overviewCacheSignature = string.Empty;
         _overviewSections.Clear();
+        ResetOverviewLive();
     }
 
     private bool IsSectionCollapsed(string key)
@@ -73,7 +77,11 @@ public partial class MainActivity
 
     private LinearLayout BuildSectionHeader(
         string title, int iconRes, Color accent, string? badge, params View[] trailing)
-        => Hierarchy.BuildSectionHeaderRow(this, title, badge, iconRes, accent, trailing);
+    {
+        var header = Hierarchy.BuildSectionHeaderRow(this, title, badge, iconRes, accent, out var badgeView, trailing);
+        _lastSectionBadgeView = badgeView;
+        return header;
+    }
 
     /// <summary>
     /// 注册可折叠区块：折叠只切换 body 的可见性并持久化，不重建整页、不触发数据刷新。
@@ -100,25 +108,19 @@ public partial class MainActivity
             Chevron = chevron,
         };
 
-        void Apply(bool collapsed, bool persist)
-        {
-            section.Collapsed = collapsed;
-            body.Visibility = collapsed ? ViewStates.Gone : ViewStates.Visible;
-            chevron.Rotation = collapsed ? -90f : 0f;
-            wrap.ContentDescription = collapsed ? "展开区块" : "折叠区块";
-            if (persist)
-                SetSectionCollapsed(key, collapsed);
-        }
+        // 初始状态不播动画
+        section.Collapsed = IsSectionCollapsed(key);
+        body.Visibility = section.Collapsed ? ViewStates.Gone : ViewStates.Visible;
+        body.Alpha = section.Collapsed ? 0f : 1f;
+        chevron.Rotation = section.Collapsed ? -90f : 0f;
+        wrap.ContentDescription = section.Collapsed ? "展开区块" : "折叠区块";
 
-        Apply(IsSectionCollapsed(key), false);
         wrap.Click += (_, _) =>
         {
             UiKit.Haptic(chevron);
             var started = global::Android.OS.SystemClock.ElapsedRealtime();
-            Apply(!section.Collapsed, true);
+            ApplySectionCollapse(section, !section.Collapsed, persist: true);
             var elapsed = global::Android.OS.SystemClock.ElapsedRealtime() - started;
-            if (_page == AppPage.Overview)
-                _overviewCacheSignature = ComputeOverviewSignature();
             global::Android.Util.Log.Info("CheckinHubPerf",
                 $"SectionToggle key={key} collapsed={section.Collapsed} elapsed={elapsed}ms");
         };
@@ -129,17 +131,108 @@ public partial class MainActivity
         return section;
     }
 
+    /// <summary>
+    /// NV02 区块折叠/展开：展开淡入 160ms + 上移 4dp（-4dp→0）；收起 90ms 淡出后一次收起；
+    /// 箭头 180ms 旋转；不做高度补间；定时器提交可见性，不依赖动画结束回调。
+    /// </summary>
+    private void ApplySectionCollapse(CollapsibleSection section, bool collapsed, bool persist)
+    {
+        section.Collapsed = collapsed;
+        var body = section.Body;
+        var chevron = section.Chevron;
+        var wrap = section.Toggle;
+        wrap.ContentDescription = collapsed ? "展开区块" : "折叠区块";
+        if (persist)
+            SetSectionCollapsed(section.Key, collapsed);
+
+        var generation = ++section.Generation;
+        AnimatorUtil.CancelView(body);
+        AnimatorUtil.CancelView(chevron);
+        var targetRotation = collapsed ? -90f : 0f;
+        if (AnimatorUtil.FullMotion)
+        {
+            try
+            {
+                chevron.Animate()?.Rotation(targetRotation).SetDuration(180)
+                    .SetInterpolator(AnimatorUtil.Decel1).Start();
+            }
+            catch
+            {
+                chevron.Rotation = targetRotation;
+            }
+        }
+        else
+        {
+            chevron.Rotation = targetRotation;
+        }
+
+        if (!collapsed)
+        {
+            body.Visibility = ViewStates.Visible;
+            if (!UiKit.MotionEnabled)
+            {
+                body.Alpha = 1f;
+                body.TranslationY = 0f;
+            }
+            else if (UiKit.LowEndDevice)
+            {
+                body.Alpha = 0f;
+                body.TranslationY = 0f;
+                AnimatorUtil.FadeTo(body, 1f, 100, 100);
+            }
+            else
+            {
+                body.Alpha = 0f;
+                body.TranslationY = -UiKit.Dpf(4);
+                try
+                {
+                    body.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(160)
+                        .SetInterpolator(AnimatorUtil.Decel1).Start();
+                }
+                catch
+                {
+                    body.Alpha = 1f;
+                    body.TranslationY = 0f;
+                }
+            }
+
+            return;
+        }
+
+        if (!UiKit.MotionEnabled)
+        {
+            body.Visibility = ViewStates.Gone;
+            body.Alpha = 1f;
+            body.TranslationY = 0f;
+            return;
+        }
+
+        var duration = UiKit.LowEndDevice ? 100 : 90;
+        try
+        {
+            body.Animate()?.Alpha(0f).SetDuration(duration).SetInterpolator(AnimatorUtil.Decel1).Start();
+        }
+        catch
+        {
+            body.Alpha = 0f;
+        }
+
+        body.PostDelayed(() =>
+        {
+            if (IsDestroyed || section.Generation != generation || !section.Collapsed)
+                return;
+            AnimatorUtil.CancelView(body);
+            body.Visibility = ViewStates.Gone;
+            body.Alpha = 1f;
+            body.TranslationY = 0f;
+        }, duration);
+    }
+
     private void ExpandSection(string key)
     {
         if (!_collapsibleSections.TryGetValue(key, out var section) || !section.Collapsed)
             return;
-        section.Collapsed = false;
-        section.Body.Visibility = ViewStates.Visible;
-        section.Chevron.Rotation = 0f;
-        section.Toggle.ContentDescription = "折叠区块";
-        SetSectionCollapsed(key, false);
-        if (_page == AppPage.Overview)
-            _overviewCacheSignature = ComputeOverviewSignature();
+        ApplySectionCollapse(section, false, persist: true);
     }
 
     private void JumpToOverviewSection(string key)

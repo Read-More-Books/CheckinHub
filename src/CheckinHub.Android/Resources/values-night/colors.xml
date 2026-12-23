@@ -4,4 +4,8 @@
     <color name="accent">#5FE3CE</color>
     <color name="bg_dark">#060C10</color>
     <color name="accent_dark">#5FE3CE</color>
+    <!-- 夜间资源：日印图标 v3 深色（极光墨）背景基色 -->
+    <color name="ic_launcher_background">#0E252E</color>
+    <color name="ic_launcher_background_light">#F1F7F5</color>
+    <color name="ic_launcher_background_dark">#0E252E</color>
 </resources>

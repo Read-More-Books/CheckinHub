@@ -1,49 +1,86 @@
 using Android.Animation;
 using Android.Content;
 using Android.Graphics;
-using Android.Graphics.Drawables;
 using Android.Views;
-using Path = Android.Graphics.Path;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>启动首屏：极光铺开 · 日签落格（S1）与同构骨架（S2）。</summary>
+/// <summary>启动首屏：LM01 日印落定 + LM03 静态同构骨架（容器轻微呼吸）。</summary>
 public sealed class LaunchView : View
 {
-    private static readonly int[] DayPattern = { 1, 1, 0, 1, 1, 1, 1 };
-
     private readonly Paint _fill = new(PaintFlags.AntiAlias);
     private readonly Paint _stroke = new(PaintFlags.AntiAlias);
     private readonly Paint _text = new(PaintFlags.AntiAlias);
-    private readonly Bitmap? _logo;
+    private readonly Paint _bitmapPaint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
+    private readonly Typeface _sansBold = UiKit.Sans(true);
+    private readonly Typeface _sans = UiKit.Sans(false);
+    private readonly Typeface _mono = UiKit.Mono(false);
+    private readonly RectF _rect = new();
+    private readonly RectF _auroraDst = new();
+    private readonly Color _colBg;
+    private readonly Color _colSurface;
+    private readonly Color _colAccent;
+    private readonly Color _colAccentInk;
+    private readonly Color _colLineStrong;
+    private readonly Color _colText;
+    private readonly Color _colText2;
+    private readonly Color _colText3;
+    private readonly Color _colSkeleton;
+    private readonly string _dateText;
+    private Bitmap? _auroraBitmap;
     private ValueAnimator? _brandAnim;
-    private ValueAnimator? _shimmerAnim;
+    private ValueAnimator? _skeletonAnim;
+    private ValueAnimator? _fadeAnim;
     private float _t;
-    private float _shimmer;
+    private float _wordmarkAlpha = 1f;
+    private float _skeletonBreath = 1f;
     private bool _skeleton;
     private bool _motionEnabled = true;
     private string _caption = "正在整理今日日签";
 
+    private bool FullMotion => _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice;
+    private bool SettingOff => !_motionEnabled || !UiKit.MotionEnabled;
+
     public LaunchView(Context context) : base(context)
     {
-        _logo = BitmapFactory.DecodeResource(context.Resources, Resource.Drawable.app_icon);
+        _colBg = Palette.Bg;
+        _colSurface = Palette.Surface;
+        _colAccent = Palette.Accent;
+        _colAccentInk = Palette.AccentInk;
+        _colLineStrong = Palette.LineStrong;
+        _colText = Palette.Text;
+        _colText2 = Palette.Text2;
+        _colText3 = Palette.Text3;
+        _colSkeleton = Palette.Skeleton;
+        var now = DateTimeOffset.Now;
+        _dateText = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}";
         _stroke.SetStyle(Paint.Style.Stroke);
         _stroke.StrokeJoin = Paint.Join.Round;
         _stroke.StrokeCap = Paint.Cap.Round;
         Clickable = true;
         Focusable = false;
-        SetBackgroundColor(Palette.Bg);
+        SetBackgroundColor(_colBg);
     }
+
+    /// <summary>三档品牌帧时长：完整 520ms；低端机 300ms；关闭动效 160ms 静态帧。</summary>
+    public int BrandDurationMs => SettingOff ? 160 : UiKit.LowEndDevice ? 300 : 520;
 
     public void SetMotion(bool enabled)
     {
         _motionEnabled = enabled;
-        if (!enabled)
+        if (SettingOff || UiKit.LowEndDevice)
         {
             StopAnimators();
             _t = 1f;
-            _shimmer = 0.5f;
+            _wordmarkAlpha = 1f;
+            _skeletonBreath = 1f;
         }
+        else if (!_skeleton && _brandAnim == null)
+        {
+            _t = 1f;
+            _wordmarkAlpha = 1f;
+        }
+
         Invalidate();
     }
 
@@ -53,68 +90,141 @@ public sealed class LaunchView : View
         Invalidate();
     }
 
-    /// <summary>S1 极光铺开 + 品牌帧；动效关闭时静态显示 160ms 后进入下一步。</summary>
+    /// <summary>LM01 冷启动品牌帧：极光亮起 → 日印落定 → 字标/日期 → 七格日签依次落定。</summary>
     public void ShowBrand()
     {
         _skeleton = false;
         Alpha = 1f;
         Visibility = ViewStates.Visible;
         StopAnimators();
-        if (!_motionEnabled)
+        if (!FullMotion)
         {
             _t = 1f;
+            _wordmarkAlpha = 1f;
+            if (UiKit.MotionEnabled && _motionEnabled && UiKit.LowEndDevice)
+            {
+                // 低端机：静态品牌帧 + 仅字标 110ms alpha。
+                _wordmarkAlpha = 0f;
+                var word = ValueAnimator.OfFloat(0f, 1f);
+                word.SetDuration(110);
+                word.SetInterpolator(AnimatorUtil.Decel1);
+                word.Update += (_, e) =>
+                {
+                    _wordmarkAlpha = (float)(e.Animation?.AnimatedValue ?? 1f);
+                    Invalidate();
+                };
+                word.AnimationEnd += (_, _) =>
+                {
+                    if (_brandAnim == word)
+                        _brandAnim = null;
+                    AnimatorUtil.CancelAndDispose(word);
+                };
+                _brandAnim = word;
+                word.Start();
+            }
+
             Invalidate();
             return;
         }
 
         _t = 0f;
-        _brandAnim = ValueAnimator.OfFloat(0f, 1f);
-        _brandAnim.SetDuration(420);
-        _brandAnim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
-        _brandAnim.Update += (_, e) =>
+        _wordmarkAlpha = 0f;
+        var brand = ValueAnimator.OfFloat(0f, 1f);
+        brand.SetDuration(520);
+        brand.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        brand.Update += (_, e) =>
         {
             _t = (float)(e.Animation?.AnimatedValue ?? 1f);
             Invalidate();
         };
-        _brandAnim.Start();
+        brand.AnimationEnd += (_, _) =>
+        {
+            if (_brandAnim == brand)
+                _brandAnim = null;
+            AnimatorUtil.CancelAndDispose(brand);
+            if (Handle != IntPtr.Zero && _t < 1f)
+            {
+                _t = 1f;
+                _wordmarkAlpha = 1f;
+                Invalidate();
+            }
+        };
+        _brandAnim = brand;
+        brand.Start();
     }
 
-    /// <summary>S2 本地读取超过品牌帧仍未就绪时的同构骨架。</summary>
+    /// <summary>LM03 本地读取超过品牌帧仍未就绪：静态同构骨架，仅整块容器做 1.1s alpha 呼吸（完整模式）。</summary>
     public void ShowSkeleton()
     {
         _skeleton = true;
         _t = 1f;
         StopAnimators();
-        if (_motionEnabled)
+        if (FullMotion)
         {
-            _shimmer = 0f;
-            _shimmerAnim = ValueAnimator.OfFloat(0f, 1f);
-            _shimmerAnim.SetDuration(1250);
-            _shimmerAnim.RepeatCount = ValueAnimator.Infinite;
-            _shimmerAnim.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-            _shimmerAnim.Update += (_, e) =>
+            _skeletonBreath = 0.62f;
+            var breath = ValueAnimator.OfFloat(0f, 1f);
+            breath.SetDuration(1100);
+            breath.RepeatCount = ValueAnimator.Infinite;
+            breath.RepeatMode = ValueAnimatorRepeatMode.Reverse;
+            breath.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+            breath.Update += (_, e) =>
             {
-                _shimmer = (float)(e.Animation?.AnimatedValue ?? 0f);
+                var p = (float)(e.Animation?.AnimatedValue ?? 0f);
+                _skeletonBreath = 0.62f + 0.38f * p;
                 Invalidate();
             };
-            _shimmerAnim.Start();
+            _skeletonAnim = breath;
+            breath.Start();
         }
         else
         {
-            _shimmer = 0.5f;
+            _skeletonBreath = 1f;
         }
 
         Invalidate();
     }
 
+    /// <summary>LM02 启动页淡出：只动 alpha，由 BootAsync 用固定时长等待后移除。</summary>
+    public void BeginFadeOut(int durationMs)
+    {
+        AnimatorUtil.CancelAndDispose(ref _fadeAnim);
+        if (durationMs <= 0)
+        {
+            Alpha = 0f;
+            return;
+        }
+
+        var from = Alpha;
+        var fade = ValueAnimator.OfFloat(from, 0f);
+        fade.SetDuration(durationMs);
+        fade.SetInterpolator(AnimatorUtil.Decel1);
+        fade.Update += (_, e) =>
+        {
+            if (Handle != IntPtr.Zero)
+                Alpha = (float)(e.Animation?.AnimatedValue ?? 0f);
+        };
+        fade.AnimationEnd += (_, _) =>
+        {
+            if (_fadeAnim == fade)
+                _fadeAnim = null;
+            AnimatorUtil.CancelAndDispose(fade);
+        };
+        _fadeAnim = fade;
+        fade.Start();
+    }
+
     public void StopAnimators()
     {
-        _brandAnim?.Cancel();
-        _brandAnim?.Dispose();
-        _brandAnim = null;
-        _shimmerAnim?.Cancel();
-        _shimmerAnim?.Dispose();
-        _shimmerAnim = null;
+        AnimatorUtil.CancelAndDispose(ref _brandAnim);
+        AnimatorUtil.CancelAndDispose(ref _skeletonAnim);
+        AnimatorUtil.CancelAndDispose(ref _fadeAnim);
+    }
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        if (_auroraBitmap == null && Width > 0 && Height > 0)
+            EnsureAuroraBitmap(Width, Height);
     }
 
     protected override void OnDetachedFromWindow()
@@ -123,19 +233,93 @@ public sealed class LaunchView : View
         base.OnDetachedFromWindow();
     }
 
+    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+    {
+        base.OnSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && h > 0)
+            EnsureAuroraBitmap(w, h);
+    }
+
+    /// <summary>预渲染极光背景位图：每次尺寸变化只绘制一次，逐帧只画 bitmap（不再每帧 new Paint/Blur/Shader）。</summary>
+    private void EnsureAuroraBitmap(int w, int h)
+    {
+        if (w <= 0 || h <= 0)
+            return;
+        var scale = Math.Min(1f, 360f / Math.Max(w, h));
+        var bw = Math.Max(1, (int)(w * scale));
+        var bh = Math.Max(1, (int)(h * scale));
+        if (_auroraBitmap != null && _auroraBitmap.Width == bw && _auroraBitmap.Height == bh)
+            return;
+        try
+        {
+            var old = _auroraBitmap;
+            _auroraBitmap = Bitmap.CreateBitmap(bw, bh, Bitmap.Config.Argb8888!);
+            old?.Recycle();
+            using var canvas = new Canvas(_auroraBitmap);
+            using var paint = new Paint(PaintFlags.AntiAlias);
+            float cx = bw / 2f;
+            float cy = bh * 0.46f;
+
+            DrawBlob(canvas, paint, cx - bw * 0.26f, cy - bh * 0.12f, bw * 0.62f,
+                Palette.Alpha(Palette.AuroraBlobTeal, 0.16f));
+            DrawBlob(canvas, paint, cx + bw * 0.32f, cy + bh * 0.03f, bw * 0.56f,
+                Palette.Alpha(Palette.AuroraBlobSky, 0.11f));
+            DrawBlob(canvas, paint, cx - bw * 0.06f, cy + bh * 0.24f, bw * 0.6f,
+                Palette.Alpha(Palette.AuroraBlobAmber, 0.08f));
+
+            // 预渲染静态光带（启动帧里只做 alpha 0→1 + scaleX .92→1）
+            canvas.Save();
+            canvas.Rotate(-14f, cx, cy);
+            var half = bw * 0.54f;
+            var band = new RectF(cx - half, cy - bh * 0.085f, cx + half, cy + bh * 0.085f);
+            using (var bandPaint = new Paint(PaintFlags.AntiAlias))
+            {
+                bandPaint.SetShader(new LinearGradient(band.Left, 0, band.Right, 0,
+                    new[]
+                    {
+                        Color.Transparent.ToArgb(),
+                        Palette.Alpha(Palette.AuroraBlobTeal, 0.20f).ToArgb(),
+                        Palette.Alpha(Palette.AuroraBlobSky, 0.14f).ToArgb(),
+                        Color.Transparent.ToArgb(),
+                    },
+                    new[] { 0f, 0.35f, 0.68f, 1f }, Shader.TileMode.Clamp!));
+                bandPaint.SetMaskFilter(new BlurMaskFilter(Math.Max(1f, bw * 0.03f), BlurMaskFilter.Blur.Normal));
+                canvas.DrawRoundRect(band, bh * 0.085f, bh * 0.085f, bandPaint);
+            }
+
+            canvas.Restore();
+            _auroraDst.Set(0, 0, w, h);
+        }
+        catch
+        {
+            _auroraBitmap = null;
+        }
+    }
+
+    private static void DrawBlob(Canvas canvas, Paint paint, float cx, float cy, float radius, Color color)
+    {
+        paint.SetShader(new RadialGradient(cx, cy, Math.Max(1f, radius),
+            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() },
+            new[] { 0f, 1f }, Shader.TileMode.Clamp!));
+        canvas.DrawCircle(cx, cy, radius, paint);
+        paint.SetShader(null);
+    }
+
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
         if (Width <= 0 || Height <= 0)
             return;
-        canvas.DrawColor(Palette.Bg);
+        canvas.DrawColor(_colBg);
+        if (_auroraBitmap == null)
+            EnsureAuroraBitmap(Width, Height);
         if (_skeleton)
             DrawSkeleton(canvas);
         else
             DrawBrand(canvas);
     }
 
-    // ---------------- S1 品牌帧 ----------------
+    // ---------------- LM01 品牌帧 ----------------
 
     private void DrawBrand(Canvas canvas)
     {
@@ -143,129 +327,140 @@ public sealed class LaunchView : View
         float h = Height;
         float cx = w / 2f;
         float cy = h * 0.46f;
-        float t = _motionEnabled ? Math.Clamp(_t, 0f, 1f) : 1f;
+        float elapsedMs = _t * 520f;
 
-        DrawBlob(canvas, cx - w * 0.26f, cy - h * 0.12f, w * 0.62f, Palette.Alpha(Palette.AuroraBlobTeal, 0.16f * t));
-        DrawBlob(canvas, cx + w * 0.32f, cy + h * 0.03f, w * 0.56f, Palette.Alpha(Palette.AuroraBlobSky, 0.11f * t));
-        DrawBlob(canvas, cx - w * 0.06f, cy + h * 0.24f, w * 0.6f, Palette.Alpha(Palette.AuroraBlobAmber, 0.08f * t));
-
-        canvas.Save();
-        canvas.Rotate(-14f, cx, cy);
-        float bandHalf = w * (0.12f + 0.42f * t);
-        var band = new RectF(cx - bandHalf, cy - UiKit.Dpf(30), cx + bandHalf, cy + UiKit.Dpf(30));
-        using (var bandPaint = new Paint(PaintFlags.AntiAlias))
+        // 0–180ms 极光亮起：静态位图 alpha 0→1 + scaleX .92→1
+        float auroraT = FullMotion ? EaseOut(Local(elapsedMs, 0f, 180f)) : 1f;
+        if (_auroraBitmap != null && _auroraBitmap.Width > 0)
         {
-            bandPaint.SetShader(new LinearGradient(band.Left, 0, band.Right, 0,
-                new[]
-                {
-                    Color.Transparent.ToArgb(),
-                    Palette.Alpha(Palette.AuroraBlobTeal, 0.20f * t).ToArgb(),
-                    Palette.Alpha(Palette.AuroraBlobSky, 0.14f * t).ToArgb(),
-                    Color.Transparent.ToArgb(),
-                },
-                new[] { 0f, 0.35f, 0.68f, 1f }, Shader.TileMode.Clamp!));
-            bandPaint.SetMaskFilter(new BlurMaskFilter(UiKit.Dpf(22), BlurMaskFilter.Blur.Normal));
-            canvas.DrawRoundRect(band, UiKit.Dpf(30), UiKit.Dpf(30), bandPaint);
+            if (_auroraDst.Width() <= 0)
+                _auroraDst.Set(0, 0, w, h);
+            _bitmapPaint.Alpha = (int)(255 * Math.Clamp(auroraT, 0f, 1f));
+            var sx = 0.92f + 0.08f * auroraT;
+            canvas.Save();
+            canvas.Scale(sx, 1f, cx, cy);
+            canvas.DrawBitmap(_auroraBitmap, null, _auroraDst, _bitmapPaint);
+            canvas.Restore();
+            _bitmapPaint.Alpha = 255;
         }
 
-        canvas.Restore();
+        // 80–280ms 日印落定：外框 alpha + scale .92→1；中横 180ms 描出；下格随后微亮
+        float dayT = FullMotion ? EaseOut(Local(elapsedMs, 80f, 280f)) : 1f;
+        float frameAlpha = FullMotion ? Local(elapsedMs, 80f, 280f) : 1f;
+        float dayScale = 0.92f + 0.08f * dayT;
+        float barProgress = FullMotion ? EaseOut(Local(elapsedMs, 80f, 260f)) : 1f;
+        float settleProgress = FullMotion ? EaseOut(Local(elapsedMs, 120f, 300f)) : 1f;
+        float dayAlpha = FullMotion ? Math.Clamp(Local(elapsedMs, 80f, 240f), 0f, 1f) : 1f;
+        float dayCenterY = h * 0.40f;
+        float dayVisible = UiKit.Dpf(94);
+        DaymarkArt.Draw(canvas, cx, dayCenterY, dayVisible,
+            alpha: dayAlpha,
+            scale: dayScale,
+            frameProgress: frameAlpha,
+            barProgress: barProgress,
+            settleProgress: settleProgress,
+            bloomAlpha: FullMotion ? Local(elapsedMs, 80f, 280f) : 1f);
 
-        float logoTop = cy - UiKit.Dpf(98);
-        float logoSize = UiKit.Dpf(56);
-        if (_logo != null)
-        {
-            var logoRect = new RectF(cx - logoSize / 2f, logoTop, cx + logoSize / 2f, logoTop + logoSize);
-            using var logoPaint = new Paint(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
-            canvas.DrawBitmap(_logo, null, logoRect, logoPaint);
-        }
+        // 140–320ms 字标 / 日期淡入上移 6dp
+        float wordT;
+        if (FullMotion)
+            wordT = EaseOut(Local(elapsedMs, 140f, 320f));
+        else if (UiKit.MotionEnabled && _motionEnabled && UiKit.LowEndDevice)
+            wordT = _wordmarkAlpha;
+        else
+            wordT = 1f;
 
-        int textAlpha = (int)(255 * Math.Clamp(t * 2.2f, 0f, 1f));
-        float wordBaseline = logoTop + logoSize + UiKit.Dpf(28);
-        DrawWordmark(canvas, cx, wordBaseline, textAlpha);
+        float wordOffset = FullMotion ? (1f - wordT) * UiKit.Dpf(6) : 0f;
+        float wordBaseline = dayCenterY + dayVisible * 0.30f + UiKit.Dpf(28) + wordOffset;
+        DrawWordmark(canvas, cx, wordBaseline, (int)(255 * Math.Clamp(wordT, 0f, 1f)));
 
-        _text.Alpha = (int)(255 * Math.Clamp((t - 0.12f) * 2.4f, 0f, 1f));
-        _text.SetTypeface(UiKit.Mono(false));
+        _text.Alpha = (int)(255 * Math.Clamp(wordT, 0f, 1f));
+        _text.SetTypeface(_mono);
         _text.TextSize = UiKit.Dpf(11f);
-        _text.Color = Palette.Text3;
+        _text.Color = _colText3;
         _text.TextAlign = Paint.Align.Center;
-        var now = DateTimeOffset.Now;
-        canvas.DrawText($"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}", cx, wordBaseline + UiKit.Dpf(22), _text);
+        canvas.DrawText(_dateText, cx, wordBaseline + UiKit.Dpf(22), _text);
 
-        _text.SetTypeface(UiKit.Sans(false));
+        _text.SetTypeface(_sans);
         _text.TextSize = UiKit.Dpf(11.5f);
-        _text.Color = Palette.Text2;
+        _text.Color = _colText2;
         float captionBaseline = wordBaseline + UiKit.Dpf(62);
         canvas.DrawText(_caption, cx, captionBaseline, _text);
         _text.Alpha = 255;
 
-        // 七格日签逐格落定
+        // 260–520ms 七格日签依次落定（每格 scale .92→1 + 上移 4dp）
         float cellW = UiKit.Dpf(18);
         float cellH = UiKit.Dpf(24);
         float gap = UiKit.Dpf(6);
         float totalW = 7 * cellW + 6 * gap;
         float startX = cx - totalW / 2f;
         float top = captionBaseline + UiKit.Dpf(18);
+        var todayIndex = ((int)DateTime.Today.DayOfWeek + 6) % 7;
         for (var i = 0; i < 7; i++)
         {
-            float localT = _motionEnabled ? Math.Clamp((t - (0.18f + i * 0.08f)) / 0.24f, 0f, 1f) : 1f;
+            float localT = FullMotion ? Local(elapsedMs, 240f + i * 24f, 100f) : 1f;
             if (localT <= 0f)
                 continue;
-            float x = startX + i * (cellW + gap);
-            float y = top + (1f - localT) * UiKit.Dpf(5);
-            var rect = new RectF(x, y, x + cellW, y + cellH);
-            var isToday = i == 6;
-            var on = DayPattern[i] == 1;
-            int alpha = (int)(255 * localT);
+            float eased = EaseOut(localT);
+            float scale = 0.92f + 0.08f * eased;
+            float x = startX + i * (cellW + gap) + cellW * (1f - scale) / 2f;
+            float y = top + (1f - localT) * UiKit.Dpf(4) + cellH * (1f - scale) / 2f;
+            float cw = cellW * scale;
+            float ch = cellH * scale;
+            _rect.Set(x, y, x + cw, y + ch);
+            var isToday = i == todayIndex;
             Color fill;
             Color stroke;
             Color checkColor;
             if (isToday)
             {
-                fill = Palette.Alpha(Palette.Accent, localT);
+                fill = Palette.Alpha(_colAccent, eased);
                 stroke = fill;
-                checkColor = Palette.Alpha(Palette.AccentInk, localT);
-            }
-            else if (on)
-            {
-                fill = Palette.Alpha(Palette.AccentSoft, localT);
-                stroke = Palette.Alpha(Palette.Accent, localT);
-                checkColor = Palette.Alpha(Palette.Accent, localT);
+                checkColor = Palette.Alpha(_colAccentInk, eased);
             }
             else
             {
-                fill = Palette.Alpha(Palette.Surface, localT);
-                stroke = Palette.Alpha(Palette.LineStrong, localT);
+                fill = Palette.Alpha(_colSurface, eased);
+                stroke = Palette.Alpha(_colLineStrong, eased);
                 checkColor = Color.Transparent;
             }
 
-            DrawRoundedRect(canvas, rect, UiKit.Dpf(4.5f), fill, stroke, UiKit.Dpf(1));
-            if (on)
+            _fill.Color = fill;
+            _fill.SetStyle(Paint.Style.Fill);
+            canvas.DrawRoundRect(_rect, UiKit.Dpf(4.5f), UiKit.Dpf(4.5f), _fill);
+            _stroke.Color = stroke;
+            _stroke.StrokeWidth = UiKit.Dpf(1);
+            _stroke.StrokeCap = Paint.Cap.Butt;
+            canvas.DrawRoundRect(_rect, UiKit.Dpf(4.5f), UiKit.Dpf(4.5f), _stroke);
+            if (isToday)
             {
-                using var check = new Paint(PaintFlags.AntiAlias);
-                check.Color = checkColor;
-                check.SetStyle(Paint.Style.Stroke);
-                check.StrokeWidth = UiKit.Dpf(1.8f);
-                check.StrokeCap = Paint.Cap.Round;
-                check.StrokeJoin = Paint.Join.Round;
-                using var path = new Path();
-                float mx = rect.Left + cellW * 0.26f;
-                float my = rect.Top + cellH * 0.54f;
-                path.MoveTo(mx, my);
-                path.LineTo(rect.Left + cellW * 0.44f, my + cellH * 0.16f);
-                path.LineTo(rect.Left + cellW * 0.76f, rect.Top + cellH * 0.34f);
-                canvas.DrawPath(path, check);
-            }
-
-            if (alpha < 255)
-            {
-                // alpha already applied per color; nothing else required
+                _stroke.Color = checkColor;
+                _stroke.StrokeWidth = UiKit.Dpf(1.8f);
+                _stroke.StrokeCap = Paint.Cap.Round;
+                float mx = _rect.Left + cw * 0.26f;
+                float my = _rect.Top + ch * 0.54f;
+                canvas.DrawLine(mx, my, _rect.Left + cw * 0.44f, my + ch * 0.16f, _stroke);
+                canvas.DrawLine(_rect.Left + cw * 0.44f, my + ch * 0.16f, _rect.Left + cw * 0.76f, _rect.Top + ch * 0.34f, _stroke);
             }
         }
     }
 
+    private static float Local(float elapsedMs, float startMs, float durationMs)
+    {
+        if (durationMs <= 0f)
+            return elapsedMs >= startMs ? 1f : 0f;
+        return Math.Clamp((elapsedMs - startMs) / durationMs, 0f, 1f);
+    }
+
+    private static float EaseOut(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return 1f - (1f - t) * (1f - t) * (1f - t);
+    }
+
     private void DrawWordmark(Canvas canvas, float cx, float baseline, int alpha)
     {
-        _text.SetTypeface(UiKit.Sans(true));
+        _text.SetTypeface(_sansBold);
         _text.TextSize = UiKit.Dpf(22f);
         _text.TextAlign = Paint.Align.Left;
         const string left = "Checkin";
@@ -274,15 +469,15 @@ public sealed class LaunchView : View
         float rw = _text.MeasureText(right);
         float start = cx - (lw + rw) / 2f;
         _text.Alpha = alpha;
-        _text.Color = Palette.Text;
+        _text.Color = _colText;
         canvas.DrawText(left, start, baseline, _text);
-        _text.Color = Palette.Accent;
+        _text.Color = _colAccent;
         canvas.DrawText(right, start + lw, baseline, _text);
         _text.Alpha = 255;
         _text.TextAlign = Paint.Align.Center;
     }
 
-    // ---------------- S2 同构骨架 ----------------
+    // ---------------- LM03 同构骨架 ----------------
 
     private void DrawSkeleton(Canvas canvas)
     {
@@ -290,77 +485,72 @@ public sealed class LaunchView : View
         float left = UiKit.Dpf(16);
         float cardW = Math.Max(UiKit.Dpf(200), w - UiKit.Dpf(32));
         float top = UiKit.Dpf(16);
-        float phase = _motionEnabled ? _shimmer : 0.5f;
+        var breath = Math.Clamp(_skeletonBreath, 0.62f, 1f);
 
         // 顶部栏骨架
-        FillCircle(canvas, left + UiKit.Dpf(16), top + UiKit.Dpf(18), UiKit.Dpf(15), SkeletonColor(0, phase));
-        DrawBar(canvas, left + UiKit.Dpf(42), top + UiKit.Dpf(12), UiKit.Dpf(112), UiKit.Dpf(9), 1, phase);
-        DrawBar(canvas, w - left - UiKit.Dpf(46), top + UiKit.Dpf(12), UiKit.Dpf(46), UiKit.Dpf(9), 2, phase);
+        FillCircle(canvas, left + UiKit.Dpf(16), top + UiKit.Dpf(18), UiKit.Dpf(15), SkeletonColor(breath));
+        DrawBar(canvas, left + UiKit.Dpf(42), top + UiKit.Dpf(12), UiKit.Dpf(112), UiKit.Dpf(9), breath);
+        DrawBar(canvas, w - left - UiKit.Dpf(46), top + UiKit.Dpf(12), UiKit.Dpf(46), UiKit.Dpf(9), breath);
 
         // 日签卡骨架
         float dayTop = top + UiKit.Dpf(52);
         float dayH = UiKit.Dpf(128);
-        var dayRect = new RectF(left, dayTop, left + cardW, dayTop + dayH);
-        DrawRoundedRect(canvas, dayRect, UiKit.Dpf(16), Palette.Surface, Palette.Line, UiKit.Dpf(1));
-        FillCircle(canvas, left + UiKit.Dpf(14) + UiKit.Dpf(28), dayTop + UiKit.Dpf(14) + UiKit.Dpf(28), UiKit.Dpf(27), SkeletonColor(3, phase));
-        DrawBar(canvas, left + UiKit.Dpf(82), dayTop + UiKit.Dpf(18), cardW * 0.38f, UiKit.Dpf(10), 4, phase);
-        DrawBar(canvas, left + UiKit.Dpf(82), dayTop + UiKit.Dpf(36), cardW * 0.26f, UiKit.Dpf(8), 5, phase);
+        _rect.Set(left, dayTop, left + cardW, dayTop + dayH);
+        DrawRoundedRect(canvas, _rect, UiKit.Dpf(16), _colSurface, Palette.Alpha(_colLineStrong, 0.5f * breath), UiKit.Dpf(1));
+        FillCircle(canvas, left + UiKit.Dpf(14) + UiKit.Dpf(28), dayTop + UiKit.Dpf(14) + UiKit.Dpf(28), UiKit.Dpf(27), SkeletonColor(breath));
+        DrawBar(canvas, left + UiKit.Dpf(82), dayTop + UiKit.Dpf(18), cardW * 0.38f, UiKit.Dpf(10), breath);
+        DrawBar(canvas, left + UiKit.Dpf(82), dayTop + UiKit.Dpf(36), cardW * 0.26f, UiKit.Dpf(8), breath);
         float cellW = UiKit.Dpf(12);
         float gap = UiKit.Dpf(3);
         float cellsStart = left + cardW - UiKit.Dpf(16) - (7 * cellW + 6 * gap);
         for (var i = 0; i < 7; i++)
         {
-            float settle = _motionEnabled ? Math.Clamp((phase * 2.2f) - i * 0.08f, 0.2f, 1f) : 1f;
-            var cell = new RectF(cellsStart + i * (cellW + gap), dayTop + UiKit.Dpf(18) + (1f - settle) * UiKit.Dpf(4),
-                cellsStart + i * (cellW + gap) + cellW, dayTop + UiKit.Dpf(18) + (1f - settle) * UiKit.Dpf(4) + UiKit.Dpf(18));
-            DrawRoundedRect(canvas, cell, UiKit.Dpf(4.5f), SkeletonColor(i + 6, phase), null, 0);
+            _rect.Set(cellsStart + i * (cellW + gap), dayTop + UiKit.Dpf(18),
+                cellsStart + i * (cellW + gap) + cellW, dayTop + UiKit.Dpf(18) + UiKit.Dpf(18));
+            DrawRoundedRect(canvas, _rect, UiKit.Dpf(4.5f), SkeletonColor(breath), null, 0);
         }
 
-        DrawBar(canvas, left + UiKit.Dpf(16), dayTop + UiKit.Dpf(88), cardW * 0.58f, UiKit.Dpf(7), 7, phase);
+        DrawBar(canvas, left + UiKit.Dpf(16), dayTop + UiKit.Dpf(88), cardW * 0.58f, UiKit.Dpf(7), breath);
         for (var i = 0; i < 4; i++)
         {
             float sx = left + UiKit.Dpf(16) + i * (cardW - UiKit.Dpf(32)) / 4f;
-            FillCircle(canvas, sx + UiKit.Dpf(3), dayTop + UiKit.Dpf(110), UiKit.Dpf(3), SkeletonColor(i + 8, phase));
-            DrawBar(canvas, sx + UiKit.Dpf(11), dayTop + UiKit.Dpf(106), UiKit.Dpf(30), UiKit.Dpf(7), i + 10, phase);
+            FillCircle(canvas, sx + UiKit.Dpf(3), dayTop + UiKit.Dpf(110), UiKit.Dpf(3), SkeletonColor(breath));
+            DrawBar(canvas, sx + UiKit.Dpf(11), dayTop + UiKit.Dpf(106), UiKit.Dpf(30), UiKit.Dpf(7), breath);
         }
 
         // 账号面板骨架
         float panelTop = dayTop + dayH + UiKit.Dpf(12);
         float panelH = UiKit.Dpf(190);
-        var panelRect = new RectF(left, panelTop, left + cardW, panelTop + panelH);
-        DrawRoundedRect(canvas, panelRect, UiKit.Dpf(16), Palette.Surface, Palette.Line, UiKit.Dpf(1));
+        _rect.Set(left, panelTop, left + cardW, panelTop + panelH);
+        DrawRoundedRect(canvas, _rect, UiKit.Dpf(16), _colSurface, Palette.Alpha(_colLineStrong, 0.5f * breath), UiKit.Dpf(1));
         for (var i = 0; i < 3; i++)
         {
             float rowTop = panelTop + UiKit.Dpf(22) + i * UiKit.Dpf(56);
-            DrawRoundedRect(canvas, new RectF(left + UiKit.Dpf(14), rowTop, left + UiKit.Dpf(14) + UiKit.Dpf(24), rowTop + UiKit.Dpf(24)),
-                UiKit.Dpf(7), SkeletonColor(12 + i, phase), null, 0);
-            DrawBar(canvas, left + UiKit.Dpf(48), rowTop + UiKit.Dpf(2), cardW * 0.42f, UiKit.Dpf(9), 14 + i, phase);
-            DrawBar(canvas, left + UiKit.Dpf(48), rowTop + UiKit.Dpf(16), cardW * 0.56f, UiKit.Dpf(7), 17 + i, phase);
-            DrawRoundedRect(canvas, new RectF(left + cardW - UiKit.Dpf(16) - UiKit.Dpf(48), rowTop + UiKit.Dpf(4),
-                    left + cardW - UiKit.Dpf(16), rowTop + UiKit.Dpf(4) + UiKit.Dpf(18)),
-                UiKit.Dpf(9), SkeletonColor(20 + i, phase), null, 0);
+            _rect.Set(left + UiKit.Dpf(14), rowTop, left + UiKit.Dpf(14) + UiKit.Dpf(24), rowTop + UiKit.Dpf(24));
+            DrawRoundedRect(canvas, _rect, UiKit.Dpf(7), SkeletonColor(breath), null, 0);
+            DrawBar(canvas, left + UiKit.Dpf(48), rowTop + UiKit.Dpf(2), cardW * 0.42f, UiKit.Dpf(9), breath);
+            DrawBar(canvas, left + UiKit.Dpf(48), rowTop + UiKit.Dpf(16), cardW * 0.56f, UiKit.Dpf(7), breath);
+            _rect.Set(left + cardW - UiKit.Dpf(16) - UiKit.Dpf(48), rowTop + UiKit.Dpf(4),
+                left + cardW - UiKit.Dpf(16), rowTop + UiKit.Dpf(4) + UiKit.Dpf(18));
+            DrawRoundedRect(canvas, _rect, UiKit.Dpf(9), SkeletonColor(breath), null, 0);
         }
 
-        _text.SetTypeface(UiKit.Sans(false));
+        _text.SetTypeface(_sans);
         _text.TextSize = UiKit.Dpf(10.5f);
-        _text.Color = Palette.Text3;
+        _text.Color = _colText3;
+        _text.Alpha = (int)(255 * breath);
         _text.TextAlign = Paint.Align.Center;
-        _text.Alpha = 255;
         canvas.DrawText("正在载入本地数据…", w / 2f, panelTop + panelH + UiKit.Dpf(26), _text);
+        _text.Alpha = 255;
     }
 
-    private Color SkeletonColor(int index, float phase)
-    {
-        if (!_motionEnabled)
-            return Palette.Alpha(Palette.Skeleton, 0.82f);
-        float wave = 0.5f + 0.5f * (float)Math.Sin(phase * Math.PI * 2f - index * 0.55f);
-        return Palette.Alpha(Palette.Skeleton, 0.55f + 0.38f * wave);
-    }
+    private Color SkeletonColor(float breath)
+        => Palette.Alpha(_colSkeleton, 0.82f * breath);
 
-    private void DrawBar(Canvas canvas, float left, float top, float width, float height, int index, float phase)
+    private void DrawBar(Canvas canvas, float left, float top, float width, float height, float breath)
     {
-        var rect = new RectF(left, top, left + width, top + height);
-        DrawRoundedRect(canvas, rect, height / 2f, SkeletonColor(index, phase), null, 0);
+        _rect.Set(left, top, left + width, top + height);
+        DrawRoundedRect(canvas, _rect, height / 2f, SkeletonColor(breath), null, 0);
     }
 
     private void FillCircle(Canvas canvas, float cx, float cy, float radius, Color color)
@@ -382,15 +572,6 @@ public sealed class LaunchView : View
             _stroke.StrokeWidth = strokeWidth;
             canvas.DrawRoundRect(rect, radius, radius, _stroke);
         }
-    }
-
-    private void DrawBlob(Canvas canvas, float cx, float cy, float radius, Color color)
-    {
-        using var paint = new Paint(PaintFlags.AntiAlias);
-        paint.SetShader(new RadialGradient(cx, cy, Math.Max(1f, radius),
-            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() },
-            new[] { 0f, 1f }, Shader.TileMode.Clamp!));
-        canvas.DrawCircle(cx, cy, radius, paint);
     }
 
     private static string WeekName(DayOfWeek day) => day switch

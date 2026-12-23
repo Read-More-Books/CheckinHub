@@ -23,6 +23,8 @@ public sealed class SideNavItemView : FrameLayout
 {
     private readonly SideNavVariant _variant;
     private readonly bool _active;
+    private View? _indicatorBar;
+    private ValueAnimator? _bgAnimator;
 
     public SideNavItemView(
         Context context,
@@ -63,6 +65,35 @@ public sealed class SideNavItemView : FrameLayout
             ? UiKit.RoundRect(Palette.AccentSoft, radius, Palette.Alpha(Palette.Accent, 0.18f), 1)
             : UiKit.RoundRect(Color.Transparent, radius);
         Background = UiKit.Ripple(content, active ? Palette.AccentSoft : Palette.InkAlpha(18), radius);
+        if (active && motion && UiKit.MotionEnabled)
+        {
+            // NV01：选中底色 160ms 交叉淡入；指示条 scaleY .6→1 180ms（pivot 底部）；低端机仅 100ms alpha。
+            AnimatorUtil.FadeDrawableIn(Background, 160, 100);
+            var bar = _indicatorBar;
+            if (bar != null && AnimatorUtil.FullMotion)
+            {
+                bar.ScaleY = 0.6f;
+                var pivot = UiKit.Dpf(variant == SideNavVariant.Rail ? 18f : 20f);
+                bar.PivotX = 0f;
+                bar.PivotY = pivot;
+                var target = bar;
+                Post(() =>
+                {
+                    if (!target.IsAttachedToWindow)
+                        return;
+                    AnimatorUtil.CancelView(target);
+                    target.Animate()?.ScaleY(1f).SetDuration(180).SetInterpolator(AnimatorUtil.Decel1).Start();
+                });
+            }
+        }
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        AnimatorUtil.CancelAndDispose(ref _bgAnimator);
+        if (_indicatorBar != null)
+            AnimatorUtil.CancelView(_indicatorBar);
+        base.OnDetachedFromWindow();
     }
 
     private void BuildRail(Context context, string title, int count, bool active, Community? community, int vectorIconRes, float radius)
@@ -100,6 +131,7 @@ public sealed class SideNavItemView : FrameLayout
         {
             var bar = new View(context);
             bar.SetBackgroundColor(Palette.Accent);
+            _indicatorBar = bar;
             AddView(bar, new LayoutParams(UiKit.Dp(3), UiKit.Dp(18))
             {
                 Gravity = GravityFlags.Left | GravityFlags.CenterVertical,
@@ -128,6 +160,7 @@ public sealed class SideNavItemView : FrameLayout
         var bar = new View(context);
         bar.SetBackgroundColor(Palette.Accent);
         bar.Visibility = active ? ViewStates.Visible : ViewStates.Invisible;
+        _indicatorBar = bar;
         row.AddView(bar, new LinearLayout.LayoutParams(UiKit.Dp(3), UiKit.Dp(20)) { RightMargin = UiKit.Dp(8) });
 
         View icon;
@@ -179,14 +212,19 @@ public sealed class SideNavItemView : FrameLayout
     }
 }
 
-/// <summary>顶栏忙碌指示线：动效开启时循环滑动，关闭时静态半透明细条。</summary>
+/// <summary>顶栏 / 校验 / 签到忙碌指示线：完整模式 1150ms 循环滑动；低端机与关闭动效显示静态 45% 细条。</summary>
 public sealed class IndeterminateLineView : View
 {
     private readonly Paint _paint = new(PaintFlags.AntiAlias);
+    private readonly RectF _rect = new();
     private ValueAnimator? _animator;
     private float _phase;
     private bool _running;
+    private bool _visible;
     private bool _motionEnabled = true;
+    private int _fadeGeneration;
+    private bool _attached;
+    private bool _windowVisible = true;
 
     public IndeterminateLineView(Context context) : base(context)
     {
@@ -194,56 +232,147 @@ public sealed class IndeterminateLineView : View
 
     public void SetState(bool running, bool motionEnabled)
     {
+        var wasShowing = _running && _visible;
         _running = running;
         _motionEnabled = motionEnabled;
-        if (running && motionEnabled)
-            Start();
-        else
+        _fadeGeneration++;
+        if (running)
+        {
+            _visible = true;
+            if (motionEnabled && _attached && _windowVisible)
+                Start();
+            else
+                Stop();
+            // CK01 顶线 160ms 淡入只在进入运行态时播一次；重复状态刷新不再重置透明度，避免顶线闪烁。
+            if (!wasShowing)
+            {
+                if (AnimatorUtil.FullMotion && motionEnabled)
+                {
+                    AnimatorUtil.CancelView(this);
+                    Alpha = Math.Min(Alpha, 0.01f);
+                    try
+                    {
+                        Animate()?.Alpha(1f).SetDuration(160).SetInterpolator(AnimatorUtil.Decel1).Start();
+                    }
+                    catch
+                    {
+                        Alpha = 1f;
+                    }
+                }
+                else
+                {
+                    AnimatorUtil.CancelView(this);
+                    Alpha = 1f;
+                }
+            }
+            else if (!motionEnabled)
+            {
+                // 运行中切到低端/关闭：立即落为静态 45% 细条。
+                AnimatorUtil.CancelView(this);
+                Alpha = 1f;
+            }
+
+            Invalidate();
+            return;
+        }
+
+        // 停止：完整模式 140ms 淡出后一次收起；低端/关闭立即隐藏。
+        if (!_visible)
+        {
             Stop();
+            Invalidate();
+            return;
+        }
+
+        if (!AnimatorUtil.FullMotion || !motionEnabled)
+        {
+            Stop();
+            _visible = false;
+            AnimatorUtil.CancelView(this);
+            Alpha = 1f;
+            Invalidate();
+            return;
+        }
+
+        var generation = _fadeGeneration;
+        Stop();
+        AnimatorUtil.CancelView(this);
+        try
+        {
+            Animate()?.Alpha(0f).SetDuration(140).SetInterpolator(AnimatorUtil.Decel1).Start();
+        }
+        catch
+        {
+            _visible = false;
+            Alpha = 1f;
+        }
+
+        PostDelayed(() =>
+        {
+            if (generation != _fadeGeneration || _running)
+                return;
+            _visible = false;
+            AnimatorUtil.CancelView(this);
+            Alpha = 1f;
+            Invalidate();
+        }, 140);
         Invalidate();
     }
 
     private void Start()
     {
-        if (_animator != null)
+        if (_animator != null || !_motionEnabled)
             return;
-        _animator = ValueAnimator.OfFloat(0f, 1f);
-        _animator.SetDuration(1150);
-        _animator.RepeatCount = ValueAnimator.Infinite;
-        _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _animator.Update += (_, e) =>
+        var animator = ValueAnimator.OfFloat(0f, 1f);
+        animator.SetDuration(1150);
+        animator.RepeatCount = ValueAnimator.Infinite;
+        animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+        animator.Update += (_, e) =>
         {
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
-        _animator.Start();
+        _animator = animator;
+        animator.Start();
     }
 
     private void Stop()
     {
-        _animator?.Cancel();
-        _animator?.Dispose();
-        _animator = null;
+        AnimatorUtil.CancelAndDispose(ref _animator);
         _phase = 0f;
     }
 
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
-        if (_running && _motionEnabled)
+        _attached = true;
+        if (_running && _motionEnabled && _windowVisible)
+            Start();
+    }
+
+    protected override void OnWindowVisibilityChanged(ViewStates visibility)
+    {
+        base.OnWindowVisibilityChanged(visibility);
+        _windowVisible = visibility == ViewStates.Visible;
+        if (!_windowVisible)
+            Stop();
+        else if (_running && _motionEnabled)
             Start();
     }
 
     protected override void OnDetachedFromWindow()
     {
+        _attached = false;
+        _fadeGeneration++;
         Stop();
+        AnimatorUtil.CancelView(this);
         base.OnDetachedFromWindow();
     }
 
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
-        if (!_running || Width <= 0 || Height <= 0)
+        if (!_visible || Width <= 0 || Height <= 0)
             return;
         if (!_motionEnabled)
         {
@@ -255,7 +384,7 @@ public sealed class IndeterminateLineView : View
         float seg = Width * 0.34f;
         float x = -seg + _phase * (Width + seg);
         _paint.Color = Palette.Accent;
-        var rect = new RectF(x, 0, x + seg, Height);
-        canvas.DrawRoundRect(rect, Height / 2f, Height / 2f, _paint);
+        _rect.Set(x, 0, x + seg, Height);
+        canvas.DrawRoundRect(_rect, Height / 2f, Height / 2f, _paint);
     }
 }

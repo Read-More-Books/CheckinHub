@@ -6,4 +6,8 @@
     <color name="accent_light">#067668</color>
     <color name="bg_dark">#060C10</color>
     <color name="accent_dark">#5FE3CE</color>
+    <!-- 日印图标 v3：自适应图标 / 启动背景的浅色（晨光纸）与深色（极光墨）基色 -->
+    <color name="ic_launcher_background">#F1F7F5</color>
+    <color name="ic_launcher_background_light">#F1F7F5</color>
+    <color name="ic_launcher_background_dark">#0E252E</color>
 </resources>

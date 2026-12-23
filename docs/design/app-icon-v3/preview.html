@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CheckinHub 应用图标 v3 · 效果检查板</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px 40px; background: #0e1418; color: #d8e4e2;
+    font: 14px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 4px; color: #f2f7f5; }
+  h2 { font-size: 15px; margin: 26px 0 10px; color: #8ff0e0; letter-spacing: .02em; }
+  p.note { margin: 0 0 12px; color: #93a7a7; font-size: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+  .card { border-radius: 14px; padding: 14px; background: #141f24; border: 1px solid #24353c; }
+  .card.dark { background: #060c10; border-color: #1a2c33; }
+  .card.light { background: #f4f8f6; border-color: #dbe7e3; color: #223330; }
+  .label { font-size: 11px; color: #8aa0a1; margin-top: 8px; text-align: center; }
+  .label.on-light { color: #5c706d; }
+  .dir { width: 268px; }
+  .dir .big { display: flex; justify-content: center; }
+  .dir .cap { font-size: 12px; color: #9cb1b2; margin-top: 8px; }
+  .dir .cap b { color: #e9f5f2; }
+  .sizes { display: grid; grid-template-columns: 90px 1fr; row-gap: 14px; column-gap: 14px; align-items: center; }
+  .sizes .k { font: 11px/1.4 Consolas, monospace; color: #8aa0a1; }
+  .sizes .v { display: flex; align-items: flex-end; gap: 18px; }
+  .mask-box { display: flex; gap: 16px; align-items: center; }
+  .zoom { display: flex; gap: 18px; align-items: flex-end; }
+  .zoom figure { margin: 0; text-align: center; }
+  .zoom figcaption { font: 11px/1.4 Consolas, monospace; color: #8aa0a1; margin-top: 6px; }
+  .splash { width: 360px; height: 260px; border-radius: 18px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; }
+  .splash .mark { width: 92px; height: 92px; border-radius: 50%; overflow: hidden; }
+  .splash .word { font-weight: 700; letter-spacing: .01em; }
+  .splash .word span { color: #5fe3ce; }
+  .splash.light-s .word span { color: #067668; }
+  .splash .sub { font-size: 11px; opacity: .6; }
+  .swatch { display: flex; gap: 8px; margin-top: 10px; }
+  .swatch i { width: 46px; height: 26px; border-radius: 6px; display: block; border: 1px solid #2a3a41; }
+  .tile { position: relative; overflow: hidden; display: inline-block; vertical-align: top; }
+  .tile img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .safe { position: relative; width: 324px; height: 324px; background:
+    repeating-conic-gradient(#1a2429 0 25%, #141d21 0 50%) 0 0 / 18px 18px; border-radius: 10px; }
+  .safe img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .safe svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .kbd { font: 11px Consolas, monospace; background: #1a2a31; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>CheckinHub 应用图标 v3 · 效果检查板</h1>
+<p class="note">方向：日印（Daymark）——极光墨上的一枚「日」字落定印：外框是当天的日签，中横是落定线（右端出锋一点晨光），下格已落定微亮。</p>
+
+<!-- ============ PART 1: 方向对比 ============ -->
+<section data-part="1">
+  <h2>一、三个方向（同底色、同尺度）</h2>
+  <div class="row">
+    <div class="card dir">
+      <div class="big"><img src="directions/a-day-slot.svg" width="200" height="200" alt="方向 A"></div>
+      <div class="cap"><b>A · 落定格</b>：空日签格 + 一颗落在格底的光点。最安静，但 16px 下像「位置/设备」。</div>
+      <div class="row" style="margin-top:8px;align-items:center">
+        <img src="directions/a-day-slot.svg" width="32" height="32">
+        <img src="directions/a-day-slot.svg" width="24" height="24">
+        <img src="directions/a-day-slot.svg" width="16" height="16">
+      </div>
+    </div>
+    <div class="card dir" style="border-color:#5fe3ce;box-shadow:0 0 0 1px #5fe3ce inset">
+      <div class="big"><img src="app-icon-256.svg" width="200" height="200" alt="方向 B 定稿"></div>
+      <div class="cap"><b>B · 日印（定稿）</b>：把「日签」写成可画的「日」：外框是当天的签，中横是落定线并向右出锋成晨光，下格已落定微亮。</div>
+      <div class="row" style="margin-top:8px;align-items:center">
+        <img src="app-icon-256.svg" width="32" height="32">
+        <img src="app-icon-256.svg" width="24" height="24">
+        <img src="app-icon-16.svg" width="16" height="16">
+      </div>
+    </div>
+    <div class="card dir">
+      <div class="big"><img src="directions/c-seven-cells.svg" width="200" height="200" alt="方向 C"></div>
+      <div class="cap"><b>C · 七格日签</b>：直搬 App 内 7 日节奏条，最后一格点亮。最贴产品，但 7 根细条在 16/24px 必糊。</div>
+      <div class="row" style="margin-top:8px;align-items:center">
+        <img src="directions/c-seven-cells.svg" width="32" height="32">
+        <img src="directions/c-seven-cells.svg" width="24" height="24">
+        <img src="directions/c-seven-cells.svg" width="16" height="16">
+      </div>
+    </div>
+  </div>
+
+  <h2>二、定稿 · 遮罩与安全区</h2>
+  <div class="row">
+    <div class="card dark" style="padding:18px">
+      <div class="mask-box">
+        <svg width="128" height="128" viewBox="0 0 128 128"><defs><clipPath id="mc"><circle cx="64" cy="64" r="64"/></clipPath></defs><g clip-path="url(#mc)"><image href="ic_launcher_background.svg" width="128" height="128"/><image href="ic_launcher_foreground.svg" width="128" height="128"/></g></svg>
+        <svg width="128" height="128" viewBox="0 0 128 128"><defs><clipPath id="ms"><rect width="128" height="128" rx="38"/></clipPath></defs><g clip-path="url(#ms)"><image href="ic_launcher_background.svg" width="128" height="128"/><image href="ic_launcher_foreground.svg" width="128" height="128"/></g></svg>
+        <svg width="128" height="128" viewBox="0 0 128 128"><defs><clipPath id="mr"><rect width="128" height="128" rx="28"/></clipPath></defs><g clip-path="url(#mr)"><image href="ic_launcher_background.svg" width="128" height="128"/><image href="ic_launcher_foreground.svg" width="128" height="128"/></g></svg>
+      </div>
+      <div class="label">自适应图层合成：圆形 / 圆角方（vivo 类）/ 方圆形</div>
+    </div>
+    <div class="card">
+      <div class="safe">
+        <img src="ic_launcher_background.svg" alt="">
+        <img src="ic_launcher_foreground.svg" alt="">
+        <svg viewBox="0 0 108 108">
+          <circle cx="54" cy="54" r="33" fill="none" stroke="#ffb86b" stroke-width=".45" stroke-dasharray="1.6 1.2"/>
+          <circle cx="54" cy="54" r="36" fill="none" stroke="#ff6b8a" stroke-width=".35" opacity=".7"/>
+          <line x1="21" y1="54" x2="87" y2="54" stroke="#ffb86b" stroke-width=".2" opacity=".4"/>
+          <line x1="54" y1="21" x2="54" y2="87" stroke="#ffb86b" stroke-width=".2" opacity=".4"/>
+        </svg>
+      </div>
+      <div class="label">橙虚线 = 66dp 安全圆（21–87），粉线 = 72dp 可见圆（18–90）</div>
+    </div>
+    <div class="card dark" style="display:flex;flex-direction:column;gap:12px;align-items:center">
+      <div style="display:flex;gap:14px;align-items:center">
+        <svg width="96" height="96" viewBox="0 0 108 108"><image href="ic_launcher_foreground.svg" width="108" height="108"/></svg>
+        <svg width="96" height="96" viewBox="0 0 108 108" style="background:#F4F8F6;border-radius:10px"><image href="ic_launcher_foreground.svg" width="108" height="108"/></svg>
+      </div>
+      <div class="label">仅前景层：深底 / 晨光纸底（不裁切，检查光晕是否越界）</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PART 2: 尺寸 ============ -->
+<section data-part="2">
+  <h2>三、各尺寸实寸辨识度（上排深底 / 下排浅底）</h2>
+  <div class="card dark">
+    <div class="sizes" id="sizes-dark"></div>
+  </div>
+  <div class="card light" style="margin-top:12px">
+    <div class="sizes" id="sizes-light"></div>
+  </div>
+
+  <h2>四、小尺寸像素放大（×8 最近邻，真实 16/24/32px 栅格）</h2>
+  <div class="row">
+    <div class="card dark" style="padding:18px">
+      <div class="zoom" id="zoom-dark"></div>
+    </div>
+    <div class="card light" style="padding:18px">
+      <div class="zoom" id="zoom-light"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PART 3: 启动背景 ============ -->
+<section data-part="3">
+  <h2>五、启动背景：极光墨（#060C10）与晨光纸（#F4F8F6）</h2>
+  <div class="row">
+    <div class="splash" style="background:#060c10;color:#f2f7f5;border:1px solid #1a2c33">
+      <div class="mark"><img src="app-icon-256.svg" width="92" height="92" alt=""></div>
+      <div class="word">Checkin<span>Hub</span></div>
+      <div class="sub">正在整理今日日签</div>
+    </div>
+    <div class="splash light-s" style="background:#f4f8f6;color:#0e221e;border:1px solid #dbe7e3">
+      <div class="mark"><img src="app-icon-256.svg" width="92" height="92" alt=""></div>
+      <div class="word">Checkin<span>Hub</span></div>
+      <div class="sub">正在整理今日日签</div>
+    </div>
+    <div class="card light" style="padding:18px;display:flex;gap:16px;align-items:center">
+      <div style="text-align:center">
+        <img src="app-icon-256.svg" width="96" height="96" alt=""><div class="label on-light">极光墨（主）</div>
+      </div>
+      <div style="text-align:center">
+        <div class="tile" style="width:96px;height:96px;border-radius:22px;background:#fff"><img src="ic_launcher_background-light.svg"><img src="ic_launcher_foreground-light.svg"></div>
+        <div class="label on-light">晨光纸（可选）</div>
+      </div>
+      <div style="text-align:center">
+        <div class="tile" style="width:96px;height:96px;border-radius:50%;background:#0f1d24"><img src="ic_launcher_monochrome.svg"></div>
+        <div class="label on-light">单色主题图标</div>
+      </div>
+    </div>
+  </div>
+
+  <h2>六、深/浅底上的 64px 与 24px 对照</h2>
+  <div class="row">
+    <div class="card dark" style="display:flex;gap:22px;align-items:center;padding:16px 22px">
+      <img src="app-icon-256.svg" width="64" height="64"><img src="app-icon-256.svg" width="48" height="48"><img src="app-icon-256.svg" width="32" height="32"><img src="app-icon-256.svg" width="24" height="24"><img src="app-icon-16.svg" width="16" height="16">
+    </div>
+    <div class="card light" style="display:flex;gap:22px;align-items:center;padding:16px 22px">
+      <img src="app-icon-256.svg" width="64" height="64"><img src="app-icon-256.svg" width="48" height="48"><img src="app-icon-256.svg" width="32" height="32"><img src="app-icon-256.svg" width="24" height="24"><img src="app-icon-16.svg" width="16" height="16">
+    </div>
+  </div>
+</section>
+
+<script>
+  // ?part=1 / 2 / 3 仅显示对应区块，便于分段截图检查
+  const part = new URLSearchParams(location.search).get('part');
+  if (part) document.querySelectorAll('section[data-part]').forEach(s => {
+    if (s.dataset.part !== part) s.remove();
+  });
+
+  const allSizes = [16, 24, 32, 48, 64, 128, 256];
+  const darkBox = document.getElementById('sizes-dark');
+  const lightBox = document.getElementById('sizes-light');
+  if (darkBox) {
+    for (const s of allSizes) {
+      const k = document.createElement('div'); k.className = 'k'; k.textContent = s + ' × ' + s;
+      const v = document.createElement('div'); v.className = 'v';
+      const src = (s <= 16) ? 'app-icon-16.svg' : 'app-icon-256.svg';
+      const img = document.createElement('img'); img.src = src; img.width = s; img.height = s;
+      v.appendChild(img);
+      if (s <= 32) {
+        const img2 = document.createElement('img'); img2.src = 'app-icon-256.svg'; img2.width = s; img2.height = s;
+        v.appendChild(img2);
+        const tag = document.createElement('span'); tag.className = 'k';
+        tag.textContent = s <= 16 ? '右：16 简化版 / 完整版' : '右：完整版（含柔光）';
+        v.appendChild(tag);
+      }
+      darkBox.appendChild(k); darkBox.appendChild(v);
+    }
+    lightBox.innerHTML = darkBox.innerHTML;
+  }
+
+  // 把小尺寸真实栅格化后按 ×8 放大，检查像素级清晰度
+  async function pixelZoom(container, bg) {
+    if (!container) return;
+    const specs = [
+      ['16 简化', 'app-icon-16.svg', 16],
+      ['16 完整', 'app-icon-256.svg', 16],
+      ['24 完整', 'app-icon-256.svg', 24],
+      ['32 完整', 'app-icon-256.svg', 32],
+    ];
+    for (const [name, src, size] of specs) {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = size; c.height = size;
+      c.getContext('2d').drawImage(img, 0, 0, size, size);
+      const z = document.createElement('canvas'); z.width = size * 8; z.height = size * 8;
+      const zc = z.getContext('2d'); zc.imageSmoothingEnabled = false;
+      zc.fillStyle = bg; zc.fillRect(0, 0, z.width, z.height);
+      zc.drawImage(c, 0, 0, z.width, z.height);
+      z.style.width = size * 4 + 'px'; z.style.height = size * 4 + 'px';
+      z.style.imageRendering = 'pixelated';
+      const fig = document.createElement('figure');
+      fig.appendChild(z);
+      const cap = document.createElement('figcaption'); cap.textContent = name + ' @' + size + 'px ×8';
+      fig.appendChild(cap);
+      container.appendChild(fig);
+    }
+  }
+  pixelZoom(document.getElementById('zoom-dark'), '#060c10');
+  pixelZoom(document.getElementById('zoom-light'), '#f4f8f6');
+</script>
+</body>
+</html>

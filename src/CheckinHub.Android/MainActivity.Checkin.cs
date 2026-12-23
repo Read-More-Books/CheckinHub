@@ -633,6 +633,8 @@ public partial class MainActivity
             return;
 
         _running = true;
+        _stopping = false;
+        _pulseView?.ResetStamp();
         _validationNotice = null;
         _runCts = new CancellationTokenSource();
         _runTotal = accounts.Count;
@@ -786,6 +788,7 @@ public partial class MainActivity
 
         _activeAccountId = null;
         _activeStage = string.Empty;
+        _stopping = false;
         _running = false;
         _runCts?.Dispose();
         _runCts = null;
@@ -800,7 +803,7 @@ public partial class MainActivity
 
         var failedCount = run.Outcomes.Count(o => !o.Success);
         if (stopped)
-            SetStatus("已停止 · 保留已完成的结果");
+            SetStatus($"已停止 · 保留已完成 {run.Outcomes.Count} 个结果");
         else if (run.Outcomes.Count == 0)
             SetStatus($"签到结束（{scope}）：没有产生结果 · {DateTime.Now:HH:mm:ss}");
         else if (failedCount > 0)
@@ -822,8 +825,15 @@ public partial class MainActivity
         }
         else if (failedCount > 0 && !stopped)
         {
+            // CK04：失败不放庆祝印章、不弹错误 Toast；失败行与「重试失败项」按钮承接。
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Error);
-            ShowToast($"签到完成 · {failedCount} 个失败项可重试");
+        }
+
+        if (run.Outcomes.Count > 0)
+        {
+            // 签到可能改变账号的日常/活动/福利领取进度：结束后自动强制重新拉取，不等用户手动下拉刷新。
+            _infoLoadedAt = null;
+            _ = LoadGameInfoAsync(force: true, silent: true);
         }
 
         if (_retryValidationAfterRun)
@@ -840,10 +850,15 @@ public partial class MainActivity
 
     private void StopCheckin()
     {
-        if (!_running)
+        if (!_running || _stopping)
             return;
+        // CK05：停止中按钮原位换文案 + 呼吸/顶线立即停；不播印章，保留已完成结果。
+        _stopping = true;
         _runCts?.Cancel();
         SetStatus("正在停止签到…");
+        UpdateStatusBar();
+        UpdateDock();
+        RenderPage();
     }
 
     private PulseStats ComputePulseStats()
@@ -920,9 +935,19 @@ public partial class MainActivity
         if (hasFailures)
         {
             var retry = new AuroraButton(this, "重试失败项", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
+            retry.SetMinimumWidth(UiKit.Dp(118));
             retry.Enabled = !IsBusy;
-            retry.Click += async (_, _) => await RetryFailedAsync();
+            retry.Click += async (_, _) =>
+            {
+                retry.SetLoading(true, "重试中…");
+                await RetryFailedAsync();
+                if (retry.IsAttachedToWindow)
+                    retry.SetLoading(false);
+            };
             tools.AddView(retry);
+            // CK04：按钮出现时做一次 300ms alpha 轻提示（低端 100ms；关闭瞬时），不抖动、不闪红。
+            if (!_running && _animateResults)
+                AnimatorUtil.FadeIn(retry, 300, 0f, 100);
         }
 
         body.AddView(tools);
@@ -940,7 +965,7 @@ public partial class MainActivity
             live.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(8));
             live.Background = UiKit.Gradient(Palette.AccentTint(28), Palette.AccentTint(5), 0, Palette.Alpha(Palette.Accent, 0.13f), 1);
             var spinner = new SpinnerView(this);
-            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13));
+            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14));
             spinner.SetColor(Palette.Accent);
             live.AddView(spinner);
             var liveLabel = UiKit.Text(this, liveText, 10.5f, Palette.Text2);
@@ -954,12 +979,13 @@ public partial class MainActivity
             progress.Progress = fromStep;
             progress.ProgressTintList = ColorStateList.ValueOf(Palette.Accent);
             progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(20));
-            if (_motionEnabled && UiKit.MotionEnabled)
+            if (_motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice && _animateProgressBarsOnce)
             {
                 var progressAnim = global::Android.Animation.ValueAnimator.OfInt(fromStep, Math.Min(_runIndex, _runTotal));
                 progressAnim.SetDuration(300);
                 progressAnim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
                 progressAnim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? _runIndex);
+                progressAnim.AnimationEnd += (_, _) => AnimatorUtil.CancelAndDispose(progressAnim);
                 progressAnim.Start();
             }
             else
@@ -1003,7 +1029,9 @@ public partial class MainActivity
             return panel;
         }
 
-        var index = 0;
+        // CK02：只允许最新 1–2 条做行入场；滚动中/不在底部时跳过入场与自动跟随。
+        var totalRows = filtered.Count;
+        var rowIndex = 0;
         foreach (var group in filtered.GroupBy(o => o.AccountId))
         {
             var first = group.First();
@@ -1028,19 +1056,16 @@ public partial class MainActivity
             {
                 var row = BuildOutcomeRow(outcome, community);
                 body.AddView(row);
-                if (_animateResults && _motionEnabled)
+                var isLatest = rowIndex >= totalRows - 2;
+                var allowEntrance = _animateResults && _motionEnabled && UiKit.MotionEnabled
+                                    && isLatest && (!_running || _followResults);
+                if (allowEntrance)
                 {
-                    row.Alpha = 0f;
-                    row.TranslationY = UiKit.Dpf(9);
-                    var delay = Math.Min(index, 8) * 38;
-                    row.PostDelayed(() =>
-                    {
-                        row.Animate()?.Alpha(1f).TranslationY(0).SetDuration(340)
-                            .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator()).Start();
-                    }, delay);
+                    var delay = Math.Max(0, rowIndex - (totalRows - 2)) * 32;
+                    AnimatorUtil.FadeIn(row, 160, 6f, 100, delay);
                 }
 
-                index++;
+                rowIndex++;
             }
         }
 
@@ -1078,11 +1103,17 @@ public partial class MainActivity
             ? UiKit.RoundRect(Palette.AccentSoft, 999, Palette.Alpha(Palette.Accent, 0.25f), 1)
             : UiKit.RoundRect(Color.Transparent, 999);
         chip.Background = UiKit.Ripple(bg, Palette.InkAlpha(20), 999);
+        if (active)
+            AnimatorUtil.FadeDrawableIn(chip.Background, 140, 100);
         chip.Clickable = true;
         chip.Click += (_, _) =>
         {
+            if (_resultFilter == filter)
+                return;
+            UiKit.Haptic(chip);
             _resultFilter = filter;
-            _animateResults = true;
+            _animateResults = false;
+            _filterTransition = true;
             RenderPage();
         };
         var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)

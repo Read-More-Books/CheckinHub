@@ -682,3 +682,123 @@
 - 版本：`1.0.11`（versionCode `13`，`aapt2 dump badging` 已核对 `versionName='1.0.11'`）
 - 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误（116 个既有警告）
 - 产物：`dist/android/CheckinHub-1.0.11.apk`，大小 56,890,255 bytes，SHA-256 `ee727dc410800c6d2af7fe79c3f0c56e3bf69adc3822901d42a5c98a9b911a91`
+
+---
+
+## 16. 1.0.12 真机日志驱动修复（2026-12-24）
+
+> 证据来源：用户回传 1.0.11 真机诊断日志（OPPO PGBM10 / Android 14，memoryClass 384MB，lowRam=False），含完整 `ObjectDisposedException` 堆栈与大量 `[SlowOp] RenderPage:*` / `[Jank]` 记录；以下 A/B 有日志实证，C 项除日志现象外主要为代码审查与推演。
+
+### 16.1 闪退：PulseDeckView 已释放的 ValueAnimator（有堆栈）
+- 堆栈证据：`ObjectDisposedException: Cannot access disposed object ... 'Android.Animation.ValueAnimator' at Animator.Cancel() at PulseDeckView.Update(...) at MainActivity.RenderPage`。
+- 根因：`PulseDeckView.OnDetachedFromWindow()` 对 `_ratioAnimator` / `_stampAnimator` 调用了 `Cancel()+Dispose()` 但没有置空；页面切换/重建后旧视图仍被缓存引用或 `Update` 被调用时，对已释放的动画器再次 `Cancel()` 触发崩溃。`_orbitAnimator` 有置空但 `Update` 仍缺少挂载状态保护；`PlayStamp` 里的淡出动画器也没有被持有/在 detach 时取消。
+- 改法：
+  - 新增 `Ui/AnimatorUtil.cs`：`CancelAndDispose` 先置空引用再取消/释放，并吞掉已释放/已分离动画器的异常。
+  - `PulseDeckView`：增加 `_attached` 与 `_stampFadeAnimator`；`OnAttached/OnDetached` 维护挂载状态；`OnDetached` 用工具方法清空全部动画器；`Update` 仅在挂载且非低端机时创建新的动画器（不再操作旧引用），否则直接落最终值；`PlayStamp` 的后台延迟淡出在 detach 后不再创建；`StartOrbit` 只在挂载时启动。
+  - 同一套规则覆盖全项目所有 ValueAnimator 持有者：`AuroraBackgroundView`、`QrCodeView`、`PulseBarView`、`EmptyArtView`、`SpinnerView`、`CheckBoxView`、`ToggleSwitch`、`IndeterminateLineView`、`LaunchView`、`PullRefreshLayout`（改为持有字段并在 detach 取消），`BuildInfoProgress` / 签到结果进度条只在首次出现时播一次并增加结束释放。
+- 验证：代码路径推演 + 编译 0 错误；**未在真机复现原堆栈**，但已消除「已释放动画器仍被字段引用并调用 Cancel」的全部路径。
+
+### 16.2 卡顿：整页重建改为常驻视图 + 区块级增量更新（有日志指标）
+- 日志证据：`RenderPage:overview` 反复 676–1580ms、`RenderPage:Settings` 393–553ms，并伴随 `[Jank]` 2000–3000ms；资源/战绩/校验/打点回调各自触发整页重建，`ComputeOverviewSignature` 在 loading/validating 时返回空串强制放弃缓存。
+- 改法（结构性）：
+  1. **总览常驻 + 增量更新**（新增 `MainActivity.OverviewLive.cs`）：整页只在首次进入或结构变化（布局/主题/角色排版/账号数量与社区/是否存在已选角色）时构建；之后 `RenderPage` 直接复用同一棵视图树，按区块签名（账号、今日日签、显示范围、实时资源、日常与活动、深渊与战绩、签到结果）只替换发生变化的区块面板；未变化区块不清空、不重排。今日日签只调用 `PulseDeckView.Update(animate:false)` 与 badge 文本更新，不重建视图；显示范围只替换小条目。
+  2. **签名不再被 loading 判废**：资源/活动/战绩区块已有内容时，`_infoLoading/_battleLoading/_validating` 切换不再进入签名，刷新过程不重建已有内容；仅无内容时才用加载/空状态行变化触发轻量重建。移除旧 `ComputeOverviewSignature` 的每次全量字符串构建与复用判断。
+  3. **设置页常驻复用**：设置页按签名（动效/触感/自动更新/完成提示/角色排版/主题/权限状态键）缓存视图，切页/校验完成/状态变化不再重建 400ms+ 的设置页；仅在设置变化或权限状态变化时标记重建。
+  4. **触发点收敛**：校验过程只更新状态栏与进度条文本，结束重绘一次；资源/战绩的加载与 partial 回调继续走 `RequestDataPageRender` 合并窗口（低端机 450ms / 普通 220ms，版本号丢弃过期回调）；资源 finally 合并战绩启动只重绘一次。
+  5. **动画器复用/一次性**：进度条过渡动画仅在区块首次出现数据时播放一次，后续增量更新直接设置数值；低端机（`IsLowRamDevice`）关闭入场 Stagger、极光持续动画、进度条过渡；极光在校验/加载/签到繁忙期间 `WorkPaused` 暂停重绘。
+- 验收日志断言（下次真机日志核对）：
+  - `[SlowOp] RenderPage:*` 不应再出现（整页构建改名为 `BuildPage:<page>`，增量更新为 `UpdateOverview`）；
+  - `[SlowOp] BuildPage:overview` 只应在冷启动或结构变化时出现，不应每隔几秒出现；
+  - `[Perf] UpdateOverview changed=... elapsed=...ms` 只包含实际变化区块，预期单次明显低于原 700–1300ms 整页重建（具体毫秒需真机数据；本次无设备实测）；
+  - `[Jank]` 主线程阻塞次数和峰值应显著下降；`RenderPage page=Overview reuse=1` 的耗时预期在数十毫秒量级（仅增量区块重建，未变化时接近 0）。
+
+### 16.3 其它反馈
+1. **网易大神「已完成」重复**：`ProgressStat.Detail` 已有「已完成 · 待领取」时，渲染层又追加 `Completed/Claimed` 状态；`BuildProgressRow` 新增 `AddDetailPart` 去重（已包含则跳过、互含则替换），同一状态文案不再重复。
+2. **签到完成后任务状态自动刷新**：`RunCheckinAsync` 结束后若产生结果，清 `_infoLoadedAt` 并强制 `LoadGameInfoAsync(force:true, silent:true)`；若当前正在读取则标记 `_infoRefreshQueued`，本轮结束后立即补拉；总览通过增量更新刷新「日常与活动」，无需手动下拉。覆盖网易阴阳师周礼包等进度。
+3. **活动官方图标再挖**：森空岛明日方舟活动封面优先 `activityBannerList` 的 `imgUrl/imageUrl/picUrl/coverUrl`，再回退 `picUrl/pic_url/image/img/cover`；终末地 `蚀像寻遗`/`凶行揭明` 尝试读取 `icon/imgUrl/picUrl/cover`；米游社 `FindActivityImage` 扩充 `imgUrl/title_img/banner_img/cover_img/activityIcon/...` 与 `images/image_list/banners` 数组递归，星铁 `challenge_list` 补图标；库街区卡池/活动补 `img/url/image/picUrl/cover/coverUrl/imgUrl` 回退；有 `IconUrl` 的日常活动条目也显示图标（无图用统一占位）。米游社官方日历接口本身不返回活动图（见 §8 调研），仍走占位。
+4. **明日方舟列出不存在/不可见活动**：根因是 `player/info.activity` 为历史全量（实测 78 条），旧逻辑倒序硬取 8 条；现在以官方 `activityBannerList.list[]`（校验活动 ID 与起止时间）作为有效活动白名单，并检查 `activityInfoMap` 自带起止时间（兼容秒/毫秒）；既不在白名单又无有效时间的历史残留直接跳过。
+5. **启动七格日签按星期变化**：`LaunchView` 移除固定 `DayPattern` 与 `i == 6`，改为周一到周日定位今天格，非今天格统一中性；`PulseDeckView` 与 `ComputeSevenDayStates` 同步改为自然周（周一第 1 格 … 周日第 7 格），今天落在实际星期位置，不再固定高亮第 7 格。
+6. **侧栏/抽屉切页自动收起**：`SelectPage` 在重建与渲染后再执行一次 `CloseDrawerImmediate()`（原有点击处理已先关闭一次，双保险），确保抽屉与遮罩收起。
+7. **重启固定回总览**：按反馈「重启总是回到总览：不沿用上次页面」处理，`OnCreate` 不再读取 `page` 偏好，启动固定 `_page = AppPage.Overview`。
+8. **更新检查风控**：首次启动（`lastSuccess` 与 `lastAttempt` 均为 0）不再自动检查；自动检查成功后缓存 12 小时；失败退避改为 6/12/24 小时且同一轮只记录一次，不会在启动+回前台重复叠加请求；限流响应继续持久化等待时间并静默跳过；手动检查仍放行并显示剩余等待时间。
+
+### 16.4 构建与产物
+- 版本：`1.0.12`（versionCode `14`，`aapt2 dump badging` 已核对 `versionName='1.0.12'`）；未改动应用图标资源。
+- 构建：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → 0 个错误（116 个既有警告）
+- 产物：`dist/android/CheckinHub-1.0.12.apk`，大小 56,910,735 bytes，SHA-256 `d4c3d611bebda262b94470e7d33532c535ae3b18a9f25ea106f72e4e6abf530d`
+
+---
+
+## 17. 1.0.12 图标 v3「日印」与交互动效 v2 落地（2026-12-24）
+
+> 设计依据：[`docs/design/app-icon-v3/README.md`](design/app-icon-v3/README.md)（图标定稿）与 [`docs/design/motion-v2/README.md`](design/motion-v2/README.md)（动效定稿）。本节记录落地内容、自查结论与未做项；不涉及签到、登录、数据读取等业务逻辑变更。
+
+### 17.1 应用图标 v3「日印」
+
+- **资源生成**：以 `docs/design/app-icon-v3/` 的 SVG 为唯一源，按 108dp 基准导出各 density PNG（`mdpi 108 / hdpi 162 / xhdpi 216 / xxhdpi 324 / xxxhdpi 432`）：
+  - `Resources/drawable-*dpi/ic_launcher_background.png`（极光墨渐变 + 三束极光）
+  - `Resources/drawable-*dpi/ic_launcher_foreground.png`（日字外框 / 中横出锋 / 下格微亮）
+  - `Resources/drawable-*dpi/ic_launcher_monochrome.png`（Android 13 主题图标单色层）
+- **自适应图标 XML**：新增 `Resources/mipmap-anydpi-v26/ic_launcher.xml` 与 `ic_launcher_round.xml`，同时引用 `background / foreground / monochrome` 三层；`Platform/AssemblyInfo.cs` 的 `RoundIcon` 改为 `@mipmap/ic_launcher_round`。
+- **传统回退图**：`mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png` 与 `ic_launcher_round.png` 由 `app-icon-256.svg` 按 48/72/96/144/192px 导出（圆形版按圆形裁切），替换原「白底绿勾」整套图标。
+- **应用内图标**：`Resources/drawable-nodpi/app_icon.png` 替换为日印 256 母版（同时生成 `app_icon_16.png` / `app_icon_32.png` 16px 简化版备用）；侧栏、抽屉、轨道品牌位与 `LaunchView` 均引用 `app_icon`，自动切换到新图（`MainActivity.Shell.cs` 的 `logo.SetImageResource(Resource.Drawable.app_icon)`）。
+- **浅色 / 深色背景色**：`Resources/values/colors.xml` 增加 `ic_launcher_background`（浅色晨光纸 `#F1F7F5`）及 `ic_launcher_background_light / dark`；`values-night/colors.xml` 增加夜间深色极光墨 `#0E252E` 对应值。桌面图标默认按设计采用极光墨版；晨光纸可选层未启用（设计推荐统一极光墨）。
+- 启动背景 `windowSplashScreenBackground` 保持现状（浅色 `#F4F8F6` / 深色 `#060C10`），与设计 §6 一致。
+
+### 17.2 交互动效 v2 落地
+
+- **统一规则**：新增 `Ui/AnimatorUtil.cs` 的三档助手（`FullMotion` / `Ambient` / `Ms(full, low)` / `Decel1` / `FadeIn` / `FadeTo` / `FadeDrawableIn`），并新增 `DaymarkArt` 自绘（静态缓存 Paint / Path / Gradient，供启动帧、落定印章、空状态共用）。
+- **启动与加载**
+  - `Ui/LaunchView.cs` 重写：极光层预渲染为一张位图（每帧不再 `new Paint / BlurMaskFilter / LinearGradient`）；完整模式 520ms 编排「极光亮起 → 日印落定（外框 + 中横描出 + 末梢琥珀 + 下格微亮）→ 字标/日期 → 七格日签依次落定」；低端机静态品牌帧 + 仅字标 110ms alpha（300ms）；关闭动效静态帧 160ms 直接切。
+  - `MainActivity.Shell.cs` `BootAsync`：LM02 启动页 180ms 淡出 + 内容 200ms 仅 alpha 淡入（不位移）；低端机 100ms alpha；关闭瞬时；等待期间对 `IsDestroyed` 做了保护。
+  - `LaunchView.ShowSkeleton`：LM03 改为静态同构骨架 + 仅整块容器 1.1s alpha 呼吸（0.62↔1），低端/关闭静态骨架 + 文案。
+  - `MainActivity.Info.cs`：LM04 行内骨架（两行骨架 + 说明文案，不再每行各自转圈），区块头部只保留一个 14dp spinner；`MainActivity.Info.cs / GameRecords.cs` 增加加载 >2s 的慢网提示条（ER02）；`MainActivity.OverviewLive.cs` 区块替换淡入 160ms（LM05），骨架视图打 `skeleton` 标签以便识别。
+- **下拉刷新（`Ui/Views.cs` `PullRefreshLayout`）**
+  - 移除 `!UiKit.MotionEnabled` 的拦截条件：关闭氛围动效后仍可正常拖动下拉、显示状态文字。
+  - 落地状态机 `Idle → Pulling → Armed → Refreshing → Result → Collapsing`；RF01 阻尼 0.35 / 阈值 72dp / 上限 96dp，仅改 `translationY / alpha / rotation`；RF02 松手回弹或停在 44dp；RF03 成功显示「已刷新 / 已是最新」+ 圆点，失败显示「刷新失败」+ danger 色；结果停留/收起用定时器提交状态，不依赖动画结束回调；RF05 刷新失败由新增的常驻内联错误条 + 「重试」按钮承接（不再用错误 Toast）。
+- **页面 / 折叠 / 筛选**
+  - NV01：`MainActivity.Pages.cs` 页面容器改为布局完成后 160ms alpha + 4dp 上移（`AnimatePageRoot`），低端 100ms alpha，关闭瞬时；删除旧 300ms 上浮与全部 `StaggerIn` 区块错落（`_entranceAnimate` 恒为 false）。
+  - 删除滚动视差：`AuroraBackgroundView.SetScrollParallax` 与会滚动位移已移除，滚动时仅暂停极光/空状态/运行呼吸（`NotifyScrollActivity`、`PauseBriefly`）。
+  - NV02：`MainActivity.Accounts.cs` 账号角色区与 `MainActivity.Sections.cs` 区块折叠改为原地展开 160ms alpha + -4dp→0、收起 90ms 淡出后定时器一次 `Gone`，箭头 180ms 旋转，不做高度补间；账号折叠不再整页重建。
+  - NV03：`MainActivity.Checkin.cs` / `Info.cs` / `Pages.cs` 筛选 chip 选中底 140ms 淡入，列表/区块 110ms 淡入；记录页筛选滚动归零；结果筛选 110ms 淡入并禁用逐项入场。
+- **签到流程（`MainActivity.Checkin.cs`、`Ui/Views.cs`、`Ui/Ui.cs`）**
+  - CK01：主按钮按压 90ms 缩至 0.97（仅完整模式，低端/关闭不缩放）；`AuroraButton.SetLoading` 预留宽度、spinner 140ms 淡入；签到/停止中按钮文案原位切换；顶线 160ms 淡入。
+  - CK02：`PulseDeckView` 进度环改为 360ms ease-out，数字不做环内滚动，环结束时由定时器直接提交最终值；结果行只允许最新 2 条做 160ms alpha + 6dp 上移（错峰 32ms），滚动/不在底部时跳过入场。
+  - CK03：`PulseDeckView.PlayStamp` 改用 `DaymarkArt` 日印印章，完整模式 320ms 落定（轻过冲）→ 1.2s 停留 → 300ms 淡出，环外柔光 480ms 一次；印章出现时隐藏环中心数字；低端机 110ms alpha 后静态保留；关闭直接静态显示。移除卡片扫光与环外虚线旋转（CK06 只保留当前账号呼吸、顶线与 spinner）。
+  - CK04：失败只保留失败行与「重试失败项」按钮（300ms alpha 轻提示、原位 spinner），不再弹错误 Toast / 落庆祝印章；重试成功走同一收束并补播印章。
+  - CK05：`StopCheckin` 置 `_stopping`，按钮原位「停止中…」，呼吸/顶线立即停；结束状态文案改为「已停止 · 保留已完成 N 个结果」，不落印章。
+  - CK06：`PulseBarView` 改为 900ms 往返（alpha 0.35↔1），低端/关闭静止 0.75；滚动、后台不可见时暂停/停止；`SpinnerView` 在低端/关闭时为静态弧，且跟随窗口可见性停止循环。
+- **空状态 / 错误 / 提示 / 按压**
+  - EM01：`EmptyArtView` 缓存 `RadialGradient / Path / RectF`，改为静态日印 + 虚线环；仅完整模式且可见空闲时 30s 慢转（低端/关闭静止）；空状态卡片 160ms 淡入（`BuildEmptyState` / `BuildCommunityEmptyPanel`）。
+  - ER01：资源/活动/战绩失败行与空数据提示行 140ms 淡入；重试按钮统一为原位 spinner（`BuildInfoRetryButton`）。
+  - ER02：`_slowStrip`、校验进行中条、刷新失败条统一通过 `SetNoticeStripVisible` 实现 180ms 入场（alpha + 上移 4dp）/ 140ms 淡出后收起；低端 100ms alpha；关闭直接显隐。
+  - TS01：`ShowToast` 改为单实例胶囊：200ms 入场（alpha + 上移 8dp）→ 2.2s 停留 → 160ms 退场；低端 100ms alpha；关闭直接显示/隐藏；新 Toast 取消旧动画并替换。
+  - TS02：`AuroraButton.DispatchTouchEvent` 按压改为 0.97 / 90ms 与 160ms 回弹（Decel-1，低端/关闭不缩放），Ripple 保留。
+- **资源与生命周期**：`LaunchView / SpinnerView / EmptyArtView / PulseBarView / PulseDeckView / PullRefreshLayout / IndeterminateLineView` 的 ValueAnimator 全部持有字段并在 `OnDetachedFromWindow` 用 `AnimatorUtil.CancelAndDispose` 释放；一次性容器动画使用不持有 C# 包装的 `ViewPropertyAnimator`；状态收束（折叠隐藏、刷新收起、印章淡出、骨架移除）使用定时器/数据事件提交，不依赖动画结束回调。
+
+### 17.3 自查结论
+
+- **编译**：`dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug -f net10.0-android` → **0 个错误**（121 个既有/新增警告，均非本次错误）。
+- **图标打包核对**：`aapt2 dump badging` 显示 `versionCode='14' versionName='1.0.12'`，`application-icon-*` 指向 `res/mipmap-anydpi-v26/ic_launcher.xml`；`aapt2 dump resources` 可查到 `drawable-*dpi/ic_launcher_{background,foreground,monochrome}.png`、`mipmap-*/ic_launcher[_round].png`、`drawable-nodpi/app_icon.png`、`color/ic_launcher_background_*`。
+- **代码路径自查**：
+  - 关闭动效分支：`AnimatorUtil.FullMotion = false` → 文字/状态/结果/错误/重试全部保留；`PullRefreshLayout` 不再拦截触摸，拖动即时跟随、无动画但仍显示结果文字与错误条；所有循环不启动。
+  - 低端机分支：极光/空状态/骨架呼吸/环外旋转/按钮缩放/行位移关闭；保留 100ms alpha、静态 spinner/顶线/骨架、静态印章与全部文案；下拉刷新阻尼照常、收束 ≤100ms。
+  - 生命周期：`OnDetachedFromWindow` 取消并释放动画器，定时器回调带 generation/挂载校验；`PullRefreshLayout`、折叠、印章、Toast、提示条均不依赖动画结束回调提交状态；`BootAsync` 增加 `IsDestroyed` 保护。
+  - 约束：未新增逐帧宽高/边距修改；折叠无高度补间；滚动视差已删除；启动帧/空状态/spinner 的逐帧分配已消除。
+- **构建与产物**：
+  - 版本：`1.0.12`（`ApplicationVersion 14` / `ApplicationDisplayVersion 1.0.12`）
+  - 产物：`dist/android/CheckinHub-1.0.12.apk`
+  - 大小：`57,800,675 bytes`（约 55.1 MiB）
+  - SHA-256：`64ca9c59b2aee4875ad7d99b701e7fad4de49e7fac68febeb1e9673a5d35698e`
+
+### 17.4 没做到 / 已知差异
+
+- **没有真机或模拟器实测**：本次只做了编译、资源打包核对与代码路径自查；未在低端机/高刷机/无头环境运行 UI，也没有 Perfetto / Choreographer 掉帧数据或 `ObjectDisposedException` 真机回归日志（需装包后回传诊断日志确认）。
+- **图标**：桌面自适应图标默认统一使用极光墨版；设计中的可选「晨光纸」浅色图标层未接入（仅保留背景色资源 `ic_launcher_background_light` 与 SVG 源）；`app_icon_16.png / app_icon_32.png` 已生成但应用内未按尺寸单独引用（目前统一使用 256 母版）；通知小图标仍使用现有 `ic_refresh`，未改为 16px 日印。
+- **动效细节简化**：
+  - NV03 筛选目前只做列表 110ms 淡入，没有先播 70ms 淡出再切换（避免同步重建时状态延迟）。
+  - RF04 未单独实现「appbar 状态点轻亮一次」与「对应区块标题 420ms 极淡 alpha 扫过」；回前台静默加载期间已通过顶栏 2dp 进度线与状态文字表达。
+  - LM04 校验/资源/活动/战绩填充了骨架行与头部 spinner；顶部慢网提示条为通用文本，未按区块分别定制。
+  - 社区页（非总览常驻页）刷新时整页重建会替换 `PullRefreshLayout`，旧实例被分离后收束状态会直接复位，结果指示器停留可能不可见；总览页走常驻复用，刷新收束完整。
+  - 设计文档 §6 的 demo 自测（11 组流程 20 项断言）未在本次 Android 代码中复刻为自动化测试。
+

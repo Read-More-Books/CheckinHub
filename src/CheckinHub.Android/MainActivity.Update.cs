@@ -18,8 +18,8 @@ public partial class MainActivity
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
 
-    /// <summary>启动/回前台自动检查：上次成功不足该分钟数时直接静默跳过。</summary>
-    private const int AutoUpdateSuccessSkipMinutes = 30;
+    /// <summary>自动检查成功后缓存 12 小时；未认证 GitHub API 每出口 IP 仅 60 次/小时，避免冷启动消耗配额。</summary>
+    private const int AutoUpdateSuccessSkipHours = 12;
     private const string PrefUpdateLastSuccess = "update_last_success_ts";
     private const string PrefUpdateLastAttempt = "update_last_attempt_ts";
     private const string PrefUpdateFailCount = "update_fail_count";
@@ -35,11 +35,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.11" : name!;
+            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.12" : name!;
         }
         catch
         {
-            _versionNameCache = "1.0.11";
+            _versionNameCache = "1.0.12";
         }
 
         return _versionNameCache;
@@ -128,7 +128,11 @@ public partial class MainActivity
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var lastSuccess = _prefs.GetLong(PrefUpdateLastSuccess, 0);
-            if (lastSuccess > 0 && now - lastSuccess < AutoUpdateSuccessSkipMinutes * 60L)
+            var lastAttempt = _prefs.GetLong(PrefUpdateLastAttempt, 0);
+            // 首次启动（从未检查过）不自动检查，避免新装/清数据后立刻消耗 GitHub 匿名配额。
+            if (lastSuccess <= 0 && lastAttempt <= 0)
+                return false;
+            if (lastSuccess > 0 && now - lastSuccess < AutoUpdateSuccessSkipHours * 3600L)
                 return false;
 
             var rateLimitUntil = _prefs.GetLong(PrefUpdateRateLimitUntil, 0);
@@ -136,16 +140,14 @@ public partial class MainActivity
                 return false;
 
             var failCount = _prefs.GetInt(PrefUpdateFailCount, 0);
-            if (failCount > 0)
-            {
-                var lastAttempt = _prefs.GetLong(PrefUpdateLastAttempt, 0);
-                if (lastAttempt > 0 && now - lastAttempt < (long)AutoUpdateFailureBackoff(failCount).TotalSeconds)
-                    return false;
-            }
+            if (failCount > 0 && lastAttempt > 0
+                && now - lastAttempt < (long)AutoUpdateFailureBackoff(failCount).TotalSeconds)
+                return false;
         }
         catch
         {
-            // 配置读取失败时按可检查处理
+            // 配置读取失败时按不可自动检查处理，避免误消耗配额
+            return false;
         }
 
         return true;
@@ -154,10 +156,9 @@ public partial class MainActivity
     private static TimeSpan AutoUpdateFailureBackoff(int failCount) => failCount switch
     {
         <= 0 => TimeSpan.Zero,
-        1 => TimeSpan.FromMinutes(5),
-        2 => TimeSpan.FromMinutes(15),
-        3 => TimeSpan.FromMinutes(60),
-        _ => TimeSpan.FromHours(3),
+        1 => TimeSpan.FromHours(6),
+        2 => TimeSpan.FromHours(12),
+        _ => TimeSpan.FromHours(24),
     };
 
     private void RecordUpdateSuccess()

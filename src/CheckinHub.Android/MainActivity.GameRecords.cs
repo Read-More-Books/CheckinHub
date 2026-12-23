@@ -62,8 +62,16 @@ public partial class MainActivity
         if (!silent)
             SetStatus("正在读取深渊与战绩…");
         SyncAuroraState();
+        UpdateStatusBar();
         if (!skipInitialRender && ShouldRenderDataPanels())
             RenderPage();
+        _root.PostDelayed(() =>
+        {
+            if (IsDestroyed || generation != _battleGeneration || !_battleLoading)
+                return;
+            _networkSlowNotice = "网络较慢，仍在读取深渊与战绩…";
+            UpdateSlowStrip();
+        }, 2000);
 
         try
         {
@@ -109,6 +117,12 @@ public partial class MainActivity
             {
                 _battleLoading = false;
                 SyncAuroraState();
+                UpdateStatusBar();
+                if (!_infoLoading && _networkSlowNotice != null)
+                {
+                    _networkSlowNotice = null;
+                    UpdateSlowStrip();
+                }
                 if (ShouldRenderDataPanels())
                     RequestDataPageRender();
             }
@@ -133,7 +147,7 @@ public partial class MainActivity
         if (_battleLoading)
         {
             var spinner = new SpinnerView(this);
-            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11));
+            spinner.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14));
             trailing.Add(spinner);
         }
         else if (_battleLoadedAt.HasValue)

@@ -47,7 +47,10 @@ public partial class MainActivity
         UpdatePermState(ReminderPrefs.KeyPermBatteryState, battery);
 
         if (allowRender && _permStatusKey.Length > 0 && _permStatusKey != stateKey && _page == AppPage.Settings && _shellRow != null && !IsBusy)
+        {
+            _settingsDirty = true;
             RenderPage();
+        }
         _permStatusKey = stateKey;
     }
 
@@ -102,7 +105,10 @@ public partial class MainActivity
         ReminderPrefs.SetPermState(this, ReminderPrefs.KeyPermNotificationState, granted ? 1 : 2);
         SetStatus(granted ? "通知已开启" : "通知未开启，将只用应用内提示");
         if (_page == AppPage.Settings)
+        {
+            _settingsDirty = true;
             RenderPage();
+        }
     }
 
     // ---------------- 权限说明与跳转 ----------------
