@@ -1,0 +1,32 @@
+# CHANGELOG
+
+## 1.0.15（versionCode 17）— 本轮修复后的构建
+
+本轮不提升版本号；同一 1.0.15 工程的此前产物信息已被本次最终构建取代。未创建 commit / tag / push。
+
+### 修复
+
+- **动画生命周期 / 闪退**：`AnimatorUtil.Start` 成为一次性 `ValueAnimator` 统一入口，主线程注册表在动画期间保留强引用，结束或取消即注销并安全释放；`AnimationEnd` 只由该入口统一处理。`CancelAll` 在 `MainActivity.OnDestroy` 清场。Aurora、PulseDeck（ratio/stamp/halo/fade）、二维码完成/激光、PullRefresh、Spinner/CheckBox/ToggleSwitch/EmptyArt、ShellWidgets、LaunchView 和 Checkin 进度都增加 owner/引用/attached 或 generation 校验，detach 后旧回调不能改新状态；延迟提交也确认生命周期。`Info.LoadGameInfoAsync.finally` 不再无条件 `RenderPage`，改走已有版本化防抖 `RequestDataPageRender`；不增大任何慢操作/Jank 阈值，保留缓存与节流。
+- **诚实进度语义**：新增纯 Core 的 `ProgressStat.Kind`、`Reward` 和 `ProgressStatusPresenter`。数值达标只说「已达标」；奖励待领/已领须显式事实；已通关/已完成与奖励领取分开；未知只报中性进度/状态。**返工勘误：星铁历战余响已纠正为此前误读。** `weekly_cocoon_cnt` 是本周仍可获取的奖励次数（remaining），不是已领取次数；原方向 Current=剩余本是对的，错在把它展示为已领取/领完。现由独立 `RewardChancesRemaining` 模板展示：右侧「剩余 N/上限」，>0 为「本周还可获取奖励 N 次」，0 为「本周已无可领取奖励」，中性色且任何分支都不推断 Claimed/Completed。证据见下方风险与核对矩阵。其余改动：探索派遣计数歧义保守处理；原神委托待领、探索派遣可领取、周本减半次数；绝区零刮刮乐/录像店收益/活跃与调查；崩3往世乐土开放与达标；鸣潮、森空岛招募与双轨奖励、明日方舟/终末地、网易福利礼包的推断。提醒/角标不再把待领奖励判为无需关注。核对矩阵、证据等级与不确定项见 [android-activity-status-audit.md](docs/android-activity-status-audit.md)。
+- **设置：显示未开放活动**：设置页新增「显示未开放活动」开关，写入既有 `checkinhub` SharedPreferences（键 `show_unopened_activities`，默认 `true`）。关闭后概览/社区列表及即将结束等注意力筛选统一按 `ProgressVisibility` 排除 `StartTimestamp>now` 或 `NotYetOpen`，保留已过期、进行中、普通日常和未知时间数据；缓存签名纳入开关。 设置开关不仅在 UI/注意力筛选生效：提醒侧 `StaminaReminderNotifier.ProcessActivities` 也按同一持久化键与 `ProgressVisibility.ShouldEvaluateActivityExpiry` 预过滤；只排除尚未开放/带 `NotYetOpen` 标记的活动候选，已到期停止、体力提醒和原有紧急程度/限流策略未放宽或替换。
+- **图标可用性与对齐**：`BuildProgressRow` 仅在有真实动态 URL 或本地映射时添加图标 View 和 8dp 间距，彻底删除透明 20dp 占位分支；`ActivityIconView` 初始 Gone，只在本地/缓存/网络 bitmap 成功显示，加载失败/换图时隐藏，不画假图/色块。最终 `Resources/drawable-nodpi` 有 **23 个真实 `act_*` 文件（22 PNG + 1 WebP）**，`LocalActivityIconRes` 只映射实际存在的 23 个资源，其余键返回 null。在既有 21 个基础上，最终接入 `weeklyData`→`ww_weekly`（`act_ww_weekly.png`）与通行证等级/经验→`ww_battlepass`（`act_ww_battlepass.png`）；两文件逐字节保留 [leck995/WutheringWavesTool `d08a16ad…`](https://github.com/leck995/WutheringWavesTool/blob/d08a16ad35b3ee7d0e90118c454ebba964c83a0f/wwt-app/src/main/resources/cn/tealc/wutheringwavestool/image/kujiequ/weeklyInst.png) 的素材，用途由 FXML/ViewModel/语言绑定交叉确认，**属第三方可信度 B、非官方账号实测；作者 README 标称 MIT 但缺独立 LICENSE、打包游戏图片再分发授权未确认**。其余缺项不接入。见 [android-activity-icons.md](docs/android-activity-icons.md)。
+- **诊断导出**：新增纯 Core `DiagnosticReportFormatter`，Android `AppDiagnostics.BuildExportReport` 只读原始 crash 文件/完整轮转日志后调用它。导出为机器可读小标题+易读内容：真实版本（Init 尽早取 PackageInfo，不等到首次 Render）、元信息、原始记录/唯一异常计数、同异常跨 handler 合并的次数与首次/最近时间、终止/handler 标志、完整异常消息与最内层因果栈（仅折叠相邻重复 frame）、SlowOp/Jank 汇总及上下文、关键时间线、折叠说明。保留全部唯一异常完整栈与正常/未来/损坏记录容错；预算只折可选时间线。原始 `diagnostic.log` 轮转和每次 crash 原文件内容/写入逻辑不改；复制/导出提示精简字节数及异常组数。
+
+### 离线验证
+
+- 新增 `tests/CheckinHub.Tests`（net10.0 console harness，引用 Core，无网络/无新增第三方测试包）。最终 `RESULT passed=31 failed=0`、退出码 0：涵盖展示模型各类；历战余响剩余 0/2/3/超限/负值边界及所有文案不出现已领取/已领完/已完成；未开放开关默认/过滤/时间边界/输入不变及提醒候选谓词；五个游戏解析分支（含 0/上限/未达标/达标/可领/已领/歧义派遣/未开放乐土）；**最终补充回归**：Kuro 周本/通行证等高值计数只报已达标或中性计数、按响应字段核对 `ww_weekly`/`ww_battlepass`/`ww_active` 图标键；Skland 日常/周常/终末地积分只已达标、公开招募槽位仅报原始计数不推断完成、保全派驻双轨不当整体已完成、活动已通关/进行中/未开放/过期；Netease 福利袋 completed×applied 四态与 hasApply 别名；星铁签到 Finish/SignedToday/Unclaimed/DoubleUnopened、挑战 Finish/UnOpened/未来/进行/过期；概览缓存签名长度前缀无歧义并含 IconKey。诊断同异常双 handler 去重、多异常各自保留、旧/未来/损坏容错、长日志预算、无崩溃正常导出、完整因果栈、原始日志不变与 UTF-8 字节数。
+- 命令：`dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release --nologo`；最终结果：`RESULT passed=31 failed=0`，退出码 0。最终运行输出在临时目录；`tests` 源码树只保留离线测试源码/工程，不交付生成日志、`bin`、`obj`。
+
+### Release 构建证据
+
+- 命令：`dotnet build src/CheckinHub.Android/CheckinHub.Android.csproj -c Release --nologo -v minimal`；退出码 0，**0 errors / 121 warnings**，已有平台 API/过时/可空性等警告；最终构建耗时 `00:01:05.84`（.NET SDK 10.0.405；签名产物由工程 Release 流程生成）。
+- APK（绝对路径）：`D:\why\CheckinHub\src\CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`
+- 大小：**18,515,884 bytes（约 17.66 MiB）**；SHA-256：`76b8a90b75d54c64a0d6b5d8912cab43003c14db4b109fdb4c9a17370ef24f4c`。这是纳入最终语义回归、开关提醒侧、签名缓存与两项可信图标后的最终 Signed APK（2026-12-24 CST，构建产物修改时间 19:01:29 +08:00）；全面取代首轮 18,499,326 bytes / `580c88ee…`、二次返工 18,197,301 bytes / `e03ca879…` 的旧证据。
+- 包：`com.checkinhub.app`，versionName 1.0.15，versionCode 17；`aapt2 dump badging` 实际返回该包名/版本/`minSdkVersion=24`/`targetSdkVersion=36`；`jarsigner -verify -verbose -certs <APK>` 退出码 0、报告已签名；`keytool -printcert -jarfile <APK>` 退出码 0，1 个证书 `CN=CheckinHub, O=Read-More-Books, C=CN`，RSA 4096，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`。最终签名检查用 jarsigner/keytool；本次未重新调用 apksigner，不据旧日志宣称重新实测了 v2/v3 方案。
+
+### 未验证 / 风险
+
+- 无真机/真实账号，未实测游戏接口即时返回、推送提醒、长时前台/后台切换动画或完整 UI 截图；编译、纯逻辑断言、签名/包元信息已实际检查，不等同于真机稳定性证明。
+- `weekly_cocoon_cnt` **不再是口径冲突或不确定项**：纠正前一轮错误假定，现按外部证据作为剩余可获奖励次数。证据：[genshin.py StarRail Notes](https://seria.is-a.dev/genshin.py/pdoc/genshin/models/starrail/chronicle/notes.html) 将 `weekly_cocoon_cnt` 别名为 `remaining_weekly_discounts`（Remaining echo of war rewards）；[Starward issue #1874](https://github.com/Scighost/Starward/issues/1874) 指出米游社显示剩余 3/3 容易被误认已打三次；[docs.rs miHoYo-API notes.rs](https://docs.rs/miHoYo-API/0.1.9/src/miHoYo_API/model/starrail/notes.rs.html) 注释为可获奖励的计数。没有真实账号实测，界面按上述语义与离线断言验证。
+- `accepted_epedition_num`、森空岛招募 `state` 与部分活动枚举仍未取得权威外部字段文档，按中性/显式状态保守显示。需真实响应校验并可能追加枚举。
+- 图标仍缺项：绝区零每日活跃/周常/刮刮乐/录像店/悬赏，崩3每日训练/超弦/战场/虚境，鸣潮冥歌海墟/周常挑战，方舟日周任务/公招，终末地日周/通行证，阴阳师福利。最终缺项未拿到足够可靠且可合法再分发的素材，不接入、不留空位、不自绘。鸣潮周本与通行证等级/经验最终已接入两项第三方 B 素材，但非官方、授权未确认、未账号实测（详见图标文档）。

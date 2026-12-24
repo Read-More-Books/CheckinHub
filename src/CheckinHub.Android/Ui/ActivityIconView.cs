@@ -8,7 +8,7 @@ using CheckinHub.Core.Net;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>活动条目图标：固定尺寸、圆角遮罩、CenterCrop；官方图优先，加载失败/无地址用统一占位。</summary>
+/// <summary>活动条目图标：圆角遮罩、CenterCrop；只有真实解码成功才显示并占位，无地址/加载失败时 Gone，不画占位色块。</summary>
 public sealed class ActivityIconView : View
 {
     // 低端机保护：内存缓存按条数与近似字节双重上限淘汰；解码按目标尺寸降采样；同时最多 3 路下载/解码。
@@ -26,7 +26,6 @@ public sealed class ActivityIconView : View
     private static string? _cacheRoot;
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
-    private readonly Paint _placeholderBg = new(PaintFlags.AntiAlias);
     private readonly Paint _borderPaint = new(PaintFlags.AntiAlias)
     {
         Color = Color.Argb(40, 255, 255, 255),
@@ -35,7 +34,6 @@ public sealed class ActivityIconView : View
     private readonly RectF _rect = new();
     private readonly Rect _src = new();
     private readonly Rect _dst = new();
-    private readonly Drawable? _placeholderIcon;
     private Bitmap? _bitmap;
     private string _url = string.Empty;
     private int _generation;
@@ -43,9 +41,7 @@ public sealed class ActivityIconView : View
     public ActivityIconView(Context context, string? iconUrl, float sizeDp, int? localIconRes = null) : base(context)
     {
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
-        _placeholderBg.Color = Palette.InkAlpha(10);
-        _placeholderIcon = context.GetDrawable(Resource.Drawable.ic_calendar_check);
-        _placeholderIcon?.SetTint(Palette.Text3);
+        Visibility = ViewStates.Gone;
         _borderPaint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.1f));
         if (_cacheRoot == null)
         {
@@ -62,6 +58,8 @@ public sealed class ActivityIconView : View
         if (localIconRes.HasValue)
         {
             _bitmap = LoadLocalIcon(context, localIconRes.Value);
+            if (_bitmap != null)
+                Visibility = ViewStates.Visible;
             Invalidate();
         }
         else
@@ -100,6 +98,7 @@ public sealed class ActivityIconView : View
         _url = (iconUrl ?? string.Empty).Trim();
         _generation++;
         _bitmap = null;
+        Visibility = ViewStates.Gone;
         if (_url.Length == 0)
         {
             Invalidate();
@@ -113,6 +112,7 @@ public sealed class ActivityIconView : View
             {
                 TouchLocked(cacheKey, cached.Node);
                 _bitmap = cached.Bitmap;
+                Visibility = ViewStates.Visible;
                 Invalidate();
                 return;
             }
@@ -145,11 +145,17 @@ public sealed class ActivityIconView : View
             if (generation != _generation || !string.Equals(_url, url, StringComparison.Ordinal))
                 return;
             _bitmap = bitmap;
-            PostInvalidate();
+            Post(() =>
+            {
+                if (generation != _generation || !string.Equals(_url, url, StringComparison.Ordinal))
+                    return;
+                Visibility = ViewStates.Visible;
+                Invalidate();
+            });
         }
         catch
         {
-            // 网络/解码失败保持占位图，不抛到 UI 线程
+            // 网络/解码失败保持 Gone：不占位、不抛到 UI 线程
         }
     }
 
@@ -382,6 +388,8 @@ public sealed class ActivityIconView : View
         canvas.ClipPath(_clipPath);
 
         var bitmap = _bitmap;
+        if (bitmap == null)
+            return;
         if (bitmap != null)
         {
             // CenterCrop：按比例居中裁切，不拉伸。
@@ -394,21 +402,6 @@ public sealed class ActivityIconView : View
             _dst.Set((int)_rect.Left, (int)_rect.Top, (int)_rect.Right, (int)_rect.Bottom);
             canvas.DrawBitmap(bitmap, _src, _dst, _paint);
         }
-        else
-        {
-            canvas.DrawRect(_rect, _placeholderBg);
-            if (_placeholderIcon != null)
-            {
-                var iconSize = _rect.Width() * 0.56f;
-                var cx = _rect.CenterX();
-                var cy = _rect.CenterY();
-                _placeholderIcon.SetBounds(
-                    (int)(cx - iconSize / 2f), (int)(cy - iconSize / 2f),
-                    (int)(cx + iconSize / 2f), (int)(cy + iconSize / 2f));
-                _placeholderIcon.Draw(canvas);
-            }
-        }
-
         canvas.Restore();
         canvas.DrawRoundRect(_rect, radius, radius, _borderPaint);
     }

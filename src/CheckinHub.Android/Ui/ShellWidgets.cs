@@ -329,11 +329,13 @@ public sealed class IndeterminateLineView : View
         animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_animator, animator) || !_attached || !_windowVisible)
+                return;
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     private void Stop()

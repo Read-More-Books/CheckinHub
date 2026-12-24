@@ -1,4 +1,4 @@
-﻿using Android.Animation;
+using Android.Animation;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
@@ -681,11 +681,13 @@ public sealed class SpinnerView : View
         animator.RepeatCount = ValueAnimator.Infinite;
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+                return;
             _angle = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -748,11 +750,13 @@ public sealed class CheckBoxView : View
         animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.4f));
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+                return;
             _t = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;
@@ -861,6 +865,8 @@ public sealed class ToggleSwitch : View
         animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+                return;
             _knobT = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
@@ -871,7 +877,7 @@ public sealed class ToggleSwitch : View
             AnimatorUtil.CancelAndDispose(animator);
         };
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;
@@ -1111,11 +1117,13 @@ public sealed class EmptyArtView : View
         animator.RepeatCount = ValueAnimator.Infinite;
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_animator, animator) || !_attached)
+                return;
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     private void StopLoop()

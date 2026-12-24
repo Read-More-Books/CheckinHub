@@ -1284,11 +1284,12 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 return;
             var cur = ReadInt(node["cur"]);
             var name = Str(node, "name");
-            // 仅映射已核对过的官方玩法图标；冥歌海墟暂无可靠官方图标，保持空白图标位。
+            // 仅映射已核对过用途的图标；冥歌海墟暂无可靠图标，不添加图标位。
             var iconKey = key switch
             {
                 "livenessData" => "ww_active",
                 "towerData" => "ww_tower",
+                "weeklyData" => "ww_weekly",
                 _ => string.Empty,
             };
             snapshot.Activities.Add(new ProgressStat
@@ -1297,7 +1298,10 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 Current = cur,
                 Max = total,
                 Period = period,
-                Completed = cur >= total,
+                // cur/total 是玩法进度或计数；达到上限只说明进度达标，公开接口未确认奖励领取。
+                Kind = key is "weeklyData" or "weeklyRougeData" or "weeklyFrameData" or "slashTowerData"
+                    ? ProgressKind.Counter : ProgressKind.Accumulation,
+                Completed = false,
                 IconKey = iconKey,
             });
         }
@@ -1316,7 +1320,10 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             {
                 Label = "通行证等级",
                 Period = "长期",
+                Kind = ProgressKind.Status,
+                Completed = false,
                 Detail = $"等级 {level}",
+                IconKey = "ww_battlepass",
             });
             if (bp.Count > 1 && bp[1] is JsonObject exp)
             {
@@ -1330,7 +1337,9 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         Current = expCur,
                         Max = expTotal,
                         Period = "长期",
-                        Completed = expCur >= expTotal,
+                        Kind = ProgressKind.Accumulation,
+                        Completed = false,
+                        IconKey = "ww_battlepass",
                     });
                 }
             }
@@ -1393,6 +1402,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     {
                         Label = name,
                         Period = period,
+                        Kind = ProgressKind.Status,
                         Detail = start > now ? "即将开始" : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,
@@ -1419,6 +1429,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     {
                         Label = name,
                         Period = "活动",
+                        Kind = ProgressKind.Status,
                         Detail = start > now ? "即将开始" : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,

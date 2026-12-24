@@ -38,10 +38,67 @@ public static class AnimatorUtil
         CancelAndDispose(target);
     }
 
+    // ValueAnimator 是 Java 对象，启动后只由托管字段引用时可能先被释放，随后结束回调/取消就会命中 disposed。
+    // 运行期间由这里强持有；结束或取消时先摘除再释放。整个应用只应在 UI 线程调用。
+    private sealed class AnimationLease
+    {
+        public Action? OnFinished;
+    }
+
+    private static readonly Dictionary<ValueAnimator, AnimationLease> Running =
+        new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>所有一次性/循环 ValueAnimator 的唯一启动入口：登记强引用，结束回调只触发一次。</summary>
+    public static bool Start(ValueAnimator? animator, Action? onFinished = null)
+    {
+        if (animator == null)
+            return false;
+        if (Running.ContainsKey(animator))
+            return false;
+        var lease = new AnimationLease { OnFinished = onFinished };
+        Running[animator] = lease;
+        animator.AnimationEnd += (_, _) => ReleaseAnimation(animator);
+        try
+        {
+            animator.Start();
+            return true;
+        }
+        catch
+        {
+            // 启动失败不把对象永久留在强引用表；此时原生动画并未运行，不调用结束回调。
+            Running.Remove(animator);
+            SafeDispose(animator);
+            return false;
+        }
+    }
+
+    private static void ReleaseAnimation(ValueAnimator animator)
+    {
+        if (!Running.Remove(animator, out var lease))
+            return;
+        var callback = lease.OnFinished;
+        lease.OnFinished = null;
+        if (callback != null)
+        {
+            try { callback(); }
+            catch { /* 已完成回调的异常不能从动画线程泄漏；状态由提交定时器/下一帧兜底。 */ }
+        }
+
+        SafeDispose(animator);
+    }
+
+    private static void SafeDispose(ValueAnimator animator)
+    {
+        try { animator.Dispose(); }
+        catch { /* 已释放 */ }
+    }
+
     public static void CancelAndDispose(ValueAnimator? animator)
     {
         if (animator == null)
             return;
+        // 先摘除，Cancel 触发的旧 AnimationEnd 不会再落回已取消的回调。
+        Running.Remove(animator);
         try
         {
             animator.Cancel();
@@ -51,14 +108,15 @@ public static class AnimatorUtil
             // 已释放/已分离的动画器
         }
 
-        try
-        {
-            animator.Dispose();
-        }
-        catch
-        {
-            // 已释放
-        }
+        SafeDispose(animator);
+    }
+
+    /// <summary>Activity 销毁时收尾本进程 UI 线程上仍被登记的动画器。</summary>
+    public static void CancelAll()
+    {
+        var pending = Running.Keys.ToArray();
+        foreach (var animator in pending)
+            CancelAndDispose(animator);
     }
 
     /// <summary>安全取消视图上的 ViewPropertyAnimator（不保存 C# 包装，避免引用已释放对象）。</summary>
@@ -242,14 +300,8 @@ public static class AnimatorUtil
                 // 视图已分离/背景已释放
             }
         };
-        animator.AnimationEnd += (_, _) => CancelAndDispose(animator);
-        try
+        if (!Start(animator))
         {
-            animator.Start();
-        }
-        catch
-        {
-            CancelAndDispose(animator);
             try { drawable.Alpha = 255; } catch { }
         }
     }

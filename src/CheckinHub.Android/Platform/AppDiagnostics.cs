@@ -1,9 +1,10 @@
-﻿using System.Text;
+using System.Text;
 using Android.App;
 using Android.Content;
 using Android.OS;
 using Android.Runtime;
 using CheckinHub.Android.Ui;
+using CheckinHub.Core.Diagnostics;
 using Path = System.IO.Path;
 using File = System.IO.File;
 using Directory = System.IO.Directory;
@@ -24,7 +25,7 @@ public static class AppDiagnostics
     private const int HeartbeatIntervalMs = 500;
     private const int JankThresholdMs = 180;
     private const int SlowOperationThresholdMs = 150;
-    private const int MaxCrashFilesInExport = 3;
+    private const int DefaultExportChars = 60_000;
 
     private static readonly object Sync = new();
     private static readonly HeartbeatRunnable Heartbeat = new();
@@ -62,6 +63,21 @@ public static class AppDiagnostics
             _logDir = Path.Combine(filesDir, "logs");
             Directory.CreateDirectory(_logDir);
             _handler = new Handler(Looper.MainLooper!);
+
+            // 版本必须早于 [start]/首个崩溃写入；此前版本只在首次 RenderPage 才更新，导致早期日志出现 v?。
+            try
+            {
+#pragma warning disable CA1422
+                var package = _context.PackageManager?.GetPackageInfo(_context.PackageName!, 0);
+#pragma warning restore CA1422
+                var actualVersion = package?.VersionName;
+                if (!string.IsNullOrWhiteSpace(actualVersion))
+                    _version = actualVersion!;
+            }
+            catch
+            {
+                // 包信息不可用时保留 UpdateState 写入的值，导出时明确标记未知。
+            }
 
             AndroidEnvironment.UnhandledExceptionRaiser += OnUnhandledExceptionRaiser;
             AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandled;
@@ -332,54 +348,48 @@ public static class AppDiagnostics
 
     // ---------------- 导出 / 复制 ----------------
 
-    public static string BuildExportText(int maxChars = 240_000)
+    /// <summary>采集磁盘与进程状态后交给纯格式化器；不轮转、不改写任何原始文件。</summary>
+    public static DiagnosticReport BuildExportReport(int maxChars = DefaultExportChars)
     {
-        var sb = new StringBuilder(8192);
-        var now = DateTime.Now;
-        sb.AppendLine("===== CheckinHub 诊断日志 =====");
-        sb.AppendLine($"导出时间: {now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"版本: v{_version}");
-        sb.AppendLine($"页面: {_page} · 账号数量: {_accounts}");
-        sb.AppendLine($"设备: {DeviceSummary()}");
-        sb.AppendLine($"内存: usedHeap={UsedHeapMb()}MB / memoryClass={MemoryClassMb()}MB · lowRam={IsLowRamDevice()}");
-        sb.AppendLine($"日志目录: {_logDir}");
-        sb.AppendLine();
-
+        var inputs = new List<CrashFileInput>();
+        var rawLog = string.Empty;
         try
         {
             var dir = EnsureLogDir();
             if (dir.Length > 0 && Directory.Exists(dir))
             {
-                var crashes = Directory.GetFiles(dir, "crash-*.txt")
-                    .OrderByDescending(f => File.GetLastWriteTimeUtc(f))
-                    .Take(MaxCrashFilesInExport)
-                    .ToList();
-                foreach (var file in crashes)
+                // 导出全部崩溃证据（不再只取最近 3 份、40k 截断），唯一异常由格式化器去重。
+                foreach (var file in Directory.GetFiles(dir, "crash-*.txt"))
                 {
-                    sb.AppendLine($"===== {Path.GetFileName(file)} =====");
                     try
                     {
-                        var text = File.ReadAllText(file, Encoding.UTF8);
-                        sb.AppendLine(text.Length > 40_000 ? text[..40_000] + "\n...(截断)" : text);
+                        var lastWrite = File.GetLastWriteTime(file);
+                        inputs.Add(new CrashFileInput(Path.GetFileName(file), File.ReadAllText(file, Encoding.UTF8), lastWrite));
                     }
-                    catch
+                    catch (Exception readError)
                     {
-                        sb.AppendLine("(读取失败)");
+                        inputs.Add(new CrashFileInput(Path.GetFileName(file), "(读取失败: " + readError.Message + ")", File.GetLastWriteTime(file)));
                     }
-                    sb.AppendLine();
                 }
+                var logFile = Path.Combine(dir, "diagnostic.log");
+                if (File.Exists(logFile))
+                    rawLog = File.ReadAllText(logFile, Encoding.UTF8);
             }
         }
         catch
         {
-            // 忽略崩溃文件读取失败
+            // 单个目录读取失败仍导出已采集的证据及元信息。
         }
-
-        sb.AppendLine("===== diagnostic.log（最近记录） =====");
-        var logTail = TailOfDiagnosticLog(maxChars);
-        sb.AppendLine(string.IsNullOrEmpty(logTail) ? "(暂无日志)" : logTail);
-        return sb.ToString();
+        var info = new DiagnosticExportInfo(
+            _version, _page, _accounts, DeviceSummary(),
+            $"usedHeap={UsedHeapMb()}MB / memoryClass={MemoryClassMb()}MB · lowRam={IsLowRamDevice()}",
+            _logDir, DateTime.Now,
+            _currentOperation, _lastOperation, _lastOperationMs);
+        return DiagnosticReportFormatter.Build(inputs, rawLog, info, maxChars);
     }
+
+    public static string BuildExportText(int maxChars = DefaultExportChars)
+        => BuildExportReport(maxChars).Text;
 
     public static string? WriteExportFile(string text)
     {

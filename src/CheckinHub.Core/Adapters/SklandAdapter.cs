@@ -1047,28 +1047,27 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         if (data?["recruit"] is JsonArray recruit && recruit.Count > 0)
         {
-            var completed = 0;
-            var ongoing = 0;
+            var otherStates = 0;
+            var stateTwo = 0;
             foreach (var slot in recruit)
             {
                 if (slot == null)
                     continue;
-                var state = InfoInt(slot["state"]);
-                var finish = InfoLong(slot["finishTs"]);
-                if (state != 2)
-                    completed++;
-                else if (finish > now)
-                    ongoing++;
+                if (InfoInt(slot["state"]) == 2)
+                    stateTwo++;
+                else
+                    otherStates++;
             }
 
+            // 公开资料不足以确认 state!=2 就是“已完成”：空招募位和已完成/已放弃可能使用其他值。
+            // 因而不放入 Completed，也不把其他状态数量画成完成进度。
             snapshot.Activities.Add(new ProgressStat
             {
                 Label = "公开招募",
-                Current = completed,
-                Max = recruit.Count,
                 Period = "实时",
-                Completed = completed >= recruit.Count,
-                Detail = ongoing > 0 ? $"已完成 {completed} · 进行中 {ongoing}" : $"已完成 {completed}",
+                Kind = ProgressKind.Status,
+                Completed = false,
+                Detail = $"接口槽位：state=2 共 {stateTwo} 个 · 其他状态 {otherStates} 个（是否完成/可领取未确认）",
             });
         }
 
@@ -1082,16 +1081,23 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             var higherTotal = InfoInt(higher?["total"]);
             var lowerCurrent = InfoInt(lower?["current"]);
             var lowerTotal = InfoInt(lower?["total"]);
-            if (higherTotal > 0 && higherCurrent < higherTotal || lowerTotal > 0 && lowerCurrent < lowerTotal)
+            if (higherTotal > 0 || lowerTotal > 0)
             {
+                var tracks = new List<string>();
+                if (higherTotal > 0)
+                    tracks.Add($"高级奖励 {higherCurrent}/{higherTotal}");
+                if (lowerTotal > 0)
+                    tracks.Add($"基础奖励 {lowerCurrent}/{lowerTotal}");
                 snapshot.Activities.Add(new ProgressStat
                 {
                     Label = "保全派驻奖励",
-                    Current = higherCurrent,
-                    Max = higherTotal,
+                    Current = higherTotal > 0 ? higherCurrent : lowerCurrent,
+                    Max = higherTotal > 0 ? higherTotal : lowerTotal,
                     Period = "定期",
-                    Completed = higherTotal > 0 && higherCurrent >= higherTotal,
-                    Detail = lowerTotal > 0 ? $"基础奖励 {lowerCurrent}/{lowerTotal}" : string.Empty,
+                    // 两档奖励是独立轨道，达到其中一档的 Max 不能代表两档都完成或已领取。
+                    Kind = ProgressKind.Counter,
+                    Completed = false,
+                    Detail = string.Join(" · ", tracks),
                     IconKey = "ak_stronghold",
                 });
             }
@@ -1202,6 +1208,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = cleared,
                 Max = total,
                 Period = period,
+                Kind = ProgressKind.Cleared,
                 Completed = completed,
                 Detail = completed ? "已通关" : upcoming ? "即将开始" : "进行中",
                 StartTimestamp = infoStart,
@@ -1291,7 +1298,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = dailyCurrent,
                 Max = dailyMax,
                 Period = "每日",
-                Completed = dailyCurrent >= dailyMax,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -1306,7 +1314,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = weeklyCurrent,
                 Max = weeklyMax,
                 Period = "每周",
-                Completed = weeklyCurrent >= weeklyMax,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -1321,7 +1330,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = bpCurrent,
                 Max = bpMax,
                 Period = "长期",
-                Completed = bpCurrent >= bpMax,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -1338,8 +1348,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = seekCurrent,
                 Max = seekTotal,
                 Period = "活动",
-                Completed = seekDone,
-                Detail = seekDone ? "已完成" : "进行中",
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
+                Detail = seekDone ? string.Empty : "进行中",
                 IconUrl = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
                     Str(seek?["icon"]), Str(seek?["imgUrl"]), Str(seek?["picUrl"]), Str(seek?["cover"]))),
             });
@@ -1403,7 +1414,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = stars,
                     Max = maxStars,
                     Period = "活动",
-                    Completed = stars >= maxStars,
+                    Kind = ProgressKind.Counter,
+                    Completed = false,
                     Detail = string.Join(" · ", new[] { seasonName, weekName, "评级 " + rating }.Where(x => !string.IsNullOrWhiteSpace(x))),
                     StartTimestamp = InfoLong(week?["startTs"]),
                     EndTimestamp = InfoLong(week?["endTs"]),
@@ -1443,6 +1455,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = passed,
                     Max = totalDungeons,
                     Period = "活动",
+                    Kind = ProgressKind.Cleared,
                     Completed = passed >= totalDungeons,
                     Detail = Str(group["name"]),
                     IconUrl = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
@@ -1496,7 +1509,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             Current = current,
             Max = total,
             Period = period,
-            Completed = current >= total,
+            // 森空岛仅给出当前/上限；达标可能只是可领奖，不据此写已完成/已领取。
+            Kind = ProgressKind.Accumulation,
+            Completed = false,
             IconKey = iconKey ?? string.Empty,
         });
     }

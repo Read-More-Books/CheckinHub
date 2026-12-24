@@ -1,4 +1,4 @@
-﻿using Android.App;
+using Android.App;
 using Android.Content;
 using Android.Content.Res;
 using Android.Content.PM;
@@ -76,6 +76,7 @@ public partial class MainActivity : Activity
 
     private bool _motionEnabled = true;
     private bool _completionNotice = true;
+    private bool _showUnopenedActivities = ProgressVisibility.DefaultShowUnopened;
     private AppPage _page = AppPage.Overview;
     private string _dataDirectory = string.Empty;
 
@@ -154,6 +155,7 @@ public partial class MainActivity : Activity
         _motionEnabled = _prefs.GetBoolean("motion", true);
         _hapticsEnabled = _prefs.GetBoolean("haptics", true);
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
+        _showUnopenedActivities = _prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
         _autoUpdateEnabled = _prefs.GetBoolean("auto_update", true);
         UiKit.MotionEnabled = _motionEnabled;
         UiKit.HapticsEnabled = _hapticsEnabled;
@@ -314,6 +316,7 @@ public partial class MainActivity : Activity
         _stripTokens.Clear();
         _stripShown.Clear();
         _toastGeneration++;
+        AnimatorUtil.CancelAll();
         AnimatorUtil.CancelView(_toast);
         if (_launchView != null)
             _launchView.StopAnimators();
@@ -912,6 +915,7 @@ public partial class MainActivity : Activity
             .PutBoolean("motion", _motionEnabled)
             .PutBoolean("haptics", _hapticsEnabled)
             .PutBoolean("completion_notice", _completionNotice)!
+            .PutBoolean(ProgressVisibility.PreferenceKey, _showUnopenedActivities)!
             .PutBoolean("auto_update", _autoUpdateEnabled)!
             .PutString("theme", _themeMode)!
             .PutString("role_layout", _roleLayout)!
@@ -999,5 +1003,4 @@ public sealed class PageScrollView : ScrollView
         Scrolled?.Invoke(t, oldt);
     }
 }
-
 

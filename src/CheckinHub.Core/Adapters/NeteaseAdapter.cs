@@ -1006,37 +1006,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                 foreach (var bag in bags)
                 {
                     index++;
-                    var title = NodeStr(bag, "title").Trim();
-                    if (title.Length == 0)
-                        title = "福利任务";
-                    var periodRaw = NodeStr(bag, "rewardBagPeriodLimitType");
-                    var period = periodRaw switch
-                    {
-                        "DAY" => "每日",
-                        "WEEK" => "每周",
-                        "MONTH" => "每月",
-                        "ONCE" => "长期",
-                        _ => "福利",
-                    };
-                    var completed = IsTrue(bag["completed"]);
-                    var applied = IsTrue(bag["hasApplay"]) || IsTrue(bag["hasApply"]);
-                    var tasks = bag["taskResults"] as JsonArray;
-                    var firstTask = tasks?.OfType<JsonObject>().FirstOrDefault();
-                    var desc = firstTask == null ? string.Empty : NodeStr(firstTask, "desc").Trim();
-                    var actual = firstTask == null ? 0 : ReadIntValue(firstTask["actual"]);
-                    var target = firstTask == null ? 0 : ReadIntValue(firstTask["target"]);
-                    var stateText = applied ? "已领取" : completed ? "已完成 · 待领取" : "进行中";
-
-                    snapshot.Activities.Add(new ProgressStat
-                    {
-                        Label = desc.Length > 0 ? desc : title,
-                        Current = firstTask == null ? (completed || applied ? 1 : 0) : actual,
-                        Max = firstTask == null ? 1 : Math.Max(target, 0),
-                        Period = period,
-                        Completed = completed || applied,
-                        Claimed = applied,
-                        Detail = desc.Length > 0 && desc != title ? $"{title} · {stateText}" : stateText,
-                    });
+                    snapshot.Activities.Add(DescribeRewardBag(bag));
                 }
 
                 snapshot.Activities = snapshot.Activities
@@ -1071,6 +1041,45 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         }
 
         return snapshots;
+    }
+
+    /// <summary>把网易大神福利袋映射为奖励状态：completed=达标待领，hasApplay/hasApply=已领取；两者缺一不推断。</summary>
+    public static ProgressStat DescribeRewardBag(JsonObject bag)
+    {
+                var title = NodeStr(bag, "title").Trim();
+                if (title.Length == 0)
+                    title = "福利任务";
+                var periodRaw = NodeStr(bag, "rewardBagPeriodLimitType");
+                var period = periodRaw switch
+                {
+                    "DAY" => "每日",
+                    "WEEK" => "每周",
+                    "MONTH" => "每月",
+                    "ONCE" => "长期",
+                    _ => "福利",
+                };
+                var completed = IsTrue(bag["completed"]);
+                var applied = IsTrue(bag["hasApplay"]) || IsTrue(bag["hasApply"]);
+                var tasks = bag["taskResults"] as JsonArray;
+                var firstTask = tasks?.OfType<JsonObject>().FirstOrDefault();
+                var desc = firstTask == null ? string.Empty : NodeStr(firstTask, "desc").Trim();
+                var actual = firstTask == null ? 0 : ReadIntValue(firstTask["actual"]);
+                var target = firstTask == null ? 0 : ReadIntValue(firstTask["target"]);
+                // completed 是任务达标；hasApplay/hasApply 才是奖励领取标志。二者不可合并为同一布尔。
+                var stateText = applied ? "奖励已领取" : completed ? "奖励待领取" : "进行中";
+
+        return new ProgressStat
+        {
+            Label = desc.Length > 0 ? desc : title,
+                    Current = firstTask == null ? (completed || applied ? 1 : 0) : actual,
+                    Max = firstTask == null ? 1 : Math.Max(target, 0),
+                    Period = period,
+                    Kind = ProgressKind.Reward,
+                    Reward = applied ? RewardClaim.Claimed : completed ? RewardClaim.Claimable : RewardClaim.Unknown,
+                    Completed = completed,
+                    Claimed = applied,
+            Detail = desc.Length > 0 && desc != title ? $"{title} · {stateText}" : stateText,
+        };
     }
 
     private static int PeriodOrder(string period) => period switch

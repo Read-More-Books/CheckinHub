@@ -365,6 +365,8 @@ public static class StaminaReminderNotifier
         var prefs = ReminderPrefs.Prefs(context);
         var tiers = LoadJson(prefs, KeyActivityTiers, new Dictionary<string, int>());
         var mask = ReminderPrefs.ActivityLeadMask(context);
+        var showUnopened = prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
+        var nowUnix = now.ToUnixTimeSeconds();
         var candidates = new List<(string Key, int Tier, string Game, string Label, string Role, string Detail, string Page)>();
 
         foreach (var snapshot in snapshots)
@@ -373,7 +375,7 @@ public static class StaminaReminderNotifier
             var page = CommunityPage(snapshot.Community);
             foreach (var stat in snapshot.Events.Concat(snapshot.Activities))
             {
-                if (stat.EndTimestamp <= 0 || stat.Completed)
+                if (!ProgressVisibility.ShouldEvaluateActivityExpiry(stat, showUnopened, nowUnix))
                     continue;
                 var deadline = ActivityExpiry.Evaluate(stat.EndTimestamp, now);
                 var tier = 0;

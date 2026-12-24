@@ -335,7 +335,7 @@ public partial class MainActivity
             return string.Empty;
 
         var sb = new StringBuilder(512);
-        sb.Append(_themeMode).Append('|').Append(_motionEnabled ? '1' : '0').Append('|').Append(_roleLayout).Append('|');
+        sb.Append(_themeMode).Append('|').Append(_motionEnabled ? '1' : '0').Append('|').Append(_roleLayout).Append('|').Append(_showUnopenedActivities ? '1' : '0').Append('|');
         sb.Append(_profile.Accounts.Count).Append('|');
         foreach (var account in _profile.Accounts)
         {
@@ -358,10 +358,9 @@ public partial class MainActivity
               .Append(snapshot.Events.Count).Append(':');
             foreach (var r in snapshot.Resources)
                 sb.Append(r.Label).Append('=').Append(r.Current).Append('/').Append(r.Max).Append(',');
-            foreach (var e in snapshot.Events)
-                sb.Append(e.Label).Append('@').Append(e.EndTimestamp).Append('@').Append(e.IconUrl).Append(',');
-            foreach (var a in snapshot.Activities)
-                sb.Append(a.Label).Append('@').Append(a.Current).Append('/').Append(a.Max).Append(',');
+            // Length-prefixed fields keep the cached overview unambiguous even when API text contains delimiters.
+            ProgressSignature.AppendStats(sb, snapshot.Events);
+            ProgressSignature.AppendStats(sb, snapshot.Activities);
         }
 
         foreach (var snapshot in _battleSnapshots)

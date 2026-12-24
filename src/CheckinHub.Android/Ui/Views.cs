@@ -1,4 +1,4 @@
-﻿using Android.Animation;
+using Android.Animation;
 using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
@@ -153,10 +153,12 @@ public sealed class AuroraBackgroundView : View
             if (now - _lastFrameMs < 32)
                 return;
             _lastFrameMs = now;
+            if (!_attached || _animator == null)
+                return;
             _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
-        _animator.Start();
+        AnimatorUtil.Start(_animator);
     }
 
     private void StopAnimator()
@@ -377,7 +379,9 @@ public sealed class PulseDeckView : View
         animator.SetInterpolator(AnimatorUtil.Decel1);
         animator.Update += (_, e) =>
         {
-            // 只动环的比例；数字不逐帧改，环结束时直接赋最终值（见下方定时器提交）。
+            // 旧动画的帧回调绝不能写入新一次更新/已分离的视图；帧与定时提交都绑定本次 generation。
+            if (generation != _pulseGeneration || !_attached || !ReferenceEquals(_ratioAnimator, animator))
+                return;
             _ratio = (float)(e.Animation?.AnimatedValue ?? _targetRatio);
             Invalidate();
         };
@@ -388,12 +392,12 @@ public sealed class PulseDeckView : View
             AnimatorUtil.CancelAndDispose(animator);
         };
         _ratioAnimator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
 
         // 状态收束用定时器提交，不依赖动画结束回调（被打断/掉帧也正确）。
         PostDelayed(() =>
         {
-            if (generation != _pulseGeneration)
+            if (generation != _pulseGeneration || !_attached)
                 return;
             _ratio = _targetRatio;
             _displayedCount = stats.Settled;
@@ -484,6 +488,8 @@ public sealed class PulseDeckView : View
             alphaAnim.SetInterpolator(AnimatorUtil.Decel1);
             alphaAnim.Update += (_, e) =>
             {
+                if (lowGeneration != _sealGeneration || !_attached || !ReferenceEquals(_stampAnimator, alphaAnim))
+                    return;
                 _stampAlpha = (float)(e.Animation?.AnimatedValue ?? 1f);
                 Invalidate();
             };
@@ -494,11 +500,11 @@ public sealed class PulseDeckView : View
                 AnimatorUtil.CancelAndDispose(alphaAnim);
             };
             _stampAnimator = alphaAnim;
-            alphaAnim.Start();
+            AnimatorUtil.Start(alphaAnim);
             // 状态收束用定时器兜底：动画被打断也保证静态印章完全显现。
             PostDelayed(() =>
             {
-                if (lowGeneration != _sealGeneration || !_sealActive)
+                if (lowGeneration != _sealGeneration || !_sealActive || !_attached)
                     return;
                 AnimatorUtil.CancelAndDispose(ref _stampAnimator);
                 _stampScale = 1f;
@@ -522,6 +528,8 @@ public sealed class PulseDeckView : View
         halo.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
         halo.Update += (_, e) =>
         {
+            if (sealGeneration != _sealGeneration || !_attached || !ReferenceEquals(_haloAnimator, halo))
+                return;
             var p = (float)(e.Animation?.AnimatedValue ?? 1f);
             _haloAlpha = (float)Math.Sin(Math.PI * Math.Clamp(p, 0f, 1f)) * 0.65f;
             Invalidate();
@@ -533,7 +541,7 @@ public sealed class PulseDeckView : View
             AnimatorUtil.CancelAndDispose(halo);
         };
         _haloAnimator = halo;
-        halo.Start();
+        AnimatorUtil.Start(halo);
 
         // 320ms 落定（唯一一次轻过冲）
         var stamp = ValueAnimator.OfFloat(0f, 1f);
@@ -541,6 +549,8 @@ public sealed class PulseDeckView : View
         stamp.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
         stamp.Update += (_, e) =>
         {
+            if (sealGeneration != _sealGeneration || !_attached || !ReferenceEquals(_stampAnimator, stamp))
+                return;
             var t = (float)(e.Animation?.AnimatedValue ?? 1f);
             _stampScale = 0.86f + 0.14f * t;
             _stampAlpha = Math.Clamp(t * 2.2f, 0f, 1f);
@@ -553,11 +563,11 @@ public sealed class PulseDeckView : View
             AnimatorUtil.CancelAndDispose(stamp);
         };
         _stampAnimator = stamp;
-        stamp.Start();
+        AnimatorUtil.Start(stamp);
 
         PostDelayed(() =>
         {
-            if (sealGeneration != _sealGeneration || !_sealActive)
+            if (sealGeneration != _sealGeneration || !_sealActive || !_attached)
                 return;
             _stampScale = 1f;
             _stampAlpha = 1f;
@@ -575,6 +585,8 @@ public sealed class PulseDeckView : View
             fade.SetInterpolator(AnimatorUtil.Decel1);
             fade.Update += (_, e) =>
             {
+                if (sealGeneration != _sealGeneration || !_attached || !ReferenceEquals(_stampFadeAnimator, fade))
+                    return;
                 _stampAlpha = (float)(e.Animation?.AnimatedValue ?? 0f);
                 Invalidate();
             };
@@ -585,10 +597,10 @@ public sealed class PulseDeckView : View
                 AnimatorUtil.CancelAndDispose(fade);
             };
             _stampFadeAnimator = fade;
-            fade.Start();
+            AnimatorUtil.Start(fade);
             PostDelayed(() =>
             {
-                if (sealGeneration != _sealGeneration)
+                if (sealGeneration != _sealGeneration || !_attached)
                     return;
                 _sealActive = false;
                 _stampAlpha = 0f;
@@ -1033,6 +1045,8 @@ public sealed class QrCodeView : View
         animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.6f));
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_doneAnimator, animator) || !IsAttachedToWindow)
+                return;
             _doneT = (float)(e.Animation?.AnimatedValue ?? 1f);
             Invalidate();
         };
@@ -1043,7 +1057,7 @@ public sealed class QrCodeView : View
             AnimatorUtil.CancelAndDispose(animator);
         };
         _doneAnimator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     protected override void OnAttachedToWindow()
@@ -1070,11 +1084,13 @@ public sealed class QrCodeView : View
         animator.SetInterpolator(new global::Android.Views.Animations.AccelerateDecelerateInterpolator());
         animator.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_laserAnimator, animator) || !IsAttachedToWindow)
+                return;
             _laserT = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
         _laserAnimator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     private void StopLaser()
@@ -1289,7 +1305,7 @@ public sealed class PulseBarView : View
         animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
         animator.Update += (_, e) => Alpha = (float)(e.Animation?.AnimatedValue ?? 1f);
         _animator = animator;
-        animator.Start();
+        AnimatorUtil.Start(animator);
     }
 
     private void Stop()
@@ -1532,6 +1548,8 @@ public sealed class PullRefreshLayout : FrameLayout
         anim.SetInterpolator(AnimatorUtil.Decel1);
         anim.Update += (_, e) =>
         {
+            if (generation != _stateGeneration || !IsAttachedToWindow || !ReferenceEquals(_pullAnimator, anim))
+                return;
             _pull = (float)(e.Animation?.AnimatedValue ?? 0f);
             ApplyPull();
         };
@@ -1542,7 +1560,7 @@ public sealed class PullRefreshLayout : FrameLayout
             AnimatorUtil.CancelAndDispose(anim);
         };
         _pullAnimator = anim;
-        anim.Start();
+        AnimatorUtil.Start(anim);
         // 状态收束用定时器提交，不依赖动画结束回调。
         PostDelayed(() =>
         {
@@ -1599,6 +1617,8 @@ public sealed class PullRefreshLayout : FrameLayout
             settleAnim.SetInterpolator(AnimatorUtil.Decel1);
             settleAnim.Update += (_, e) =>
             {
+                if (generation != _stateGeneration || !IsAttachedToWindow || !ReferenceEquals(_pullAnimator, settleAnim))
+                    return;
                 ApplyRefreshPull((float)(e.Animation?.AnimatedValue ?? UiKit.Dpf(44)));
             };
             settleAnim.AnimationEnd += (_, _) =>
@@ -1608,7 +1628,7 @@ public sealed class PullRefreshLayout : FrameLayout
                 AnimatorUtil.CancelAndDispose(settleAnim);
             };
             _pullAnimator = settleAnim;
-            settleAnim.Start();
+            AnimatorUtil.Start(settleAnim);
         }
 
         RefreshOutcome outcome;
@@ -1681,6 +1701,8 @@ public sealed class PullRefreshLayout : FrameLayout
         anim.SetInterpolator(AnimatorUtil.Decel1);
         anim.Update += (_, e) =>
         {
+            if (generation != _stateGeneration || !IsAttachedToWindow || !ReferenceEquals(_pullAnimator, anim))
+                return;
             var p = Math.Clamp((float)(e.Animation?.AnimatedValue ?? 1f), 0f, 1f);
             _indicator.Alpha = 1f - p;
             _indicator.TranslationY = -UiKit.Dpf(52) + UiKit.Dpf(44) * (1f - p);
@@ -1693,7 +1715,7 @@ public sealed class PullRefreshLayout : FrameLayout
             AnimatorUtil.CancelAndDispose(anim);
         };
         _pullAnimator = anim;
-        anim.Start();
+        AnimatorUtil.Start(anim);
         // 状态收束用定时器提交，避免动画被打断后卡在收起中。
         PostDelayed(() =>
         {

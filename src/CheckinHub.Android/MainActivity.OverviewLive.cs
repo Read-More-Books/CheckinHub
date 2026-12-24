@@ -311,7 +311,7 @@ public partial class MainActivity
             sb.Append(_infoLoading ? '1' : '0').Append(_validating ? '1' : '0');
         sb.Append('|').Append(_infoLoadedAt?.Ticks ?? 0).Append('|')
             .Append(GetActivityGameFilter(community)).Append('|')
-            .Append(GetActivitySoonFilter(community) ? '1' : '0').Append('|');
+            .Append(GetActivitySoonFilter(community) ? '1' : '0').Append(_showUnopenedActivities ? '1' : '0').Append('|');
         foreach (var snapshot in _infoSnapshots)
         {
             if (community.HasValue && snapshot.Community != community.Value)
@@ -328,16 +328,7 @@ public partial class MainActivity
     }
 
     private static void AppendProgressStats(StringBuilder sb, List<ProgressStat> list)
-    {
-        foreach (var stat in list)
-        {
-            sb.Append(stat.Label).Append(',').Append(stat.Current).Append('/').Append(stat.Max).Append(',')
-                .Append(stat.Detail).Append(',').Append(stat.Period).Append(',')
-                .Append(stat.Completed ? 1 : 0).Append(stat.Claimed ? 1 : 0).Append(',')
-                .Append(stat.StartTimestamp).Append(',').Append(stat.EndTimestamp).Append(',')
-                .Append(stat.IconUrl).Append(';');
-        }
-    }
+        => ProgressSignature.AppendStats(sb, list);
 
     private string ComputeBattleSectionSignature(Community? community)
     {

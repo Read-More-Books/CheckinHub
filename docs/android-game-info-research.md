@@ -62,7 +62,7 @@
   - `current_train_score` / `max_train_score`
   - `current_rogue_score` / `max_rogue_score`
   - `rogue_tourn_weekly_cur` / `rogue_tourn_weekly_max` / `rogue_tourn_weekly_unlocked`
-  - `weekly_cocoon_cnt` / `weekly_cocoon_limit`
+  - `weekly_cocoon_cnt` / `weekly_cocoon_limit`：前者是**本周剩余可获取的历战余响奖励次数**，不是已领取次数；2026-12-24 最终界面以独立剩余机会模板显示「剩余 N/上限」「本周还可获取奖励 N 次」，0 为「本周已无可领取奖励」。外部依据：genshin.py Notes 的 `remaining_weekly_discounts = Aliased("weekly_cocoon_cnt")`、Starward #1874 对米游社剩余 3/3 的说明；下方“历战余响剩余 0/3”是机会全在，不是已经打了三次。
   - `accepted_epedition_num` / `total_expedition_num` / `expeditions[]`
 - 活动日历：`GET /game_record/app/hkrpg/api/get_act_calender?lang=zh-cn&role_id={uid}&server={region}`（接口拼写就是 `get_act_calender`）。
   - `data.act_list[]`：`name / act_type / act_status / current_progress / total_progress / all_finished / time_info{start_ts,end_ts}`；`ActivityTypeSign` 表示签到活动，`ActivityTypeDouble` 表示双倍活动。

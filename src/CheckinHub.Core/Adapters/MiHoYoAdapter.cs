@@ -2022,6 +2022,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每日",
                 Completed = finishedTasks >= totalTasks,
                 Claimed = claimed,
+                Kind = ProgressKind.Reward,
+                Reward = claimed ? RewardClaim.Claimed : finishedTasks >= totalTasks ? RewardClaim.Claimable : RewardClaim.Unknown,
                 Detail = claimed ? "奖励已领取" : finishedTasks >= totalTasks ? "奖励待领取" : string.Empty,
                 IconKey = "gi_daily",
             });
@@ -2037,8 +2039,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = remainDiscount,
                 Max = maxDiscount,
                 Period = "每周",
-                Completed = remainDiscount <= 0,
-                Detail = remainDiscount > 0 ? $"剩余 {remainDiscount} 次" : "本周已用完",
+                Kind = ProgressKind.QuotaRemaining,
+                Completed = false,
+                Detail = remainDiscount > 0 ? $"本周还可享受减半 {remainDiscount} 次" : "本周减半次数已用完",
                 IconKey = "gi_weekly",
             });
         }
@@ -2069,8 +2072,11 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = finished,
                 Max = total,
                 Period = "实时",
-                Completed = total > 0 && finished >= total,
-                Detail = finished >= total
+                // 已完成派遣的奖励尚待玩家领取；还有队伍在跑时也是进度，不是整个日常“已完成”。
+                Kind = ProgressKind.Accumulation,
+                Reward = finished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                Completed = false,
+                Detail = finished > 0
                     ? "可领取奖励"
                     : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
                 IconKey = "gi_expedition",
@@ -2120,7 +2126,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = train,
                 Max = maxTrain,
                 Period = "每日",
-                Completed = train >= maxTrain,
+                Kind = ProgressKind.Accumulation,
+                // 每日实训积分达到上限只表示目标达成，不能推断奖励领取。
+                Completed = false,
                 IconKey = "hsr_daily",
             });
         }
@@ -2135,7 +2143,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = rogue,
                 Max = maxRogue,
                 Period = "每周",
-                Completed = rogue >= maxRogue,
+                Kind = ProgressKind.Accumulation,
+                // 积分/奖励进度达到上限不等于已完成或已领取。
+                Completed = false,
                 IconKey = "hsr_simulated",
             });
         }
@@ -2150,7 +2160,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = tourn,
                 Max = tournMax,
                 Period = "每周",
-                Completed = tourn >= tournMax,
+                Kind = ProgressKind.Accumulation,
+                // 积分/奖励进度达到上限不等于已完成或已领取。
+                Completed = false,
                 IconKey = "hsr_divergent",
             });
         }
@@ -2158,15 +2170,22 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var cocoonLimit = ReadInt(data["weekly_cocoon_limit"]);
         if (cocoonLimit > 0)
         {
-            var remain = ReadInt(data["weekly_cocoon_cnt"]);
+            // weekly_cocoon_cnt 是本周仍可获取的历战余响奖励次数（remaining），不是已领取次数。
+            // 参考 genshin.py 的 Aliased("weekly_cocoon_cnt") remaining_weekly_discounts 与 Starward #1874：
+            // 米游社便笺显示剩余 3/3 表示三次机会都还在。limit 是总次数，0 仅表示本期机会用完。
+            var remaining = Math.Clamp(ReadInt(data["weekly_cocoon_cnt"]), 0, cocoonLimit);
+            var remainingText = remaining > 0
+                ? $"本周还可获取奖励 {remaining} 次"
+                : "本周已无可领取奖励";
             snapshot.Activities.Add(new ProgressStat
             {
-                Label = "历战余响剩余",
-                Current = remain,
+                Label = "历战余响",
+                Current = remaining,
                 Max = cocoonLimit,
                 Period = "每周",
-                Completed = remain <= 0,
-                Detail = remain > 0 ? $"可领取 {remain} 次" : "本周已领取",
+                Kind = ProgressKind.RewardChancesRemaining,
+                Completed = false,
+                Detail = remainingText,
                 IconKey = "hsr_cocoon",
             });
         }
@@ -2176,28 +2195,52 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         if (totalExp > 0)
         {
             var minRemain = 0;
+            var listedFinished = 0;
+            var listedTotal = 0;
             if (data["expeditions"] is JsonArray expeditions)
             {
+                listedTotal = expeditions.Count;
                 foreach (var item in expeditions)
                 {
                     var status = Str(item?["status"]);
                     var remain = ReadInt(item?["remaining_time"]);
-                    if (!status.Equals("Finished", StringComparison.OrdinalIgnoreCase) && remain > 0 &&
-                        (minRemain == 0 || remain < minRemain))
+                    if (status.Equals("Finished", StringComparison.OrdinalIgnoreCase))
+                        listedFinished++;
+                    else if (remain > 0 && (minRemain == 0 || remain < minRemain))
                         minRemain = remain;
                 }
             }
 
-            snapshot.Activities.Add(new ProgressStat
+            // accepted_epedition_num / total_expedition_num 的计数方向在公开资料中存在矛盾，
+            // 不把 accepted>=total 当成完成。仅当 expeditions 明细存在时，按每条 status 判断。
+            if (listedTotal > 0)
             {
-                Label = "探索派遣",
-                Current = accepted,
-                Max = totalExp,
-                Period = "实时",
-                Completed = accepted >= totalExp,
-                Detail = minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
-                IconKey = "hsr_assignment",
-            });
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "探索派遣",
+                    Current = listedFinished,
+                    Max = listedTotal,
+                    Period = "实时",
+                    Kind = ProgressKind.Accumulation,
+                    Reward = listedFinished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                    Completed = false,
+                    Detail = listedFinished > 0 ? "可领取奖励"
+                        : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+                    IconKey = "hsr_assignment",
+                });
+            }
+            else
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "探索派遣",
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = $"接口仅返回派遣计数（accepted={accepted}、total={totalExp}）；完成与领取状态未确认",
+                    IconKey = "hsr_assignment",
+                });
+            }
         }
 
         return (InfoState.Ok, string.Empty);
@@ -2234,7 +2277,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = vitalityCurrent,
                 Max = vitalityMax,
                 Period = "每日",
-                Completed = vitalityCurrent >= vitalityMax,
+                // 活跃度是目标进度；达标不代表奖励已领取。
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -2251,7 +2296,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = curPoint,
                     Max = maxPoint,
                     Period = "每周",
-                    Completed = curPoint >= maxPoint,
+                    Kind = ProgressKind.Accumulation,
+                    Completed = false,
                 });
             }
         }
@@ -2266,6 +2312,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = done ? 1 : 0,
                 Max = 1,
                 Period = "每日",
+                Kind = ProgressKind.Finished,
                 Completed = done,
                 Detail = done ? "今日已完成" : "今日未完成",
             });
@@ -2285,8 +2332,11 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             {
                 Label = "录像店经营",
                 Period = "每日",
-                Completed = saleState == "SaleStateDone",
-                Detail = detail,
+                // 只有明确的 SaleStateDone 表示店经营收益可领取；不是“经营已完成”。
+                Kind = saleState == "SaleStateDone" ? ProgressKind.Reward : ProgressKind.Status,
+                Reward = saleState == "SaleStateDone" ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                Completed = false,
+                Detail = saleState == "SaleStateDone" ? string.Empty : detail,
             });
         }
 
@@ -2304,7 +2354,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = num,
                     Max = total,
                     Period = "每周",
-                    Completed = num >= total,
+                    Kind = ProgressKind.Accumulation,
+                    Completed = false,
                 });
             }
         }
@@ -2322,7 +2373,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = num,
                     Max = total,
                     Period = "长期",
-                    Completed = ReadBool(survey["is_max_level"]),
+                    Kind = ProgressKind.Accumulation,
+                    Completed = false,
+                    Detail = ReadBool(survey["is_max_level"]) ? "已达最高等级" : string.Empty,
                     IconKey = "zzz_survey",
                 });
             }
@@ -2336,7 +2389,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             {
                 Label = "丽都城募",
                 Period = "长期",
-                Completed = open,
+                Kind = ProgressKind.Status,
+                Completed = false,
                 Detail = open ? "已开通" : "未开通",
                 IconKey = "zzz_fund",
             });
@@ -2375,7 +2429,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = train,
                 Max = maxTrain,
                 Period = "每日",
-                Completed = train >= maxTrain,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -2391,8 +2446,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = cur,
                 Max = limit,
                 Period = "每周",
-                Completed = open && limit > 0 && cur >= limit,
-                Detail = open ? (cur >= limit && limit > 0 ? "本周已完成" : string.Empty) : "未开放",
+                Kind = open ? ProgressKind.Accumulation : ProgressKind.Status,
+                Completed = false,
+                Detail = !open ? "未开放" : limit > 0 && cur >= limit ? "奖励进度已达标（领取状态以游戏内为准）" : string.Empty,
                 IconKey = "bh3_elysian",
             });
         }
@@ -2406,6 +2462,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             {
                 Label = "超弦空间",
                 Period = "每周",
+                Kind = ProgressKind.Status,
+                Completed = false,
                 Detail = $"组别 {level} · 得分 {score}",
             });
         }
@@ -2423,7 +2481,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = cur,
                 Max = limit,
                 Period = "每周",
-                Completed = limit > 0 && cur >= limit,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
                 Detail = sssMax > 0 ? $"SSS {sssCur}/{sssMax}" : string.Empty,
             });
         }
@@ -2439,7 +2498,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = cur,
                 Max = limit,
                 Period = "每周",
-                Completed = limit > 0 && cur >= limit,
+                Kind = ProgressKind.Accumulation,
+                Completed = false,
             });
         }
 
@@ -2503,6 +2563,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Current = doubleCurrent,
                     Max = doubleMax,
                     Period = "活动",
+                    // 双倍剩余次数是配额计数；探索百分比是说明，二者都不标记目标完成或奖励领取。
+                    Kind = doubleMax > 0 ? ProgressKind.Counter : ProgressKind.Status,
                     Detail = detail,
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
@@ -2531,6 +2593,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 {
                     Label = name,
                     Period = "挑战",
+                    Kind = finished ? ProgressKind.Finished : ProgressKind.Status,
                     Completed = finished,
                     Detail = finished ? "本期已完成" : "进行中",
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
@@ -2555,7 +2618,13 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return events;
 
         var data = response.Json?["data"];
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        ApplyStarRailEvents(data, events, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        return events;
+    }
+
+    /// <summary>纯映射官方活动/挑战列表；不请求网络，便于离线回归。调用方决定数据来源与时钟。</summary>
+    public static void ApplyStarRailEvents(JsonNode? data, List<ProgressStat> events, long now)
+    {
         if (data?["act_list"] is JsonArray acts)
         {
             foreach (var item in acts)
@@ -2593,13 +2662,29 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     _ => start > now ? "即将开始" : "进行中",
                 };
 
+                // 签到未领奖励才是明确可领取；不把当日已签到、活动结束或积分上限解读为奖励已领。
+                var (actKind, actReward, actCompleted) = type == "ActivityTypeSign"
+                    ? status switch
+                    {
+                        "SignStatusUnclaimed" => (ProgressKind.Reward, RewardClaim.Claimable, false),
+                        "SignStatusSignedToday" => (ProgressKind.Finished, RewardClaim.NotApplicable, true),
+                        "SignStatusFinish" => (ProgressKind.Finished, RewardClaim.NotApplicable, true),
+                        _ => (ProgressKind.Status, RewardClaim.NotApplicable, false),
+                    }
+                    : type == "ActivityTypeDouble"
+                        ? (ProgressKind.Status, RewardClaim.NotApplicable, false)
+                        : (ProgressKind.Counter, RewardClaim.NotApplicable, false);
                 events.Add(new ProgressStat
                 {
                     Label = name,
-                    Current = ReadInt(obj["current_progress"]),
-                    Max = ReadInt(obj["total_progress"]),
+                    Current = actKind == ProgressKind.Counter ? ReadInt(obj["current_progress"]) : 0,
+                    Max = actKind == ProgressKind.Counter ? ReadInt(obj["total_progress"]) : 0,
                     Period = "活动",
+                    Kind = actKind,
+                    Reward = actReward,
+                    Completed = actCompleted,
                     Detail = detail,
+                    NotYetOpen = (type == "ActivityTypeDouble" && status == "DoubleRewardActStatusUnopened"),
                     StartTimestamp = start,
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
@@ -2624,16 +2709,22 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 var finished = status == "challengeStatusFinish";
                 var challengeType = Str(obj["challenge_type"]);
                 var challengeStart = ReadLong(obj["time_info"]?["start_ts"]);
+                var challengeCurrent = ReadInt(obj["current_progress"]);
+                var challengeMax = ReadInt(obj["total_progress"]);
                 events.Add(new ProgressStat
                 {
                     Label = name,
-                    Current = ReadInt(obj["current_progress"]),
-                    Max = ReadInt(obj["total_progress"]),
+                    Current = challengeCurrent,
+                    Max = challengeMax,
                     Period = "挑战",
+                    Kind = finished ? ProgressKind.Finished
+                        : challengeStart > now || status == "challengeStatusUnopened" ? ProgressKind.Status
+                        : ProgressKind.Counter,
                     Completed = finished,
                     Detail = finished ? "本期已完成"
                         : challengeStart > now ? "即将开始"
                         : status == "challengeStatusUnopened" ? "尚未开启" : "进行中",
+                    NotYetOpen = challengeStart > now || status == "challengeStatusUnopened",
                     StartTimestamp = challengeStart,
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
@@ -2644,8 +2735,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         AddStarRailCardPools(data, events, now, "avatar_card_pool_list", "角色卡池");
         AddStarRailCardPools(data, events, now, "equip_card_pool_list", "武器卡池");
-
-        return events;
     }
 
     private static void AddStarRailCardPools(JsonNode? data, List<ProgressStat> events, long now,
@@ -2670,6 +2759,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             {
                 Label = name,
                 Period = period,
+                Kind = ProgressKind.Status,
                 Detail = start > now ? "即将开始" : "进行中",
                 StartTimestamp = start,
                 EndTimestamp = end,
@@ -2743,6 +2833,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = got,
                 Max = max,
                 Period = "活动",
+                // 已获得/可获得的菲林数量是奖励货币计数，不是玩家目标完成度，更不代表已领取到账。
+                Kind = ProgressKind.Counter,
+                Completed = false,
                 Detail = start > now ? "即将开始"
                     : max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
                 StartTimestamp = start,

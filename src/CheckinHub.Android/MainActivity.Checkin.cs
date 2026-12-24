@@ -1,4 +1,4 @@
-﻿using Android.Content.Res;
+using Android.Content.Res;
 using Android.Graphics;
 using Android.Text;
 using Android.Views;
@@ -986,7 +986,7 @@ public partial class MainActivity
                 progressAnim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
                 progressAnim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? _runIndex);
                 progressAnim.AnimationEnd += (_, _) => AnimatorUtil.CancelAndDispose(progressAnim);
-                progressAnim.Start();
+                AnimatorUtil.Start(progressAnim);
             }
             else
             {

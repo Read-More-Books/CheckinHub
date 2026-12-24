@@ -53,8 +53,15 @@ public sealed class ProgressStat
 
     public bool Claimed { get; set; }
 
+    /// <summary>业务语义：由适配器按字段明确标注，界面不凭 Completed/Claimed 猜奖励状态。</summary>
+    public ProgressKind Kind { get; set; } = ProgressKind.Unknown;
+    public RewardClaim Reward { get; set; } = RewardClaim.NotApplicable;
+
     /// <summary>活动 / 卡池开始时间（Unix 秒，0 表示未提供）。</summary>
     public long StartTimestamp { get; set; }
+
+    /// <summary>接口明确给出“未开放/尚未开启”状态（即使没有未来开始时间，也仍是未开放）。</summary>
+    public bool NotYetOpen { get; set; }
 
     /// <summary>活动 / 卡池结束时间（Unix 秒，0 表示未提供）。</summary>
     public long EndTimestamp { get; set; }

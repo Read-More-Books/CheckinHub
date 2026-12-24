@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Android.Graphics;
 using Android.OS;
 using Android.Text;
@@ -23,7 +23,7 @@ public partial class MainActivity
     private string _settingsCacheSignature = string.Empty;
 
     private string ComputeSettingsSignature()
-        => $"{_motionEnabled}|{_hapticsEnabled}|{_autoUpdateEnabled}|{_completionNotice}|{_roleLayout}|{_themeMode}|{_permStatusKey}";
+        => $"{_motionEnabled}|{_hapticsEnabled}|{_autoUpdateEnabled}|{_completionNotice}|{_roleLayout}|{_themeMode}|{_permStatusKey}|{_showUnopenedActivities}";
 
     private void AttachPageRoot(View root)
     {
@@ -942,9 +942,12 @@ public partial class MainActivity
         _ = Task.Run(() =>
         {
             string text;
+            var summary = "";
             try
             {
-                text = AppDiagnostics.BuildExportText();
+                var report = AppDiagnostics.BuildExportReport();
+                text = report.Text;
+                summary = $"（{report.ByteCount:N0} 字节 · {report.CrashGroupCount} 组异常）";
             }
             catch (Exception ex)
             {
@@ -956,7 +959,7 @@ public partial class MainActivity
                 if (IsDestroyed)
                     return;
                 CopyToClipboard("CheckinHub 诊断日志", text);
-                ShowToast($"已复制诊断日志（{text.Length} 字符）");
+                ShowToast($"已复制精简诊断日志{summary}");
             });
         });
     }
@@ -967,10 +970,12 @@ public partial class MainActivity
         _ = Task.Run(() =>
         {
             string? path = null;
+            var summary = "";
             try
             {
-                var text = AppDiagnostics.BuildExportText();
-                path = AppDiagnostics.WriteExportFile(text);
+                var report = AppDiagnostics.BuildExportReport();
+                path = AppDiagnostics.WriteExportFile(report.Text);
+                summary = $"（{report.ByteCount:N0} 字节 · {report.CrashGroupCount} 组异常）";
             }
             catch (Exception ex)
             {
@@ -986,12 +991,12 @@ public partial class MainActivity
                     ShowToast("导出失败，请改用「复制日志」");
                     return;
                 }
-                ShareDiagnosticsFile(path!);
+                ShareDiagnosticsFile(path!, summary);
             });
         });
     }
 
-    private void ShareDiagnosticsFile(string path)
+    private void ShareDiagnosticsFile(string path, string summary)
     {
         try
         {
@@ -1004,12 +1009,12 @@ public partial class MainActivity
             intent.ClipData = global::Android.Content.ClipData.NewRawUri("CheckinHub 诊断日志", uri);
             intent.AddFlags(global::Android.Content.ActivityFlags.GrantReadUriPermission);
             StartActivity(global::Android.Content.Intent.CreateChooser(intent, "发送诊断日志"));
-            ShowToast("已生成诊断日志，可选择应用发送");
+            ShowToast($"已生成精简诊断日志{summary}，可选择应用发送");
         }
         catch (Exception ex)
         {
             ShowMessageDialog("诊断日志已导出",
-                $"文件：{path}\n\n可复制到剪贴板后发送给开发者。\n（分享面板打开失败：{ex.Message}）");
+                $"文件：{path}\n\n已精简为 {summary}。原始日志保留在应用日志目录。\n可复制到剪贴板后发送给开发者。\n（分享面板打开失败：{ex.Message}）");
         }
     }
 
@@ -1058,6 +1063,19 @@ public partial class MainActivity
             UpdateStatusBar();
         };
         AddSettingRow(signGroup, "签到完成后提示", "全部完成时显示完成提示。", noticeSwitch);
+        var unopenedSwitch = new ToggleSwitch(this);
+        unopenedSwitch.SetMotion(_motionEnabled);
+        unopenedSwitch.SetOn(_showUnopenedActivities);
+        unopenedSwitch.Toggled += (_, _) =>
+        {
+            _showUnopenedActivities = unopenedSwitch.IsOn;
+            PersistPrefs();
+            _settingsDirty = true;
+            SetStatus($"未开放活动已{(_showUnopenedActivities ? "显示" : "隐藏")}");
+            UpdateStatusBar();
+            RenderPage();
+        };
+        AddSettingRow(signGroup, "显示未开放活动", "开启时照常展示尚未开始的活动；关闭后概览、社区和即将结束列表均隐藏未开放项，进行中、已结束及其他日常不受影响。", unopenedSwitch);
         AddWithTopMargin(content, signGroup, 12);
 
         // 刷新与提醒

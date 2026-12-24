@@ -110,6 +110,8 @@ public sealed class LaunchView : View
                 word.SetInterpolator(AnimatorUtil.Decel1);
                 word.Update += (_, e) =>
                 {
+                    if (!ReferenceEquals(_brandAnim, word) || !IsAttachedToWindow)
+                        return;
                     _wordmarkAlpha = (float)(e.Animation?.AnimatedValue ?? 1f);
                     Invalidate();
                 };
@@ -120,7 +122,7 @@ public sealed class LaunchView : View
                     AnimatorUtil.CancelAndDispose(word);
                 };
                 _brandAnim = word;
-                word.Start();
+                AnimatorUtil.Start(word);
             }
 
             Invalidate();
@@ -134,6 +136,8 @@ public sealed class LaunchView : View
         brand.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
         brand.Update += (_, e) =>
         {
+            if (!ReferenceEquals(_brandAnim, brand) || !IsAttachedToWindow)
+                return;
             _t = (float)(e.Animation?.AnimatedValue ?? 1f);
             Invalidate();
         };
@@ -150,7 +154,7 @@ public sealed class LaunchView : View
             }
         };
         _brandAnim = brand;
-        brand.Start();
+        AnimatorUtil.Start(brand);
     }
 
     /// <summary>LM03 本地读取超过品牌帧仍未就绪：静态同构骨架，仅整块容器做 1.1s alpha 呼吸（完整模式）。</summary>
@@ -169,12 +173,14 @@ public sealed class LaunchView : View
             breath.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
             breath.Update += (_, e) =>
             {
+                if (!ReferenceEquals(_skeletonAnim, breath) || !IsAttachedToWindow)
+                    return;
                 var p = (float)(e.Animation?.AnimatedValue ?? 0f);
                 _skeletonBreath = 0.62f + 0.38f * p;
                 Invalidate();
             };
             _skeletonAnim = breath;
-            breath.Start();
+            AnimatorUtil.Start(breath);
         }
         else
         {
@@ -200,7 +206,7 @@ public sealed class LaunchView : View
         fade.SetInterpolator(AnimatorUtil.Decel1);
         fade.Update += (_, e) =>
         {
-            if (Handle != IntPtr.Zero)
+            if (ReferenceEquals(_fadeAnim, fade) && Handle != IntPtr.Zero)
                 Alpha = (float)(e.Animation?.AnimatedValue ?? 0f);
         };
         fade.AnimationEnd += (_, _) =>
@@ -210,7 +216,7 @@ public sealed class LaunchView : View
             AnimatorUtil.CancelAndDispose(fade);
         };
         _fadeAnim = fade;
-        fade.Start();
+        AnimatorUtil.Start(fade);
     }
 
     public void StopAnimators()
