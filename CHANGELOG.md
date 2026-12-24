@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 1.0.16（versionCode 18）— 正式补发（包含 1.0.15 最终修复）
+
+**为什么补发**：此前已发布的 v1.0.15 Release/资产是旧构建；本轮最终修复包虽包含全部修复，但仍沿用 1.0.15（versionCode 17），未归档、未发布。自动更新只比较 Release tag 版本与当前安装版本，因此安装修复包仍会报“已是最新”，远端下载也仍是旧资产。本版正式升为 **1.0.16（versionCode 18）** 并发布新的签名 APK；`v1.0.15` 的提交、tag、Release 和旧资产全部保持原样。下方 1.0.15 章节保留为历史记录，其中“不提升版本号 / 未发布 / 76b8a90b… 最终产物”的口径已被本正式补发取代。
+
+### 发布与修复
+
+- `CheckinHub.Android.csproj`：`ApplicationDisplayVersion=1.0.16`、`ApplicationVersion=18`；`MainActivity.Update.cs` 的 `CurrentVersionName` 两处回退常量同步为 `1.0.16`，正常仍读取安装包真实 VersionName。未改写旧 v1.0.15 引用。
+- 本版包含 1.0.15 最终修复的全部内容：动画生命周期强引用/注销/owner generation 与旧回调隔离、信息页合并重绘；诚实进度与历战余响剩余可获奖励语义、提醒/界面一致的未开放活动过滤；23 个真实图标且无图不占位；精简分层诊断导出与原始日志保留。实现细节、证据和风险见下方 1.0.15 小节及 [发布说明](release-notes-1.0.16.md)。
+- 当前面向用户的 `index.html`、安装指引、README 构建示例同步为 1.0.16 与实际新资产信息；新增 `docs/release-notes-1.0.16.md`。历史 1.0.15 Release 说明不修改，其已发布旧资产不替换。
+- **升级**：1.0.14 及更早版本必须先卸载再手动安装 1.0.15 或 1.0.16（旧版调试签名不同，卸载会清本地数据）；同签名的 1.0.15 最终包可直接应用内更新到 1.0.16，无需卸载。
+
+### 1.0.16 离线验证与构建证据
+
+- `dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release --nologo`：`RESULT passed=31 failed=0`，退出码 0；版本升级未导致逻辑断言失败，诊断测试中的示例版本字符串是纯格式化输入，不冒充真实包版本。
+- `dotnet build src/CheckinHub.Android/CheckinHub.Android.csproj -c Release --nologo -v minimal`：退出码 0，**0 errors / 121 warnings**，耗时 `00:01:11.64`；使用同一 `build/keystore/release.keystore` Release 签名配置。
+- 归档：`D:\why\CheckinHub\dist\android\CheckinHub-1.0.16.apk`（与构建输出 Signed APK `cmp` 逐字节一致）；**18,515,884 bytes（约 17.66 MiB）**，SHA-256 `5b62c73d4d7241de5a2c5324bfa929857a9d24b250712ac5156adc324f2e7e9c`。
+- 独立 `aapt2 dump badging`：`com.checkinhub.app`，versionName `1.0.16`，versionCode `18`，minSdk `24`，targetSdk `36`，compileSdk `36`，native-code `arm64-v8a` / `x86_64`。
+- 独立 `apksigner verify --verbose --print-certs` 退出码 0：`Verifies`，APK Signature Scheme v2 `true`、v3 `true`（v1/v3.1/v4 false）；签名者 `CN=CheckinHub, O=Read-More-Books, C=CN`，RSA 4096 / SHA384withRSA，证书 SHA-256 `7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`；`keytool -printcert -jarfile` 退出码 0。旧 1.0.15 归档也由 apksigner 核验为同一证书，旧归档 SHA-256 保持 `ff09ecb11b2c9b651cc41c72aca91597fc2519b32d39cbbf69437f04de08251b`。
+- 独立 `aapt2 dump resources` 列出 **23 个** `drawable/act_*` 资源，资源名集合与源码 23 个真实图标逐一 `diff` 一致；包含 `act_ww_weekly`、`act_ww_battlepass`。
+- 发布后另行用 `gh release view v1.0.16 --json ...`、GitHub API `releases/latest` 与 `git ls-remote` 复核非草稿、非预发布、资产大小/摘要、annotated tag 目标和三个旧对象未变。无真机/账号，未实测应用内下载安装或游戏接口；第三方图标授权与语义证据限制同 1.0.15 历史记录。
+
 ## 1.0.15（versionCode 17）— 本轮修复后的构建
 
 本轮不提升版本号；同一 1.0.15 工程的此前产物信息已被本次最终构建取代。未创建 commit / tag / push。
