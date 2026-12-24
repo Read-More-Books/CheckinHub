@@ -82,7 +82,8 @@ public partial class MainActivity
     private async Task BootAsync()
     {
         _launchView = new LaunchView(this);
-        _launchView.SetMotion(_motionEnabled && UiKit.MotionEnabled);
+        // 传用户总开关；Reduced/LowEnd 仍须保留下面的短透明度交接，不能因 UiKit.MotionEnabled==false 被当成 Off。
+        _launchView.SetMotion(_motionEnabled);
         _root.AddView(_launchView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
@@ -90,8 +91,8 @@ public partial class MainActivity
         _launchView.ShowBrand();
 
         var localLoad = Task.Run(() => _store.Load());
-        var motion = _motionEnabled && UiKit.MotionEnabled;
-        // LM01：完整 520ms；低端机静态品牌帧 300ms；关闭动效静态帧 160ms 直接切。
+        var policy = UiKit.MotionMode;
+        // Motion v3：完整 540ms 编排；减少动态 120ms 透明度；低端静态品牌帧 160ms；关闭直接交接。
         await Task.Delay(_launchView.BrandDurationMs);
         if (IsDestroyed)
             return;
@@ -126,33 +127,31 @@ public partial class MainActivity
         _root.BringChildToFront(_launchView);
         UpdateStatusBar();
 
-        // LM02 启动 → 内容衔接：启动页淡出 180ms，内容仅 alpha 0→1 200ms，不整体位移。
-        // 低端机都降到 100ms alpha；关闭动效瞬时切换。
-        var fadeOutMs = !motion ? 0 : UiKit.LowEndDevice ? 100 : 180;
-        var contentInMs = !motion ? 0 : UiKit.LowEndDevice ? 100 : 200;
-        _pageHost.Alpha = 0f;
-        _pageHost.TranslationY = 0f;
-        if (fadeOutMs > 0)
+        // Motion v3 品牌→内容手势交接：品牌沿纵轴向上退出 3dp/140ms（Exit 加速），内容从下方 6dp
+        // 以 Enter 曲线 240ms 落位；两者共用同一中轴时间起点，内容在品牌仍覆盖时已开始，不出现空窗。
+        // Reduced/LowEnd 只保留≤100ms 的透明度交接，Off 直接落终态。
+        var fadeOutMs = MotionSpec.BrandExitMs(policy);
+        if (policy == MotionPolicy.Off)
         {
+            _launchView.StopAnimators();
+            _launchView.Alpha = 0f;
+            _root.RemoveView(_launchView);
+            _pageHost.Alpha = 1f;
+            _pageHost.TranslationY = 0f;
+            _pageHost.ScaleX = 1f;
+            _pageHost.ScaleY = 1f;
+        }
+        else
+        {
+            _pageHost.Alpha = 0f;
+            _pageHost.TranslationY = 0f;
+            AnimatorUtil.PlayEntrance(_pageHost, MotionSpec.LaunchEnterPlanFor(policy));
             _launchView.BeginFadeOut(fadeOutMs);
             await Task.Delay(fadeOutMs);
             if (IsDestroyed)
                 return;
-        }
-        else
-        {
-            _launchView.Alpha = 0f;
-        }
-
-        _launchView.StopAnimators();
-        _root.RemoveView(_launchView);
-        if (contentInMs > 0)
-        {
-            AnimatorUtil.FadeIn(_pageHost, contentInMs, 0f, 100);
-        }
-        else
-        {
-            _pageHost.Alpha = 1f;
+            _launchView.StopAnimators();
+            _root.RemoveView(_launchView);
         }
 
         _ = OnStartupAsync();

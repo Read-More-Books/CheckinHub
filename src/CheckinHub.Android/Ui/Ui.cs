@@ -157,6 +157,8 @@ public static class UiKit
     public static float ScaledDensity { get; private set; } = 2f;
     public static bool HapticsEnabled { get; set; } = true;
     public static bool MotionEnabled { get; set; } = true;
+    /// <summary>由 MainActivity 依据用户设置、系统动画倍率、低内存、省电模式解析后的唯一预算档位。</summary>
+    public static MotionPolicy MotionMode { get; set; } = MotionPolicy.Full;
 
     /// <summary>低内存设备标记（ActivityManager.IsLowRamDevice）：关闭非必要的装饰动画与进度条过渡。</summary>
     public static bool LowEndDevice { get; set; }
@@ -198,30 +200,16 @@ public static class UiKit
         }
     }
 
-    /// <summary>错落入场（M04/M17）：透明度 + 上移 + 轻微缩放，仅用 ViewPropertyAnimator 动 transform。</summary>
+    /// <summary>
+    /// Motion v3 入场：节奏取自 MotionSpec（200ms / 8dp / 0.985 / 步距 36ms，最多编排 4 项）。
+    /// stagger=false 用于实时刷新：同一位置只做一次短淡入，不重新逐项排队。安全代次由 AnimatorUtil 持有。
+    /// </summary>
     public static void StaggerIn(View view, int index, bool motion, int baseDelayMs = 0)
     {
-        if (view == null)
-            return;
-        if (!motion)
-        {
-            view.Alpha = 1f;
-            view.TranslationY = 0f;
-            view.ScaleX = 1f;
-            view.ScaleY = 1f;
-            return;
-        }
-
-        view.Alpha = 0f;
-        view.TranslationY = Dpf(12);
-        view.ScaleX = 0.985f;
-        view.ScaleY = 0.985f;
-        var delay = baseDelayMs + Math.Min(index, 8) * 45;
-        view.PostDelayed(() =>
-        {
-            view.Animate()?.Alpha(1f).TranslationY(0f).ScaleX(1f).ScaleY(1f).SetDuration(340)
-                .SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f)).Start();
-        }, delay);
+        if (view == null) return;
+        AnimatorUtil.PlayEntrance(view, !motion
+            ? new EnterPlan(0, 0, 0f, 1f)
+            : MotionSpec.EnterPlanFor(UiKit.MotionMode, index, stagger: true));
     }
 
     public static void Init(Context context)
@@ -434,14 +422,14 @@ public sealed class AuroraButton : LinearLayout
             {
                 case MotionEventActions.Down:
                     AnimatorUtil.CancelView(this);
-                    Animate()?.ScaleX(0.97f).ScaleY(0.97f).SetDuration(90)
-                        .SetInterpolator(AnimatorUtil.Decel1).Start();
+                    Animate()?.ScaleX(MotionSpec.PressScale).ScaleY(MotionSpec.PressScale).SetDuration(MotionSpec.PressInMs)
+                        .SetInterpolator(AnimatorUtil.StandardInterp).Start();
                     break;
                 case MotionEventActions.Up:
                 case MotionEventActions.Cancel:
                     AnimatorUtil.CancelView(this);
-                    Animate()?.ScaleX(1f).ScaleY(1f).SetDuration(160)
-                        .SetInterpolator(AnimatorUtil.Decel1).Start();
+                    Animate()?.ScaleX(1f).ScaleY(1f).SetDuration(MotionSpec.PressOutMsFor(UiKit.MotionMode))
+                        .SetInterpolator(AnimatorUtil.StandardInterp).Start();
                     break;
             }
         }
@@ -457,6 +445,8 @@ public sealed class AuroraButton : LinearLayout
     protected override void OnDetachedFromWindow()
     {
         AnimatorUtil.CancelView(this);
+        ScaleX = 1f;
+        ScaleY = 1f;
         base.OnDetachedFromWindow();
     }
 
@@ -632,6 +622,7 @@ public sealed class SpinnerView : View
     private float _angle;
     private ValueAnimator? _animator;
     private bool _windowVisible = true;
+    private readonly MotionOwner _owner = new();
 
     public SpinnerView(Context context) : base(context)
     {
@@ -679,15 +670,17 @@ public sealed class SpinnerView : View
         animator.SetDuration(780);
         animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
         animator.RepeatCount = ValueAnimator.Infinite;
+        var generation = _owner.Next();
         animator.Update += (_, e) =>
         {
-            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+            if (!ReferenceEquals(_animator, animator) || _owner.Generation != generation || !IsAttachedToWindow)
                 return;
             _angle = (float)(e.Animation?.AnimatedValue ?? 0f);
             Invalidate();
         };
         _animator = animator;
-        AnimatorUtil.Start(animator);
+        if (!AnimatorUtil.Start(animator, _owner, generation))
+            _animator = null;
     }
 
     protected override void OnDraw(Canvas canvas)
@@ -719,6 +712,7 @@ public sealed class CheckBoxView : View
     private float _t;
     private ValueAnimator? _animator;
     private bool _motion = true;
+    private readonly MotionOwner _owner = new();
 
     public CheckBoxView(Context context) : base(context)
     {
@@ -737,33 +731,42 @@ public sealed class CheckBoxView : View
         _checked = isChecked;
         _partial = partial;
         AnimatorUtil.CancelAndDispose(ref _animator);
-        if (!animate || !_motion || !UiKit.MotionEnabled || !IsAttachedToWindow || Math.Abs(_t - target) < 0.001f)
+        var duration = AnimatorUtil.MotionAllowed ? MotionSpec.ControlMs(UiKit.MotionMode) : 0;
+        if (!animate || !_motion || duration <= 0 || !IsAttachedToWindow || Math.Abs(_t - target) < 0.001f)
         {
             _t = target;
-            _motion = UiKit.MotionEnabled;
             Invalidate();
             return;
         }
 
         var animator = ValueAnimator.OfFloat(_t, target);
-        animator.SetDuration(320);
-        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.4f));
+        animator.SetDuration(duration);
+        animator.SetInterpolator(AnimatorUtil.StandardInterp);
+        var generation = _owner.Next();
         animator.Update += (_, e) =>
         {
-            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+            if (!ReferenceEquals(_animator, animator) || _owner.Generation != generation || !IsAttachedToWindow)
                 return;
             _t = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
         _animator = animator;
-        AnimatorUtil.Start(animator);
+        if (!AnimatorUtil.Start(animator, _owner, generation))
+        {
+            _animator = null;
+            _t = target;
+            Invalidate();
+        }
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;
 
     protected override void OnDetachedFromWindow()
     {
+        // 与开关一致：离屏/缓存复用打断补间时收束到逻辑状态，不能悬在半选。
         AnimatorUtil.CancelAndDispose(ref _animator);
+        _t = _checked ? 1f : 0f;
+        Invalidate();
         base.OnDetachedFromWindow();
     }
 
@@ -829,6 +832,7 @@ public sealed class ToggleSwitch : View
     private float _knobT;
     private ValueAnimator? _animator;
     private bool _motion = true;
+    private readonly MotionOwner _owner = new();
 
     public event EventHandler? Toggled;
 
@@ -852,32 +856,32 @@ public sealed class ToggleSwitch : View
         _on = value;
         AnimatorUtil.CancelAndDispose(ref _animator);
         var target = value ? 1f : 0f;
-        if (!animate || !_motion || !UiKit.MotionEnabled || !IsAttachedToWindow)
+        var duration = AnimatorUtil.MotionAllowed ? MotionSpec.ControlMs(UiKit.MotionMode) : 0;
+        if (!animate || !_motion || duration <= 0 || !IsAttachedToWindow)
         {
             _knobT = target;
-            _motion = UiKit.MotionEnabled;
             Invalidate();
             return;
         }
 
         var animator = ValueAnimator.OfFloat(_knobT, target);
-        animator.SetDuration(260);
-        animator.SetInterpolator(new global::Android.Views.Animations.OvershootInterpolator(1.2f));
+        animator.SetDuration(duration);
+        animator.SetInterpolator(AnimatorUtil.StandardInterp);
+        var generation = _owner.Next();
         animator.Update += (_, e) =>
         {
-            if (!ReferenceEquals(_animator, animator) || !IsAttachedToWindow)
+            if (!ReferenceEquals(_animator, animator) || _owner.Generation != generation || !IsAttachedToWindow)
                 return;
             _knobT = (float)(e.Animation?.AnimatedValue ?? target);
             Invalidate();
         };
-        animator.AnimationEnd += (_, _) =>
-        {
-            if (_animator == animator)
-                _animator = null;
-            AnimatorUtil.CancelAndDispose(animator);
-        };
         _animator = animator;
-        AnimatorUtil.Start(animator);
+        if (!AnimatorUtil.Start(animator, _owner, generation))
+        {
+            _animator = null;
+            _knobT = target;
+            Invalidate();
+        }
     }
 
     public void SetMotion(bool enabled) => _motion = enabled;

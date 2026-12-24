@@ -157,7 +157,7 @@ public partial class MainActivity : Activity
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
         _showUnopenedActivities = _prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
         _autoUpdateEnabled = _prefs.GetBoolean("auto_update", true);
-        UiKit.MotionEnabled = _motionEnabled;
+        RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
         // 按反馈要求：重启后固定进入总览，不沿用上次停留的页面。
         _page = AppPage.Overview;
@@ -262,7 +262,7 @@ public partial class MainActivity : Activity
         AppDiagnostics.SetForeground(true);
         if (_aurora != null)
             _aurora.AppActive = true;
-        UiKit.MotionEnabled = _motionEnabled;
+        RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
         ResumePendingInstall();
         MaybeAutoRefreshInfo();
@@ -925,7 +925,7 @@ public partial class MainActivity : Activity
 
     private void ApplyMotionSetting()
     {
-        UiKit.MotionEnabled = _motionEnabled;
+        RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
         if (_aurora != null)
             _aurora.MotionEnabled = _motionEnabled;
@@ -939,6 +939,30 @@ public partial class MainActivity : Activity
         PersistPrefs();
         if (_appbar != null)
             UpdateStatusBar();
+    }
+
+    /// <summary>
+    /// Motion v3 档位解析：读取系统动画倍率与省电模式；用户关闭或系统动画=0 → Off，低内存 → LowEnd，
+    /// 省电/系统调快 → Reduced（仅 100ms 透明度），其余 Full。UiKit.MotionEnabled 仅表示完整档，
+    /// 让旧的装饰循环自动静止；新 token 路径读取 MotionMode 以保留必要的反馈。
+    /// </summary>
+    private void RefreshMotionPolicy()
+    {
+        var scale = 1f;
+        var powerSave = false;
+        try
+        {
+            scale = global::Android.Provider.Settings.Global.GetFloat(
+                ContentResolver, global::Android.Provider.Settings.Global.AnimatorDurationScale, 1f);
+        }
+        catch { scale = 1f; }
+        try
+        {
+            powerSave = (GetSystemService(PowerService) as PowerManager)?.IsPowerSaveMode ?? false;
+        }
+        catch { powerSave = false; }
+        UiKit.MotionMode = MotionSpec.Resolve(_motionEnabled, scale, _lowRamDevice, powerSave);
+        UiKit.MotionEnabled = UiKit.MotionMode == MotionPolicy.Full;
     }
 
     private void ApplyThemeMode(string mode)
@@ -1003,4 +1027,3 @@ public sealed class PageScrollView : ScrollView
         Scrolled?.Invoke(t, oldt);
     }
 }
-

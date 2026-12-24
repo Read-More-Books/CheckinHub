@@ -206,7 +206,7 @@ public partial class MainActivity
             return;
         }
 
-        if (!animate || !_motionEnabled || !UiKit.MotionEnabled)
+        if (!animate || !_motionEnabled || UiKit.MotionMode == MotionPolicy.Off)
         {
             AnimatorUtil.CancelView(root);
             root.Alpha = 1f;
@@ -214,7 +214,9 @@ public partial class MainActivity
             return;
         }
 
-        AnimatorUtil.FadeIn(root, 160, 4f, 100);
+        // NV01 / motion-v3：页面沿共享纵轴在 220ms 内落位 6dp，只动 transform/alpha；
+        // Reduced/LowEnd 退为 100ms 纯淡入，Off 直接呈现；重入由 PlayEntrance 的 epoch 拦截。
+        AnimatorUtil.PlayEntrance(root, MotionSpec.PageEnterPlanFor(UiKit.MotionMode));
     }
 
     private async Task<RefreshOutcome> PerformRefreshAsync()
@@ -482,6 +484,15 @@ public partial class MainActivity
         }
 
         _lastSectionBadgeView = null;
+        var bannerPanel = BuildBannerPanel(null, "banners");
+        if (bannerPanel != null)
+        {
+            AddWithTopMargin(content, bannerPanel, 12);
+            RegisterOverviewHost("banners", bannerPanel, ComputeBannerSectionSignature(null));
+            // 卡池卡片自行按 MotionSpec 入场，不再叠加父面板淡入。
+        }
+
+        _lastSectionBadgeView = null;
         var activityPanel = BuildActivityPanel(null, "activity");
         if (activityPanel != null)
         {
@@ -598,6 +609,12 @@ public partial class MainActivity
         }
 
         var activityPanel = BuildActivityPanel(community, scope + "activity");
+        var bannerPanel = BuildBannerPanel(community, scope + "banners");
+        if (bannerPanel != null)
+        {
+            AddWithTopMargin(content, bannerPanel, 12);
+            // 卡片按 BannerEnterPlan 错峰入场，容器不做二次淡入。
+        }
         if (activityPanel != null)
         {
             AddWithTopMargin(content, activityPanel, 12);
@@ -1093,11 +1110,11 @@ public partial class MainActivity
         {
             _motionEnabled = motionSwitch.IsOn;
             ApplyMotionSetting();
-            SetStatus($"氛围动效已{(_motionEnabled ? "开启" : "关闭")}");
+            SetStatus($"界面动效已{(_motionEnabled ? "开启" : "关闭")}");
             _settingsDirty = true;
             RenderPage();
         };
-        AddSettingRow(lookGroup, "动效强度", "开启极光背景与界面动效；关闭后等同减弱动效。", motionSwitch);
+        AddSettingRow(lookGroup, "界面动效", "开启入场、按压与状态过渡；系统减少动态时保留短透明度，低端机停用装饰动画。关闭后全部即时切换。", motionSwitch);
         var hapticSwitch = new ToggleSwitch(this);
         hapticSwitch.SetMotion(_motionEnabled);
         hapticSwitch.SetOn(_hapticsEnabled);

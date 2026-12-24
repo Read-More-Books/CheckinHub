@@ -46,8 +46,17 @@ public sealed class ProgressStat
 
     public string Detail { get; set; } = string.Empty;
 
-    /// <summary>周期标签：每日 / 每周 / 定期 / 活动 / 角色卡池 等。</summary>
+    /// <summary>周期标签：每日 / 每周 / 定期 / 活动 / 光锥卡池 等。只作展示；分类以 Section / BannerType 为准。</summary>
     public string Period { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 信息架构中的一级分区，由数据来源的字段契约在适配器摄入时显式赋值。
+    /// 旧数据默认归入 Activity；展示层不得再根据 Label / Period / Detail 猜测卡池。
+    /// </summary>
+    public ProgressSection Section { get; set; } = ProgressSection.Activity;
+
+    /// <summary>卡池类型。仅当 Section == Banner 时有意义；未知/非卡池使用 Unspecified，绝不按名称猜。</summary>
+    public BannerPoolType BannerType { get; set; } = BannerPoolType.Unspecified;
 
     public bool Completed { get; set; }
 

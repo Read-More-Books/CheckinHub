@@ -4,31 +4,123 @@ using Android.Graphics.Drawables;
 using Android.Views;
 using Android.Views.Animations;
 using Path = Android.Graphics.Path;
+using CheckinHub.Core.Models;
 
 namespace CheckinHub.Android.Ui;
+
+/// <summary>一个动画域的所有权/代次票据。重新入场、切换页面或离屏时作废旧回调，晚到的结果不得写回新状态。</summary>
+public sealed class MotionOwner
+{
+    private int _generation;
+    public int Generation => _generation;
+    public int Next() => ++_generation;
+    public void Invalidate() => _generation++;
+}
 
 /// <summary>动画器安全释放：先置空引用再取消/释放，吞掉已释放/已分离后的取消异常，避免 ObjectDisposedException 崩溃。</summary>
 public static class AnimatorUtil
 {
-    /// <summary>Decel-1：cubic-bezier(.22,1,.36,1)，动效 v2 的一次性收束曲线。</summary>
-    public static readonly IInterpolator Decel1 = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    // Motion v3：节奏只从 Core MotionSpec 读取，避免各控件自造时长/曲线。
+    public static readonly IInterpolator EnterInterp = new PathInterpolator(MotionSpec.Enter.X1, MotionSpec.Enter.Y1, MotionSpec.Enter.X2, MotionSpec.Enter.Y2);
+    public static readonly IInterpolator ExitInterp = new PathInterpolator(MotionSpec.Exit.X1, MotionSpec.Exit.Y1, MotionSpec.Exit.X2, MotionSpec.Exit.Y2);
+    public static readonly IInterpolator StandardInterp = new PathInterpolator(MotionSpec.Standard.X1, MotionSpec.Standard.Y1, MotionSpec.Standard.X2, MotionSpec.Standard.Y2);
+    /// <summary>兼容旧调用的名字；v3 起与进入/标准节奏保持一致，不再是单独一条曲线。</summary>
+    public static readonly IInterpolator Decel1 = StandardInterp;
 
-    /// <summary>完整动效：设置开启且非低端机。</summary>
-    public static bool FullMotion => UiKit.MotionEnabled && !UiKit.LowEndDevice;
-
-    /// <summary>氛围/循环动效是否允许（完整模式）。</summary>
+    /// <summary>完整动效：用户开启、系统未关闭/加速动画、非省电、非低内存。</summary>
+    public static bool FullMotion => UiKit.MotionMode == MotionPolicy.Full;
+    public static bool MotionAllowed => UiKit.MotionMode != MotionPolicy.Off;
     public static bool Ambient => FullMotion;
 
-    /// <summary>
-    /// 三档时长：完整用 fullMs；低端机压缩到 lowMs（默认 100ms 的 alpha）；关闭动效为 0（瞬时）。
-    /// </summary>
+    /// <summary>三档时长：完整 fullMs；减少动态/低端/省电压到 lowMs 以内；关闭为 0。</summary>
     public static int Ms(int fullMs, int lowMs = 100)
     {
-        if (!UiKit.MotionEnabled)
-            return 0;
-        if (UiKit.LowEndDevice)
-            return Math.Min(fullMs, Math.Max(1, lowMs));
-        return fullMs;
+        var policy = UiKit.MotionMode;
+        if (policy == MotionPolicy.Off) return 0;
+        if (policy == MotionPolicy.Full) return Math.Max(0, fullMs);
+        return Math.Min(Math.Max(0, fullMs), Math.Max(1, lowMs));
+    }
+
+    // ViewPropertyAnimator 不是 ValueAnimator；给每次入场分配 epoch，防止旧 PostDelayed 在新一次入场后再次写回。
+    private static readonly Dictionary<View, int> EntranceEpoch = new(ReferenceEqualityComparer.Instance);
+    private static int _entranceSequence;
+
+    /// <summary>
+    /// Motion v3 的统一入场：只动 alpha / translationY / scale，不触发布局。
+    /// 完整档按 EnterPlan 的缓动/编排执行；减少动态与低端只剩短透明度；关闭直接落终态。
+    /// </summary>
+    public static void PlayEntrance(View? view, EnterPlan plan)
+    {
+        if (view == null)
+            return;
+        CancelView(view);
+        var epoch = ++_entranceSequence;
+        EntranceEpoch[view] = epoch;
+        if (UiKit.MotionMode == MotionPolicy.Off || plan.DurationMs <= 0)
+        {
+            FinishEntrance(view, epoch);
+            return;
+        }
+        view.Alpha = 0f;
+        view.TranslationY = UiKit.Dpf(plan.DistanceDp);
+        view.ScaleX = plan.Scale;
+        view.ScaleY = plan.Scale;
+        if (plan.DelayMs > 0)
+        {
+            view.PostDelayed(() => StartEntrance(view, plan, epoch), plan.DelayMs);
+        }
+        else
+        {
+            StartEntrance(view, plan, epoch);
+        }
+    }
+
+    private static void StartEntrance(View view, EnterPlan plan, int epoch)
+    {
+        if (!EntranceEpoch.TryGetValue(view, out var current) || current != epoch)
+            return;
+        if (!view.IsAttachedToWindow)
+        {
+            view.Post(() => StartEntrance(view, plan, epoch));
+            return;
+        }
+        if (UiKit.MotionMode == MotionPolicy.Off)
+        {
+            FinishEntrance(view, epoch);
+            return;
+        }
+        try
+        {
+            var anim = view.Animate()?.Alpha(1f).TranslationY(0f).ScaleX(1f).ScaleY(1f)
+                .SetDuration(Math.Max(1, plan.DurationMs));
+            if (anim == null)
+            {
+                FinishEntrance(view, epoch);
+                return;
+            }
+            anim.SetInterpolator(UiKit.MotionMode == MotionPolicy.Full ? EnterInterp : StandardInterp);
+            // 结束时摘除强引用，并核对代次；取消/重新入场由下一次 PlayEntrance 覆盖 epoch，不会误写新状态。
+            anim.WithEndAction(new Java.Lang.Runnable(() => FinishEntrance(view, epoch)));
+            anim.Start();
+        }
+        catch
+        {
+            FinishEntrance(view, epoch);
+        }
+    }
+
+    private static void FinishEntrance(View view, int epoch)
+    {
+        if (EntranceEpoch.TryGetValue(view, out var current) && current == epoch)
+            EntranceEpoch.Remove(view);
+        try
+        {
+            view.Alpha = 1f;
+            view.TranslationY = 0f;
+            view.ScaleX = 1f;
+            view.ScaleY = 1f;
+        }
+        catch { /* 视图已释放 */ }
     }
 
     public static void CancelAndDispose(ref ValueAnimator? animator)
@@ -43,7 +135,50 @@ public static class AnimatorUtil
     private sealed class AnimationLease
     {
         public Action? OnFinished;
+        public MotionOwner? Owner;
+        public int Generation;
     }
+
+    /// <summary>
+    /// 带 owner/代次的一次性/循环动画登记。提交前若票据已失效直接拒绝；结束时再次核对代次才允许写回状态。
+    /// 启动后仍强持有 ValueAnimator，取消/结束均摘除并释放。
+    /// </summary>
+    public static bool Start(ValueAnimator? animator, MotionOwner owner, int generation, Action? onFinished = null)
+    {
+        if (animator == null || owner.Generation != generation)
+            return false;
+        if (Running.ContainsKey(animator))
+            return false;
+        var lease = new AnimationLease { OnFinished = onFinished, Owner = owner, Generation = generation };
+        Running[animator] = lease;
+        animator.AnimationEnd += (_, _) => ReleaseAnimation(animator);
+        try
+        {
+            animator.Start();
+            return true;
+        }
+        catch
+        {
+            Running.Remove(animator);
+            SafeDispose(animator);
+            return false;
+        }
+    }
+
+    /// <summary>离屏/重建时取消某个域的全部登记；不触发旧域回调。</summary>
+    public static void CancelOwned(MotionOwner? owner)
+    {
+        if (owner == null)
+            return;
+        foreach (var pair in Running.ToArray())
+        {
+            if (ReferenceEquals(pair.Value.Owner, owner))
+                CancelAndDispose(pair.Key);
+        }
+    }
+
+    /// <summary>只保留仍处于当前代次的回调，防止取消竞态/复用旧视图回写。</summary>
+    private static bool IsCurrent(AnimationLease lease) => lease.Owner == null || lease.Owner.Generation == lease.Generation;
 
     private static readonly Dictionary<ValueAnimator, AnimationLease> Running =
         new(ReferenceEqualityComparer.Instance);
@@ -78,6 +213,8 @@ public static class AnimatorUtil
             return;
         var callback = lease.OnFinished;
         lease.OnFinished = null;
+        if (!IsCurrent(lease))
+            callback = null;
         if (callback != null)
         {
             try { callback(); }
@@ -97,6 +234,9 @@ public static class AnimatorUtil
     {
         if (animator == null)
             return;
+        // 先使该代次失效，任何已排队的旧结果都不能写回；再摘除，Cancel 触发的旧 AnimationEnd 不会再落回已取消的回调。
+        if (Running.TryGetValue(animator, out var lease))
+            lease.Owner?.Invalidate();
         // 先摘除，Cancel 触发的旧 AnimationEnd 不会再落回已取消的回调。
         Running.Remove(animator);
         try
@@ -124,6 +264,7 @@ public static class AnimatorUtil
     {
         if (view == null)
             return;
+        EntranceEpoch.Remove(view);
         try
         {
             view.Animate()?.Cancel();
@@ -143,10 +284,12 @@ public static class AnimatorUtil
         if (view == null)
             return;
         CancelView(view);
-        if (!UiKit.MotionEnabled)
+        if (UiKit.MotionMode == MotionPolicy.Off)
         {
             view.Alpha = 1f;
             view.TranslationY = 0f;
+            view.ScaleX = 1f;
+            view.ScaleY = 1f;
             return;
         }
 
@@ -154,7 +297,7 @@ public static class AnimatorUtil
         {
             // 视图尚未挂载（例如刚构建的页面区块）：挂载后再执行淡入，避免对分离视图启动动画。
             view.Alpha = 0f;
-            view.TranslationY = fromYDp > 0f && !UiKit.LowEndDevice ? UiKit.Dpf(fromYDp) : 0f;
+            view.TranslationY = fromYDp > 0f && FullMotion ? UiKit.Dpf(fromYDp) : 0f;
             view.Post(() =>
             {
                 if (view.IsAttachedToWindow)
@@ -168,18 +311,18 @@ public static class AnimatorUtil
             return;
         }
 
-        if (UiKit.LowEndDevice || fromYDp <= 0f)
+        if (!FullMotion || fromYDp <= 0f)
         {
             view.Alpha = 0f;
             view.TranslationY = 0f;
-            var duration = UiKit.LowEndDevice ? Math.Min(fullMs, Math.Max(1, lowMs)) : fullMs;
+            var duration = Math.Max(1, Ms(fullMs, lowMs));
             try
             {
                 var anim = view.Animate()?.Alpha(1f).SetDuration(duration);
                 if (anim != null)
                 {
-                    anim.SetInterpolator(Decel1);
-                    if (delayMs > 0)
+                    anim.SetInterpolator(FullMotion ? EnterInterp : StandardInterp);
+                    if (delayMs > 0 && FullMotion)
                         anim.SetStartDelay(delayMs);
                     anim.Start();
                 }
@@ -199,10 +342,10 @@ public static class AnimatorUtil
         view.TranslationY = UiKit.Dpf(fromYDp);
         try
         {
-            var anim = view.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(fullMs);
+            var anim = view.Animate()?.Alpha(1f).TranslationY(0f).SetDuration(Ms(fullMs, lowMs));
             if (anim != null)
             {
-                anim.SetInterpolator(Decel1);
+                anim.SetInterpolator(EnterInterp);
                 if (delayMs > 0)
                     anim.SetStartDelay(delayMs);
                 anim.Start();
@@ -247,7 +390,7 @@ public static class AnimatorUtil
                 return;
             }
 
-            anim.SetInterpolator(Decel1);
+            anim.SetInterpolator(targetAlpha < view.Alpha ? ExitInterp : EnterInterp);
             if (completed != null)
             {
                 view.PostDelayed(() =>
@@ -270,12 +413,12 @@ public static class AnimatorUtil
     {
         if (drawable == null)
             return;
-        if (!UiKit.MotionEnabled)
+        if (UiKit.MotionMode == MotionPolicy.Off)
         {
             try { drawable.Alpha = 255; } catch { }
             return;
         }
-        var duration = UiKit.LowEndDevice ? Math.Min(fullMs, Math.Max(1, lowMs)) : fullMs;
+        var duration = Math.Max(1, Ms(fullMs, lowMs));
         try
         {
             drawable.Alpha = 0;
@@ -286,8 +429,10 @@ public static class AnimatorUtil
         }
 
         var animator = ValueAnimator.OfInt(0, 255);
+        if (animator == null)
+            return;
         animator.SetDuration(duration);
-        animator.SetInterpolator(Decel1);
+        animator.SetInterpolator(StandardInterp);
         animator.Update += (_, e) =>
         {
             try
@@ -308,118 +453,86 @@ public static class AnimatorUtil
 }
 
 /// <summary>
-/// 日印（Daymark）自绘：与 docs/design/app-icon-v3 同一几何与配色（108 viewBox，可见区 72×72）。
-/// 静态缓存 Paint/Path/Gradient，OnDraw 中不分配对象；供启动帧、落定印章、空状态共用。
+/// v4 品牌母题「三叶合签 / Three-leaf Daymark」：暖纸底、松墨色两叶、朱砂一叶，浅色圆心是共同枢纽。
+/// 三枚日签从同一枢纽展开，朱砂叶标记今天已落定；不是通用对勾、字母或发光日字。
+/// 同 docs/design/app-icon-v4 的几何（108 viewBox）。静态 Path/Paint，OnDraw 不分配对象；无渐变、无模糊、无多层绘制。
+/// 供启动帧、落定印章、空状态共用。参数保持旧签名的兼容性：frameProgress=松墨叶进度，settleProgress=朱砂叶进度，barProgress=中心留白进度。
 /// </summary>
 public static class DaymarkArt
 {
-    private static readonly Paint FramePaint = new(PaintFlags.AntiAlias);
-    private static readonly Paint BarPaint = new(PaintFlags.AntiAlias);
-    private static readonly Paint SettlePaint = new(PaintFlags.AntiAlias);
-    private static readonly Paint BloomPaint = new(PaintFlags.AntiAlias);
-    private static readonly Paint EndGlowPaint = new(PaintFlags.AntiAlias);
-    private static readonly RectF FrameRect = new(38f, 32f, 70f, 76f);
-    private static readonly Path SettlePath = new();
-    private const int FrameColors = unchecked((int)0xFF9DF9EC);
-    private const int Teal = unchecked((int)0xFF5FE3CE);
-    private const int Sky = unchecked((int)0xFF62C8FF);
-    private const int SkySoft = unchecked((int)0xFF6CC8FF);
-    private const int BarMid = unchecked((int)0xFF8CECD8);
-    private const int Amber = unchecked((int)0xFFF5C76A);
-    private const int SettleStart = unchecked((int)0xFFA8FCEE);
+    private static readonly Color Paper = Color.Rgb(243, 233, 215);
+    private static readonly Color Pine = Color.Rgb(20, 61, 53);
+    private static readonly Color Seal = Color.Rgb(200, 75, 49);
+    private static readonly Paint Fill = new(PaintFlags.AntiAlias);
+    private static readonly RectF TileRect = new(8f, 8f, 100f, 100f);
+    private static readonly Path Leaf = BuildLeaf();
 
-    static DaymarkArt()
+    // 局部坐标：原点在 108 画布中心，朝右；三叶旋转 150°、-90°、30°。
+    // 松墨：左下与前两片；朱砂：右下（30°）唯一强调，不靠闪烁或渐变抢视线。
+    private static Path BuildLeaf()
     {
-        FramePaint.SetStyle(Paint.Style.Stroke);
-        FramePaint.StrokeWidth = 6f;
-        FramePaint.SetShader(new LinearGradient(38f, 31f, 72f, 78f,
-            new[] { FrameColors, Teal, Sky }, new[] { 0f, 0.46f, 1f }, Shader.TileMode.Clamp!));
-
-        BarPaint.SetStyle(Paint.Style.Stroke);
-        BarPaint.StrokeWidth = 6f;
-        BarPaint.StrokeCap = Paint.Cap.Round;
-        BarPaint.SetShader(new LinearGradient(38f, 54f, 79f, 54f,
-            new[] { FrameColors, Teal, BarMid, Amber }, new[] { 0f, 0.5f, 0.8f, 1f }, Shader.TileMode.Clamp!));
-
-        SettlePaint.SetStyle(Paint.Style.Fill);
-        SettlePaint.SetShader(new LinearGradient(42f, 57f, 66f, 73f,
-            new[] { SettleStart, Teal, SkySoft }, new[] { 0f, 0.45f, 1f }, Shader.TileMode.Clamp!));
-
-        BloomPaint.SetStyle(Paint.Style.Fill);
-        BloomPaint.SetShader(new RadialGradient(54f, 55f, 34f,
-            new int[] { unchecked((int)0x265FE3CE), unchecked((int)0x0F5FE3CE), unchecked((int)0x005FE3CE) },
-            new float[] { 0f, 0.55f, 1f }, Shader.TileMode.Clamp!));
-
-        EndGlowPaint.SetStyle(Paint.Style.Fill);
-        EndGlowPaint.Color = Color.ParseColor("#F5C76A");
-
-        SettlePath.MoveTo(41f, 54f);
-        SettlePath.LineTo(67f, 54f);
-        SettlePath.LineTo(67f, 67.6f);
-        SettlePath.QuadTo(67f, 73f, 61.6f, 73f);
-        SettlePath.LineTo(46.4f, 73f);
-        SettlePath.QuadTo(41f, 73f, 41f, 67.6f);
-        SettlePath.Close();
+        var p = new Path();
+        const float s = 0.68f;
+        float X(float v) => 54f + v * s;
+        float Y(float v) => 54f + v * s;
+        p.MoveTo(X(0), Y(0));
+        p.CubicTo(X(7), Y(-9.54f), X(19), Y(-12.93f), X(31), Y(-9.12f));
+        p.CubicTo(X(37), Y(-7.21f), X(42), Y(-2.65f), X(46), Y(0));
+        p.CubicTo(X(42), Y(2.65f), X(37), Y(7.21f), X(31), Y(9.12f));
+        p.CubicTo(X(19), Y(12.93f), X(7), Y(9.54f), X(0), Y(0));
+        p.Close();
+        return p;
     }
 
-    /// <summary>
-    /// 绘制日印。visibleSize 为中央 72×72 可见区映射到的像素尺寸（例如 94dp）。
-    /// frameProgress: 外框/透明度；barProgress: 中横从左到右描出；settleProgress: 下格微亮；bloomAlpha: 背景柔光。
-    /// </summary>
-    public static void Draw(
-        Canvas canvas,
-        float cx,
-        float cy,
-        float visibleSize,
-        float alpha = 1f,
-        float scale = 1f,
-        float frameProgress = 1f,
-        float barProgress = 1f,
-        float settleProgress = 1f,
-        float bloomAlpha = 1f)
+    private static Color At(Color color, float alpha)
+        => Color.Argb((int)(255f * Math.Clamp(alpha, 0f, 1f)), color.R, color.G, color.B);
+
+    public static void Draw(Canvas canvas, float cx, float cy, float visibleSize, float alpha = 1f, float scale = 1f,
+        float frameProgress = 1f, float barProgress = 1f, float settleProgress = 1f, float bloomAlpha = 1f)
     {
-        if (visibleSize <= 0f || alpha <= 0.001f)
+        if (visibleSize <= 0f || alpha <= 0f || scale <= 0f)
             return;
         float a = Math.Clamp(alpha, 0f, 1f);
-        float s = visibleSize / 72f * Math.Clamp(scale, 0.01f, 2f);
+        float u = visibleSize / 108f;
         canvas.Save();
         canvas.Translate(cx, cy);
-        canvas.Scale(s, s);
+        canvas.Scale(scale, scale);
+        canvas.Translate(-visibleSize / 2f, -visibleSize / 2f);
+        canvas.Scale(u, u);
         canvas.Translate(-54f, -54f);
 
-        if (bloomAlpha > 0.001f)
-        {
-            BloomPaint.Alpha = (int)(255 * Math.Clamp(bloomAlpha, 0f, 1f) * a);
-            canvas.DrawCircle(54f, 55f, 34f, BloomPaint);
-        }
+        // 暖纸票根：纯色平涂 + 单一半径圆角，无描边/阴影/高光。成品是不透明纸签，
+        // 旧 bloomAlpha 参数仅为调用兼容保留而不再减淡底纸（否则圆孔留白会穿底）。
+        // 自适应前景/单色层仍由生成脚本的透明通道表达，不经过此 Canvas 底纸。
+        Fill.SetStyle(Paint.Style.Fill);
+        Fill.Color = At(Paper, a);
+        canvas.DrawRoundRect(TileRect, 23f, 23f, Fill);
 
-        float settle = Math.Clamp(settleProgress, 0f, 1f);
-        if (settle > 0.001f)
-        {
-            SettlePaint.Alpha = (int)(255 * 0.26f * settle * a);
-            canvas.DrawPath(SettlePath, SettlePaint);
-        }
+        // 先画松墨两叶，再画朱砂强调叶：最后一片压在枢纽上，是唯一非对称的记忆点。
+        DrawLeaf(canvas, 150f, Pine, a * Math.Clamp(frameProgress, 0f, 1f));
+        DrawLeaf(canvas, -90f, Pine, a * Math.Clamp(frameProgress, 0f, 1f));
+        DrawLeaf(canvas, 30f, Seal, a * Math.Clamp(settleProgress, 0f, 1f));
 
-        float frame = Math.Clamp(frameProgress, 0f, 1f);
-        if (frame > 0.001f)
+        // 共同枢纽：留出暖纸色圆孔，不是发光点。barProgress 负责从 0 到完整孔半径的退出，避免硬切。
+        float hole = Math.Clamp(barProgress, 0f, 1f);
+        if (hole > 0.001f)
         {
-            FramePaint.Alpha = (int)(255 * frame * a);
-            canvas.DrawRoundRect(FrameRect, 8.4f, 8.4f, FramePaint);
+            Fill.SetStyle(Paint.Style.Fill);
+            Fill.Color = At(Paper, a * hole);
+            canvas.DrawCircle(54f, 54f, 2.9f, Fill);
         }
+        canvas.Restore();
+    }
 
-        float bar = Math.Clamp(barProgress, 0f, 1f);
-        if (bar > 0.001f)
-        {
-            BarPaint.Alpha = (int)(255 * a);
-            canvas.DrawLine(38f, 54f, 38f + 41f * bar, 54f, BarPaint);
-            if (bar > 0.82f)
-            {
-                float glow = Math.Clamp((bar - 0.82f) / 0.18f, 0f, 1f);
-                EndGlowPaint.Alpha = (int)(255 * 0.9f * glow * a);
-                canvas.DrawCircle(79f, 54f, 3.2f, EndGlowPaint);
-            }
-        }
-
+    private static void DrawLeaf(Canvas canvas, float degrees, Color color, float alpha)
+    {
+        if (alpha <= 0.001f)
+            return;
+        Fill.SetStyle(Paint.Style.Fill);
+        Fill.Color = At(color, alpha);
+        canvas.Save();
+        canvas.Rotate(degrees, 54f, 54f);
+        canvas.DrawPath(Leaf, Fill);
         canvas.Restore();
     }
 }

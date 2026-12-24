@@ -2733,12 +2733,14 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             }
         }
 
-        AddStarRailCardPools(data, events, now, "avatar_card_pool_list", "角色卡池");
-        AddStarRailCardPools(data, events, now, "equip_card_pool_list", "武器卡池");
+        // 星穹铁道：角色池与装备池是 act_calendar 响应中的两个独立数组。
+        // equip_card_pool_list 在游戏内是「光锥」卡池，而不是武器池；类型以字段契约赋值，永不按名称判断。
+        AddStarRailCardPools(data, events, now, "avatar_card_pool_list", BannerPoolType.Character, "角色卡池");
+        AddStarRailCardPools(data, events, now, "equip_card_pool_list", BannerPoolType.LightCone, "光锥卡池");
     }
 
     private static void AddStarRailCardPools(JsonNode? data, List<ProgressStat> events, long now,
-        string fieldName, string period)
+        string fieldName, BannerPoolType bannerType, string period)
     {
         if (data?[fieldName] is not JsonArray pools)
             return;
@@ -2753,14 +2755,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 continue;
             var start = ReadLong(obj["time_info"]?["start_ts"]);
             var end = ReadLong(obj["time_info"]?["end_ts"]);
-            if (end <= now)
+            // 明确已过期才跳过；接口漏给结束时间时保留为「时间待确认」，不伪造到期时间。
+            if (end > 0 && end <= now)
                 continue;
             events.Add(new ProgressStat
             {
                 Label = name,
                 Period = period,
+                Section = ProgressSection.Banner,
+                BannerType = bannerType,
                 Kind = ProgressKind.Status,
-                Detail = start > now ? "即将开始" : "进行中",
+                Detail = start > now ? "即将开始" : end > 0 || start > 0 ? "开放中" : "时间待确认",
                 StartTimestamp = start,
                 EndTimestamp = end,
                 IconUrl = FindActivityImage(obj),

@@ -2,21 +2,24 @@ using Android.Animation;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using CheckinHub.Core.Models;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>启动首屏：LM01 日印落定 + LM03 静态同构骨架（容器轻微呼吸）。</summary>
+/// <summary>
+/// 启动首屏 Motion v3 / 品牌 v4：暖纸票根上的三叶合签依次落位（松墨两叶 → 朱砂一叶 → 共同枢纽留白），
+/// 随后字标与七格日签收束；无极光、无模糊、无渐变背景。所有 ValueAnimator 都登记在 MotionOwner 票据下，
+/// 离屏/取消/重建会作废旧代次；骨架只在本地读取超过品牌帧仍未完成时出现。
+/// </summary>
 public sealed class LaunchView : View
 {
     private readonly Paint _fill = new(PaintFlags.AntiAlias);
     private readonly Paint _stroke = new(PaintFlags.AntiAlias);
     private readonly Paint _text = new(PaintFlags.AntiAlias);
-    private readonly Paint _bitmapPaint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
     private readonly Typeface _sansBold = UiKit.Sans(true);
     private readonly Typeface _sans = UiKit.Sans(false);
     private readonly Typeface _mono = UiKit.Mono(false);
     private readonly RectF _rect = new();
-    private readonly RectF _auroraDst = new();
     private readonly Color _colBg;
     private readonly Color _colSurface;
     private readonly Color _colAccent;
@@ -27,7 +30,7 @@ public sealed class LaunchView : View
     private readonly Color _colText3;
     private readonly Color _colSkeleton;
     private readonly string _dateText;
-    private Bitmap? _auroraBitmap;
+    private readonly MotionOwner _owner = new();
     private ValueAnimator? _brandAnim;
     private ValueAnimator? _skeletonAnim;
     private ValueAnimator? _fadeAnim;
@@ -38,8 +41,17 @@ public sealed class LaunchView : View
     private bool _motionEnabled = true;
     private string _caption = "正在整理今日日签";
 
-    private bool FullMotion => _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice;
-    private bool SettingOff => !_motionEnabled || !UiKit.MotionEnabled;
+    private MotionPolicy Policy => !_motionEnabled ? MotionPolicy.Off : UiKit.MotionMode;
+    private bool FullMotion => Policy == MotionPolicy.Full;
+
+    /// <summary>品牌帧预算：完整 540ms；减少动态 100ms 仅透明度；低端静态 160ms 停驻；关闭直接交接。</summary>
+    public int BrandDurationMs => Policy switch
+    {
+        MotionPolicy.Full => MotionSpec.BrandIntroMs,
+        MotionPolicy.Reduced => MotionSpec.BrandReduceMs,
+        MotionPolicy.LowEnd => 160,
+        _ => 0,
+    };
 
     public LaunchView(Context context) : base(context)
     {
@@ -62,25 +74,16 @@ public sealed class LaunchView : View
         SetBackgroundColor(_colBg);
     }
 
-    /// <summary>三档品牌帧时长：完整 520ms；低端机 300ms；关闭动效 160ms 静态帧。</summary>
-    public int BrandDurationMs => SettingOff ? 160 : UiKit.LowEndDevice ? 300 : 520;
-
     public void SetMotion(bool enabled)
     {
         _motionEnabled = enabled;
-        if (SettingOff || UiKit.LowEndDevice)
+        if (Policy != MotionPolicy.Full)
         {
             StopAnimators();
             _t = 1f;
             _wordmarkAlpha = 1f;
             _skeletonBreath = 1f;
         }
-        else if (!_skeleton && _brandAnim == null)
-        {
-            _t = 1f;
-            _wordmarkAlpha = 1f;
-        }
-
         Invalidate();
     }
 
@@ -90,147 +93,150 @@ public sealed class LaunchView : View
         Invalidate();
     }
 
-    /// <summary>LM01 冷启动品牌帧：极光亮起 → 日印落定 → 字标/日期 → 七格日签依次落定。</summary>
+    /// <summary>冷启动：新建私有代次后播放；旧代次即便晚到也不能覆盖终态。</summary>
     public void ShowBrand()
     {
         _skeleton = false;
         Alpha = 1f;
         Visibility = ViewStates.Visible;
         StopAnimators();
-        if (!FullMotion)
+        var policy = Policy;
+        _t = policy == MotionPolicy.Full ? 0f : 1f;
+        _wordmarkAlpha = policy == MotionPolicy.Reduced ? 0f : 1f;
+        if (policy == MotionPolicy.Off || policy == MotionPolicy.LowEnd)
         {
             _t = 1f;
             _wordmarkAlpha = 1f;
-            if (UiKit.MotionEnabled && _motionEnabled && UiKit.LowEndDevice)
-            {
-                // 低端机：静态品牌帧 + 仅字标 110ms alpha。
-                _wordmarkAlpha = 0f;
-                var word = ValueAnimator.OfFloat(0f, 1f);
-                word.SetDuration(110);
-                word.SetInterpolator(AnimatorUtil.Decel1);
-                word.Update += (_, e) =>
-                {
-                    if (!ReferenceEquals(_brandAnim, word) || !IsAttachedToWindow)
-                        return;
-                    _wordmarkAlpha = (float)(e.Animation?.AnimatedValue ?? 1f);
-                    Invalidate();
-                };
-                word.AnimationEnd += (_, _) =>
-                {
-                    if (_brandAnim == word)
-                        _brandAnim = null;
-                    AnimatorUtil.CancelAndDispose(word);
-                };
-                _brandAnim = word;
-                AnimatorUtil.Start(word);
-            }
-
             Invalidate();
             return;
         }
 
-        _t = 0f;
-        _wordmarkAlpha = 0f;
-        var brand = ValueAnimator.OfFloat(0f, 1f);
-        brand.SetDuration(520);
-        brand.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        brand.Update += (_, e) =>
+        var gen = _owner.Next();
+        ValueAnimator driver;
+        float target;
+        if (policy == MotionPolicy.Full)
         {
-            if (!ReferenceEquals(_brandAnim, brand) || !IsAttachedToWindow)
+            driver = ValueAnimator.OfFloat(0f, 1f) ?? throw new InvalidOperationException("ValueAnimator unavailable");
+            driver.SetDuration(MotionSpec.BrandIntroMs);
+            driver.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
+            target = 1f;
+        }
+        else
+        {
+            // Reduced：图形与字标都已经是静态终态，只让字标透明度在 100ms 内接上。
+            driver = ValueAnimator.OfFloat(_wordmarkAlpha, 1f) ?? throw new InvalidOperationException("ValueAnimator unavailable");
+            driver.SetDuration(MotionSpec.BrandReduceMs);
+            driver.SetInterpolator(AnimatorUtil.StandardInterp);
+            target = 1f;
+        }
+        driver.Update += (_, e) =>
+        {
+            if (_owner.Generation != gen || !IsAttachedToWindow)
                 return;
-            _t = (float)(e.Animation?.AnimatedValue ?? 1f);
-            Invalidate();
-        };
-        brand.AnimationEnd += (_, _) =>
-        {
-            if (_brandAnim == brand)
-                _brandAnim = null;
-            AnimatorUtil.CancelAndDispose(brand);
-            if (Handle != IntPtr.Zero && _t < 1f)
+            var value = (float)(e.Animation?.AnimatedValue ?? target);
+            if (policy == MotionPolicy.Full)
+            {
+                _t = value;
+            }
+            else
             {
                 _t = 1f;
-                _wordmarkAlpha = 1f;
-                Invalidate();
+                _wordmarkAlpha = value;
             }
+            Invalidate();
         };
-        _brandAnim = brand;
-        AnimatorUtil.Start(brand);
+        _brandAnim = driver;
+        var started = AnimatorUtil.Start(driver, _owner, gen, () =>
+        {
+            if (_owner.Generation != gen)
+                return;
+            if (ReferenceEquals(_brandAnim, driver))
+                _brandAnim = null;
+            _t = 1f;
+            _wordmarkAlpha = 1f;
+            Invalidate();
+        });
+        if (!started)
+        {
+            _brandAnim = null;
+            _t = 1f;
+            _wordmarkAlpha = 1f;
+            Invalidate();
+        }
     }
 
-    /// <summary>LM03 本地读取超过品牌帧仍未就绪：静态同构骨架，仅整块容器做 1.1s alpha 呼吸（完整模式）。</summary>
+    /// <summary>LM03：仅完整模式给静态骨架整体 1.4s、0.72–1.0 的轻微呼吸；减少动态/低端/关闭保持静止。</summary>
     public void ShowSkeleton()
     {
         _skeleton = true;
         _t = 1f;
         StopAnimators();
+        _skeletonBreath = 1f;
         if (FullMotion)
         {
-            _skeletonBreath = 0.62f;
-            var breath = ValueAnimator.OfFloat(0f, 1f);
-            breath.SetDuration(1100);
+            _skeletonBreath = 0.72f;
+            var gen = _owner.Next();
+            var breath = ValueAnimator.OfFloat(0f, 1f) ?? throw new InvalidOperationException("ValueAnimator unavailable");
+            breath.SetDuration(1400);
             breath.RepeatCount = ValueAnimator.Infinite;
             breath.RepeatMode = ValueAnimatorRepeatMode.Reverse;
             breath.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
             breath.Update += (_, e) =>
             {
-                if (!ReferenceEquals(_skeletonAnim, breath) || !IsAttachedToWindow)
+                if (_owner.Generation != gen || !IsAttachedToWindow)
                     return;
                 var p = (float)(e.Animation?.AnimatedValue ?? 0f);
-                _skeletonBreath = 0.62f + 0.38f * p;
+                _skeletonBreath = 0.72f + 0.28f * p;
                 Invalidate();
             };
             _skeletonAnim = breath;
-            AnimatorUtil.Start(breath);
+            if (!AnimatorUtil.Start(breath, _owner, gen))
+                _skeletonAnim = null;
         }
-        else
-        {
-            _skeletonBreath = 1f;
-        }
-
         Invalidate();
     }
 
-    /// <summary>LM02 启动页淡出：只动 alpha，由 BootAsync 用固定时长等待后移除。</summary>
+    /// <summary>退出非对称：完整 140ms exit 曲线，减少动态/低端 80ms 仅透明度，关闭即时。由 BootAsync 等待固定时长后移除。</summary>
     public void BeginFadeOut(int durationMs)
     {
-        AnimatorUtil.CancelAndDispose(ref _fadeAnim);
+        StopAnimators();
         if (durationMs <= 0)
         {
             Alpha = 0f;
             return;
         }
-
+        var gen = _owner.Next();
         var from = Alpha;
-        var fade = ValueAnimator.OfFloat(from, 0f);
+        var fade = ValueAnimator.OfFloat(from, 0f) ?? throw new InvalidOperationException("ValueAnimator unavailable");
         fade.SetDuration(durationMs);
-        fade.SetInterpolator(AnimatorUtil.Decel1);
+        fade.SetInterpolator(AnimatorUtil.ExitInterp);
+        // 完整档退出只上提 3dp（比进入的 6dp 更小、更快）；减少动态/低端没有位移。
+        var exitShift = Policy == MotionPolicy.Full ? UiKit.Dpf(3) : 0f;
         fade.Update += (_, e) =>
         {
-            if (ReferenceEquals(_fadeAnim, fade) && Handle != IntPtr.Zero)
-                Alpha = (float)(e.Animation?.AnimatedValue ?? 0f);
-        };
-        fade.AnimationEnd += (_, _) =>
-        {
-            if (_fadeAnim == fade)
-                _fadeAnim = null;
-            AnimatorUtil.CancelAndDispose(fade);
+            if (_owner.Generation != gen || Handle == IntPtr.Zero)
+                return;
+            var alpha = (float)(e.Animation?.AnimatedValue ?? 0f);
+            Alpha = alpha;
+            if (exitShift > 0f && from > 0.001f)
+                TranslationY = -exitShift * (1f - alpha / from);
         };
         _fadeAnim = fade;
-        AnimatorUtil.Start(fade);
+        AnimatorUtil.Start(fade, _owner, gen, () =>
+        {
+            if (_owner.Generation != gen)
+                return;
+            if (ReferenceEquals(_fadeAnim, fade))
+                _fadeAnim = null;
+        });
     }
 
     public void StopAnimators()
     {
+        _owner.Invalidate();
         AnimatorUtil.CancelAndDispose(ref _brandAnim);
         AnimatorUtil.CancelAndDispose(ref _skeletonAnim);
         AnimatorUtil.CancelAndDispose(ref _fadeAnim);
-    }
-
-    protected override void OnAttachedToWindow()
-    {
-        base.OnAttachedToWindow();
-        if (_auroraBitmap == null && Width > 0 && Height > 0)
-            EnsureAuroraBitmap(Width, Height);
     }
 
     protected override void OnDetachedFromWindow()
@@ -239,145 +245,50 @@ public sealed class LaunchView : View
         base.OnDetachedFromWindow();
     }
 
-    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
-    {
-        base.OnSizeChanged(w, h, oldw, oldh);
-        if (w > 0 && h > 0)
-            EnsureAuroraBitmap(w, h);
-    }
-
-    /// <summary>预渲染极光背景位图：每次尺寸变化只绘制一次，逐帧只画 bitmap（不再每帧 new Paint/Blur/Shader）。</summary>
-    private void EnsureAuroraBitmap(int w, int h)
-    {
-        if (w <= 0 || h <= 0)
-            return;
-        var scale = Math.Min(1f, 360f / Math.Max(w, h));
-        var bw = Math.Max(1, (int)(w * scale));
-        var bh = Math.Max(1, (int)(h * scale));
-        if (_auroraBitmap != null && _auroraBitmap.Width == bw && _auroraBitmap.Height == bh)
-            return;
-        try
-        {
-            var old = _auroraBitmap;
-            _auroraBitmap = Bitmap.CreateBitmap(bw, bh, Bitmap.Config.Argb8888!);
-            old?.Recycle();
-            using var canvas = new Canvas(_auroraBitmap);
-            using var paint = new Paint(PaintFlags.AntiAlias);
-            float cx = bw / 2f;
-            float cy = bh * 0.46f;
-
-            DrawBlob(canvas, paint, cx - bw * 0.26f, cy - bh * 0.12f, bw * 0.62f,
-                Palette.Alpha(Palette.AuroraBlobTeal, 0.16f));
-            DrawBlob(canvas, paint, cx + bw * 0.32f, cy + bh * 0.03f, bw * 0.56f,
-                Palette.Alpha(Palette.AuroraBlobSky, 0.11f));
-            DrawBlob(canvas, paint, cx - bw * 0.06f, cy + bh * 0.24f, bw * 0.6f,
-                Palette.Alpha(Palette.AuroraBlobAmber, 0.08f));
-
-            // 预渲染静态光带（启动帧里只做 alpha 0→1 + scaleX .92→1）
-            canvas.Save();
-            canvas.Rotate(-14f, cx, cy);
-            var half = bw * 0.54f;
-            var band = new RectF(cx - half, cy - bh * 0.085f, cx + half, cy + bh * 0.085f);
-            using (var bandPaint = new Paint(PaintFlags.AntiAlias))
-            {
-                bandPaint.SetShader(new LinearGradient(band.Left, 0, band.Right, 0,
-                    new[]
-                    {
-                        Color.Transparent.ToArgb(),
-                        Palette.Alpha(Palette.AuroraBlobTeal, 0.20f).ToArgb(),
-                        Palette.Alpha(Palette.AuroraBlobSky, 0.14f).ToArgb(),
-                        Color.Transparent.ToArgb(),
-                    },
-                    new[] { 0f, 0.35f, 0.68f, 1f }, Shader.TileMode.Clamp!));
-                bandPaint.SetMaskFilter(new BlurMaskFilter(Math.Max(1f, bw * 0.03f), BlurMaskFilter.Blur.Normal));
-                canvas.DrawRoundRect(band, bh * 0.085f, bh * 0.085f, bandPaint);
-            }
-
-            canvas.Restore();
-            _auroraDst.Set(0, 0, w, h);
-        }
-        catch
-        {
-            _auroraBitmap = null;
-        }
-    }
-
-    private static void DrawBlob(Canvas canvas, Paint paint, float cx, float cy, float radius, Color color)
-    {
-        paint.SetShader(new RadialGradient(cx, cy, Math.Max(1f, radius),
-            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() },
-            new[] { 0f, 1f }, Shader.TileMode.Clamp!));
-        canvas.DrawCircle(cx, cy, radius, paint);
-        paint.SetShader(null);
-    }
-
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
         if (Width <= 0 || Height <= 0)
             return;
         canvas.DrawColor(_colBg);
-        if (_auroraBitmap == null)
-            EnsureAuroraBitmap(Width, Height);
         if (_skeleton)
             DrawSkeleton(canvas);
         else
             DrawBrand(canvas);
     }
 
-    // ---------------- LM01 品牌帧 ----------------
+    // ---------------- LM01 品牌帧（v4 三叶合签） ----------------
 
     private void DrawBrand(Canvas canvas)
     {
         float w = Width;
         float h = Height;
         float cx = w / 2f;
-        float cy = h * 0.46f;
-        float elapsedMs = _t * 520f;
-
-        // 0–180ms 极光亮起：静态位图 alpha 0→1 + scaleX .92→1
-        float auroraT = FullMotion ? EaseOut(Local(elapsedMs, 0f, 180f)) : 1f;
-        if (_auroraBitmap != null && _auroraBitmap.Width > 0)
+        float centerY = h * 0.39f;
+        float elapsedMs = _t * MotionSpec.BrandIntroMs;
+        float visible = UiKit.Dpf(88);
+        bool full = FullMotion;
+        if (full)
         {
-            if (_auroraDst.Width() <= 0)
-                _auroraDst.Set(0, 0, w, h);
-            _bitmapPaint.Alpha = (int)(255 * Math.Clamp(auroraT, 0f, 1f));
-            var sx = 0.92f + 0.08f * auroraT;
-            canvas.Save();
-            canvas.Scale(sx, 1f, cx, cy);
-            canvas.DrawBitmap(_auroraBitmap, null, _auroraDst, _bitmapPaint);
-            canvas.Restore();
-            _bitmapPaint.Alpha = 255;
+            // 0–360ms 票根轻落：只做 alpha + 一次收束 scale（.94→1），不做弹跳。
+            float tileAlpha = Local(elapsedMs, 0f, 160f);
+            float motifScale = 0.94f + 0.06f * Ease(Local(elapsedMs, 0f, 360f));
+            // 两片松墨叶先展开；中心留白打开；朱砂叶延迟到 200ms 才落笔，成为唯一重音。
+            DaymarkArt.Draw(canvas, cx, centerY, visible,
+                alpha: tileAlpha, scale: motifScale,
+                frameProgress: Ease(Local(elapsedMs, 40f, 240f)),
+                barProgress: Ease(Local(elapsedMs, 100f, 220f)),
+                settleProgress: Ease(Local(elapsedMs, 200f, 220f)), bloomAlpha: 1f);
+        }
+        else
+        {
+            DaymarkArt.Draw(canvas, cx, centerY, visible, alpha: 1f, scale: 1f);
         }
 
-        // 80–280ms 日印落定：外框 alpha + scale .92→1；中横 180ms 描出；下格随后微亮
-        float dayT = FullMotion ? EaseOut(Local(elapsedMs, 80f, 280f)) : 1f;
-        float frameAlpha = FullMotion ? Local(elapsedMs, 80f, 280f) : 1f;
-        float dayScale = 0.92f + 0.08f * dayT;
-        float barProgress = FullMotion ? EaseOut(Local(elapsedMs, 80f, 260f)) : 1f;
-        float settleProgress = FullMotion ? EaseOut(Local(elapsedMs, 120f, 300f)) : 1f;
-        float dayAlpha = FullMotion ? Math.Clamp(Local(elapsedMs, 80f, 240f), 0f, 1f) : 1f;
-        float dayCenterY = h * 0.40f;
-        float dayVisible = UiKit.Dpf(94);
-        DaymarkArt.Draw(canvas, cx, dayCenterY, dayVisible,
-            alpha: dayAlpha,
-            scale: dayScale,
-            frameProgress: frameAlpha,
-            barProgress: barProgress,
-            settleProgress: settleProgress,
-            bloomAlpha: FullMotion ? Local(elapsedMs, 80f, 280f) : 1f);
-
-        // 140–320ms 字标 / 日期淡入上移 6dp
-        float wordT;
-        if (FullMotion)
-            wordT = EaseOut(Local(elapsedMs, 140f, 320f));
-        else if (UiKit.MotionEnabled && _motionEnabled && UiKit.LowEndDevice)
-            wordT = _wordmarkAlpha;
-        else
-            wordT = 1f;
-
-        float wordOffset = FullMotion ? (1f - wordT) * UiKit.Dpf(6) : 0f;
-        float wordBaseline = dayCenterY + dayVisible * 0.30f + UiKit.Dpf(28) + wordOffset;
+        // 260–540ms 字标、日期、说明沿同一纵轴轻轻上移 6dp 落位。
+        float wordT = full ? Ease(Local(elapsedMs, 260f, 280f)) : _wordmarkAlpha;
+        float wordOffset = full ? (1f - wordT) * UiKit.Dpf(6) : 0f;
+        float wordBaseline = centerY + visible * 0.5f + UiKit.Dpf(40) + wordOffset;
         DrawWordmark(canvas, cx, wordBaseline, (int)(255 * Math.Clamp(wordT, 0f, 1f)));
 
         _text.Alpha = (int)(255 * Math.Clamp(wordT, 0f, 1f));
@@ -394,7 +305,8 @@ public sealed class LaunchView : View
         canvas.DrawText(_caption, cx, captionBaseline, _text);
         _text.Alpha = 255;
 
-        // 260–520ms 七格日签依次落定（每格 scale .92→1 + 上移 4dp）
+        // 310–534ms：七格日签按 24ms 步距、单格 80ms 落位；仅今日格以主题强调色填实。
+        // 每格只动 scale(.92→1) 与 y(4dp→0)，今日以外不做延迟强调。
         float cellW = UiKit.Dpf(18);
         float cellH = UiKit.Dpf(24);
         float gap = UiKit.Dpf(6);
@@ -404,13 +316,13 @@ public sealed class LaunchView : View
         var todayIndex = ((int)DateTime.Today.DayOfWeek + 6) % 7;
         for (var i = 0; i < 7; i++)
         {
-            float localT = FullMotion ? Local(elapsedMs, 240f + i * 24f, 100f) : 1f;
+            float localT = full ? Local(elapsedMs, 310f + i * 24f, 80f) : 1f;
             if (localT <= 0f)
                 continue;
-            float eased = EaseOut(localT);
+            float eased = Ease(localT);
             float scale = 0.92f + 0.08f * eased;
             float x = startX + i * (cellW + gap) + cellW * (1f - scale) / 2f;
-            float y = top + (1f - localT) * UiKit.Dpf(4) + cellH * (1f - scale) / 2f;
+            float y = top + (1f - eased) * UiKit.Dpf(4) + cellH * (1f - scale) / 2f;
             float cw = cellW * scale;
             float ch = cellH * scale;
             _rect.Set(x, y, x + cw, y + ch);
@@ -458,10 +370,11 @@ public sealed class LaunchView : View
         return Math.Clamp((elapsedMs - startMs) / durationMs, 0f, 1f);
     }
 
-    private static float EaseOut(float t)
+    // 统一次级曲线：进入用 MotionSpec.Enter，不在 Canvas 自绘里另造 cubic-out。
+    private static float Ease(float t)
     {
         t = Math.Clamp(t, 0f, 1f);
-        return 1f - (1f - t) * (1f - t) * (1f - t);
+        return AnimatorUtil.EnterInterp.GetInterpolation(t);
     }
 
     private void DrawWordmark(Canvas canvas, float cx, float baseline, int alpha)

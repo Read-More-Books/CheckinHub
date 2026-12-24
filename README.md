@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
 ```
 
-产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.0.17 的本地归档为 `dist\android\CheckinHub-1.0.17.apk`，GitHub Release 资产从该归档上传。
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.0.18 的本地归档为 `dist\android\CheckinHub-1.0.18.apk`，GitHub Release 资产从该归档上传。
 
 Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
 
@@ -114,26 +114,26 @@ dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 - **这是自用签名，公开仓库不介意公开密钥与口令**；它不是发布级保密凭据，请勿用于其他项目。把密钥放进仓库是为了任何机器 clone 后都能构建出证书一致的 APK，保证后续覆盖安装与应用内更新。
 - 应用内自动更新（`Platform/AutoUpdater.cs`）在运行时比较「当前安装证书」与「下载 APK 证书」的 SHA-256，**没有硬编码旧证书指纹**，因此换用 `release.keystore` 后，1.0.15 及后续版本之间的自动更新校验会正常工作。
 - **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 1.0.17。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
-- **从 1.0.15 / 1.0.16 升级到 1.0.17**：三者使用同一把 `release.keystore`。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题。1.0.15 及 1.0.16 或某些 Android 13 等系统上仍可能报“更新包已损坏”；遇到此提示时请从官方下载页手动安装 `CheckinHub-1.0.17.apk` 覆盖，旧版本里的证书读取逻辑不会因新包发布而改变。v1.0.15、v1.0.16 的已发布资产保留作历史记录。
+- **从 1.0.15 / 1.0.16 / 1.0.17 升级到当前 1.0.18**：沿用同一把 `release.keystore`，可直接覆盖手动安装 `CheckinHub-1.0.18.apk`，无需卸载，应用数据保留。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。1.0.18 新增独立卡池、Motion v3 动效与全新原创 launcher 图标，详见 [发布说明](docs/release-notes-1.0.18.md)。旧版本资产保留作历史记录。
 
 构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile dist\android\CheckinHub-1.0.17.apk
+keytool -printcert -jarfile dist\android\CheckinHub-1.0.18.apk
 ```
 
 也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.0.17.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.0.18.apk
 ```
 
 **4. 下载页与安装指引**
 
 - 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
-- 1.0.17 Release 说明：[docs/release-notes-1.0.17.md](docs/release-notes-1.0.17.md)；1.0.16 的 [发布说明](docs/release-notes-1.0.16.md) 与旧归档保留作历史记录。
-- 1.0.17 归档 APK：18,519,980 字节，SHA-256 `b17a6019a50e7150c2cdce4f953fc28ece5a3faa1f7723eb1e9f2d39b4d2c0ac`。
+- 当前 1.0.18 Release 说明：[docs/release-notes-1.0.18.md](docs/release-notes-1.0.18.md)；设计规范见 [动效 v3](docs/design/motion-v3/README.md) 与 [图标 v4](docs/design/app-icon-v4/README.md)。旧版 [1.0.17 发布说明](docs/release-notes-1.0.17.md) 与更早归档保留作历史记录，不替换旧资产。
+- 1.0.18 归档 APK：18,016,244 字节（约 17.18 MiB），SHA-256 `466952cd36b0eb1ec3a2eb0b9a1fcacc157a788b2621a5f46992b76b21f0a456`；同签名 v2/v3 验证通过，详见发布说明。
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 

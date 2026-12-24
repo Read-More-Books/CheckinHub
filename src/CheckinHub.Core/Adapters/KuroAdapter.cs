@@ -1376,8 +1376,16 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             var type = Str(mod, "type");
             if (type == "events-side" && mod["content"] is JsonObject content && content["tabs"] is JsonArray tabs)
             {
-                var period = title.Contains("角色", StringComparison.Ordinal) ? "角色卡池"
-                    : title.Contains("武器", StringComparison.Ordinal) ? "武器卡池" : title;
+                // 库街区主页只给 sideModule.type 与正式栏目名；用精确契约把官方唤取栏目映射为显式枚举。
+                // 旧实现按标题是否含有角色/武器子串来归类，标题出现“角色养成”之类也会误收为卡池，已废弃。
+                var bannerType = ResolveWuwaBannerType(type, title);
+                var isBanner = bannerType != BannerPoolType.Unspecified;
+                var period = bannerType switch
+                {
+                    BannerPoolType.Character => "角色卡池",
+                    BannerPoolType.Weapon => "武器卡池",
+                    _ => title,
+                };
                 foreach (var tab in tabs)
                 {
                     if (tab is not JsonObject tabObj)
@@ -1386,7 +1394,8 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     var range = tabObj["countDown"]?["dateRange"] as JsonArray;
                     var start = ParseKuroTime(range?.ElementAtOrDefault(0)?.ToString());
                     var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
-                    if (name.Length == 0 || end <= now)
+                    // 仅明确已过期才跳过；时间字段缺失的官方栏仍保留，由 BannerCatalog 标为「时间待确认」。
+                    if (name.Length == 0 || (end > 0 && end <= now))
                         continue;
                     var banner = string.Empty;
                     if (tabObj["imgs"] is JsonArray imgs && imgs.Count > 0)
@@ -1402,8 +1411,10 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     {
                         Label = name,
                         Period = period,
+                        Section = isBanner ? ProgressSection.Banner : ProgressSection.Activity,
+                        BannerType = bannerType,
                         Kind = ProgressKind.Status,
-                        Detail = start > now ? "即将开始" : "进行中",
+                        Detail = start > now ? "即将开始" : isBanner ? (end > 0 || start > 0 ? "开放中" : "时间待确认") : "进行中",
                         StartTimestamp = start,
                         EndTimestamp = end,
                         IconUrl = InfoText.NormalizeImageUrl(banner),
@@ -1442,6 +1453,23 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         return events
             .OrderBy(e => e.EndTimestamp > 0 ? e.EndTimestamp : long.MaxValue)
             .ToList();
+    }
+
+    /// <summary>
+    /// 鸣潮库街区 wiki 的显式卡池契约。只有 events-side 的官方「角色活动唤取 / 武器活动唤取」
+    /// 两个完整栏目名才是卡池；不做子串/模糊匹配，未知栏目保留为普通活动（类型未注明）。
+    /// 栏目名是接口目前唯一的语义字段，所以在摄入边界收敛；ProgressStat 之后的流转只看枚举。
+    /// </summary>
+    public static BannerPoolType ResolveWuwaBannerType(string moduleType, string? title)
+    {
+        if (!string.Equals(moduleType, "events-side", StringComparison.Ordinal))
+            return BannerPoolType.Unspecified;
+        return (title ?? string.Empty).Trim() switch
+        {
+            "角色活动唤取" => BannerPoolType.Character,
+            "武器活动唤取" => BannerPoolType.Weapon,
+            _ => BannerPoolType.Unspecified,
+        };
     }
 
     private static long ParseKuroTime(string? text)

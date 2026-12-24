@@ -546,7 +546,8 @@ public partial class MainActivity
         var key = collapseKey ?? (community.HasValue ? ScopePrefix(community) + "activity" : "activity");
         var panel = UiKit.GlassPanel(this);
         bool IsShown(ProgressStat stat, long unixNow) => ProgressVisibility.Accepts(stat, _showUnopenedActivities, unixNow);
-        bool HasShown(GameInfoSnapshot snapshot, long unixNow) => snapshot.Activities.Any(a => IsShown(a, unixNow)) || snapshot.Events.Any(e => IsShown(e, unixNow));
+        static bool IsPlain(ProgressStat stat) => !BannerCatalog.IsBanner(stat);
+        bool HasShown(GameInfoSnapshot snapshot, long unixNow) => snapshot.Activities.Any(a => IsPlain(a) && IsShown(a, unixNow)) || snapshot.Events.Any(e => IsPlain(e) && IsShown(e, unixNow));
         var usable = snapshots.Count(s => HasShown(s, DateTimeOffset.Now.ToUnixTimeSeconds()));
         var header = BuildInfoPanelHeader("日常与活动", $"{usable} 个角色", key);
         var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -561,8 +562,10 @@ public partial class MainActivity
             var gameFilter = GetActivityGameFilter(community);
             var now = DateTimeOffset.Now;
             var unixNow = now.ToUnixTimeSeconds();
-            var allStats = snapshots.SelectMany(s => s.Activities.Concat(s.Events)).Where(s => IsShown(s, unixNow)).ToList();
-            var hiddenUnopened = !_showUnopenedActivities && snapshots.Any(s => s.Activities.Concat(s.Events).Any(x => !IsShown(x, unixNow)));
+            // R9：Events 中显式标为 Banner 的条目归专用「卡池」面板；本处只保留玩法 / 日常 / 常规活动。
+            var allStats = snapshots.SelectMany(s => s.Activities.Concat(s.Events)).Where(s => IsPlain(s) && IsShown(s, unixNow)).ToList();
+            var hiddenUnopened = !_showUnopenedActivities && snapshots.Any(s => s.Activities.Concat(s.Events).Any(x => IsPlain(x) && !IsShown(x, unixNow)));
+            var hasBanners = snapshots.Any(s => s.Activities.Concat(s.Events).Any(BannerCatalog.IsBanner));
             var deadlines = allStats
                 .Where(s => s.EndTimestamp > 0 && !ProgressStatusPresenter.IsFinished(s))
                 .Select(s => ActivityExpiry.Evaluate(s, now))
@@ -591,6 +594,10 @@ public partial class MainActivity
                 else if (hiddenUnopened)
                 {
                     body.AddView(BuildInfoNoticeRow("已隐藏尚未开放的活动，可在「设置 → 显示未开放活动」重新开启", showRetry: false));
+                }
+                else if (hasBanners)
+                {
+                    body.AddView(BuildInfoNoticeRow("当前没有日常或活动；限时卡池已单列在「卡池」区", showRetry: false));
                 }
                 else
                 {
@@ -689,6 +696,7 @@ public partial class MainActivity
                 body.AddView(BuildInfoNoticeRow(soonOnly
                     ? "当前没有即将结束的活动"
                     : gameFilter.Length > 0 ? "当前游戏筛选下没有活动"
+                    : hasBanners && !soonOnly && gameFilter.Length == 0 ? "当前没有日常或活动；限时卡池已单列在「卡池」区"
                     : hiddenUnopened ? "已隐藏尚未开放的活动，可在「设置 → 显示未开放活动」重新开启"
                     : "暂未读取到日常 / 活动数据，可点击重试",
                     showRetry: !soonOnly && gameFilter.Length == 0 && !hiddenUnopened));
@@ -710,8 +718,8 @@ public partial class MainActivity
     private bool HasSoonActivity(GameInfoSnapshot snapshot, DateTimeOffset now)
     {
         var unixNow = now.ToUnixTimeSeconds();
-        return snapshot.Activities.Any(a => ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon)
-            || snapshot.Events.Any(e => ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon);
+        return snapshot.Activities.Any(a => !BannerCatalog.IsBanner(a) && ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon)
+            || snapshot.Events.Any(e => !BannerCatalog.IsBanner(e) && ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon);
     }
 
     private View BuildActivitySection(GameInfoSnapshot snapshot, bool soonOnly)
@@ -747,6 +755,7 @@ public partial class MainActivity
 
         var unixNow = now.ToUnixTimeSeconds();
         var activities = snapshot.Activities
+            .Where(a => !BannerCatalog.IsBanner(a))
             .Where(a => ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow))
             .Where(a => !soonOnly || (!ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon))
             .OrderBy(a => ActivityExpiry.IsActivityLike(a) ? 1 : 0)
@@ -756,6 +765,7 @@ public partial class MainActivity
             section.AddView(BuildProgressRow(activity, isEvent: false));
 
         var events = snapshot.Events
+            .Where(e => !BannerCatalog.IsBanner(e))
             .Where(e => ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow))
             .Where(e => !soonOnly || (!ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon))
             .OrderBy(e =>
@@ -771,7 +781,7 @@ public partial class MainActivity
             .ToList();
         if (events.Count > 0)
         {
-            var eventHead = UiKit.Text(this, "活动与卡池", 10f, Palette.Text2, bold: true);
+            var eventHead = UiKit.Text(this, "限时活动", 10f, Palette.Text2, bold: true);
             eventHead.LetterSpacing = 0.08f;
             eventHead.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12), UiKit.Dp(2));
             section.AddView(eventHead);

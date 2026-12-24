@@ -24,7 +24,7 @@ public partial class MainActivity
 
     private static readonly string[] OverviewSectionOrder =
     {
-        "accounts", "pulse", "resource", "activity", "battle", "results",
+        "accounts", "pulse", "resource", "banners", "activity", "battle", "results",
     };
 
     private readonly Dictionary<string, CollapsibleSection> _collapsibleSections = new(StringComparer.Ordinal);
@@ -68,6 +68,7 @@ public partial class MainActivity
             "accounts" => ("账号", Resource.Drawable.ic_key, Palette.Violet),
             "pulse" => ("今日日签", Resource.Drawable.ic_calendar_check, Palette.Accent),
             "resource" => ("实时资源", Resource.Drawable.ic_circle_dashed, Palette.Sky),
+            "banners" => ("卡池", Resource.Drawable.ic_banner, Palette.Accent),
             "activity" => ("日常与活动", Resource.Drawable.ic_history, Palette.Amber),
             "battle" => ("深渊与战绩", Resource.Drawable.ic_gamepad, Palette.Info),
             "results" => ("签到结果", Resource.Drawable.ic_checkin, Palette.Success),

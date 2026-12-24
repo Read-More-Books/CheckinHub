@@ -10,250 +10,29 @@ using Path = Android.Graphics.Path;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>L0 极光背景：深墨底 + 低饱和径向光斑 + 星屑，低速漂移。</summary>
+/// <summary>
+/// 静止纸面底层（v1.0.18 起替代旧「极光」背景）。保留类型/属性名以兼容调用方；
+/// 不再创建 ValueAnimator、Gradient、星屑或任何装饰性重绘，屏幕内容由前景的纸面与墨字承担层级。
+/// </summary>
 public sealed class AuroraBackgroundView : View
 {
-    private readonly Paint _basePaint = new(PaintFlags.AntiAlias) { Dither = true };
-    private readonly Paint _blobPaint = new(PaintFlags.AntiAlias) { Dither = true };
-    private readonly Paint _starPaint = new(PaintFlags.AntiAlias);
-    private readonly Matrix _shaderMatrix = new();
-    private LinearGradient? _baseGradient;
-    private RadialGradient? _blobTealGradient;
-    private RadialGradient? _blobSkyGradient;
-    private RadialGradient? _blobAmberGradient;
-    private (float X, float Y, float R)[] _stars = Array.Empty<(float, float, float)>();
-    private int _cacheWidth;
-    private int _cacheHeight;
-    private bool _cacheLight;
-    private float _phase;
-    private ValueAnimator? _animator;
-    private bool _motionEnabled = true;
-    private bool _appActive = true;
-    private bool _scrollPaused;
-    private bool _workPaused;
-    private readonly bool _lowRam;
-    private bool _attached;
-    private long _lastFrameMs;
-
+    private readonly Paint _paper = new(PaintFlags.AntiAlias);
     public AuroraBackgroundView(Context context) : base(context)
     {
         Focusable = false;
         Clickable = false;
-        SetLayerType(LayerType.Hardware, null);
-        try
-        {
-            var am = context.GetSystemService(Context.ActivityService) as global::Android.App.ActivityManager;
-            _lowRam = am?.IsLowRamDevice ?? false;
-        }
-        catch
-        {
-            _lowRam = false;
-        }
     }
-
-    private bool Animated => _motionEnabled && !_lowRam;
-
-    public bool MotionEnabled
-    {
-        get => _motionEnabled;
-        set
-        {
-            _motionEnabled = value;
-            UpdateAnimator();
-            Invalidate();
-        }
-    }
-
-    /// <summary>校验/加载/签到等主线程繁忙期间暂停极光持续重绘，把 CPU 让给列表与动画。</summary>
-    public bool WorkPaused
-    {
-        get => _workPaused;
-        set
-        {
-            if (_workPaused == value)
-                return;
-            _workPaused = value;
-            UpdateAnimator();
-            if (!value && Animated)
-                Invalidate();
-        }
-    }
-
-    /// <summary>应用进入后台/不可见时暂停持续重绘。</summary>
-    public bool AppActive
-    {
-        get => _appActive;
-        set
-        {
-            if (_appActive == value)
-                return;
-            _appActive = value;
-            UpdateAnimator();
-        }
-    }
-
-    /// <summary>滚动或布局期间暂停极光重绘，避免和滚动抢主线程。</summary>
-    public bool ScrollPaused
-    {
-        get => _scrollPaused;
-        set
-        {
-            if (_scrollPaused == value)
-                return;
-            _scrollPaused = value;
-            UpdateAnimator();
-            if (!value)
-                Invalidate();
-        }
-    }
-
-    protected override void OnAttachedToWindow()
-    {
-        base.OnAttachedToWindow();
-        _attached = true;
-        UpdateAnimator();
-    }
-
-    protected override void OnDetachedFromWindow()
-    {
-        _attached = false;
-        UpdateAnimator();
-        base.OnDetachedFromWindow();
-    }
-
-    protected override void OnWindowVisibilityChanged(ViewStates visibility)
-    {
-        base.OnWindowVisibilityChanged(visibility);
-        AppActive = visibility == ViewStates.Visible;
-    }
-
-    private void UpdateAnimator()
-    {
-        var shouldRun = Animated && _appActive && !_scrollPaused && !_workPaused && _attached;
-        if (shouldRun)
-            StartAnimator();
-        else
-            StopAnimator();
-    }
-
-    private void StartAnimator()
-    {
-        if (_animator != null)
-            return;
-        _animator = ValueAnimator.OfFloat(0f, 1f);
-        _animator.SetDuration(18000);
-        _animator.RepeatCount = ValueAnimator.Infinite;
-        _animator.RepeatMode = ValueAnimatorRepeatMode.Reverse;
-        _animator.SetInterpolator(new global::Android.Views.Animations.LinearInterpolator());
-        _lastFrameMs = 0;
-        _animator.Update += (_, e) =>
-        {
-            // 极光只是背景装饰，限制到约 30fps，避免高刷屏每帧重绘整屏。
-            var now = global::Android.OS.SystemClock.ElapsedRealtime();
-            if (now - _lastFrameMs < 32)
-                return;
-            _lastFrameMs = now;
-            if (!_attached || _animator == null)
-                return;
-            _phase = (float)(e.Animation?.AnimatedValue ?? 0f);
-            Invalidate();
-        };
-        AnimatorUtil.Start(_animator);
-    }
-
-    private void StopAnimator()
-    {
-        AnimatorUtil.CancelAndDispose(ref _animator);
-    }
-
-    private void EnsureCaches(int w, int h)
-    {
-        if (_baseGradient != null && _cacheWidth == w && _cacheHeight == h && _cacheLight == Palette.IsLight)
-            return;
-        _cacheWidth = w;
-        _cacheHeight = h;
-        _cacheLight = Palette.IsLight;
-        _baseGradient = new LinearGradient(0, 0, 0, h,
-            new[] { Palette.AuroraBase0.ToArgb(), Palette.AuroraBase1.ToArgb(), Palette.AuroraBase2.ToArgb() },
-            new[] { 0f, 0.62f, 1f }, Shader.TileMode.Clamp!);
-        _blobTealGradient = CreateBlobGradient(w * 0.72f, Palette.AuroraBlobTeal);
-        _blobSkyGradient = CreateBlobGradient(w * 0.62f, Palette.AuroraBlobSky);
-        _blobAmberGradient = CreateBlobGradient(w * 0.78f, Palette.AuroraBlobAmber);
-
-        if (Palette.IsLight)
-        {
-            _stars = Array.Empty<(float, float, float)>();
-        }
-        else
-        {
-            var count = Math.Clamp((int)(w * h / (UiKit.Dpf(1) * UiKit.Dpf(1)) / 26000f), 8, 40);
-            var random = new Random(20261221);
-            var stars = new (float, float, float)[count];
-            for (var i = 0; i < count; i++)
-                stars[i] = ((float)random.NextDouble() * w, (float)random.NextDouble() * h, UiKit.Dpf(random.Next(1, 2)));
-            _stars = stars;
-        }
-    }
-
-    private static RadialGradient CreateBlobGradient(float radius, Color color)
-        => new(0, 0, Math.Max(1f, radius),
-            new[] { color.ToArgb(), Palette.Alpha(color, 0f).ToArgb() }, new[] { 0f, 1f }, Shader.TileMode.Clamp!);
-
+    public bool MotionEnabled { get; set; } = true;
+    public bool WorkPaused { get; set; }
+    public bool AppActive { get; set; } = true;
+    /// <summary>保留滚动通知 API；底层静止，无需延时唤醒任何重绘。</summary>
+    public void NotifyScrollActivity() { }
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
-        float w = Width;
-        float h = Height;
-        if (w <= 0 || h <= 0)
-            return;
-
-        EnsureCaches((int)w, (int)h);
-        _basePaint.SetShader(_baseGradient);
-        canvas.DrawRect(0, 0, w, h, _basePaint);
-
-        float drift = Animated ? _phase : 0.35f;
-        float dx = (float)Math.Sin(drift * Math.PI * 2) * UiKit.Dpf(22);
-        float dy = (float)Math.Cos(drift * Math.PI * 2) * UiKit.Dpf(14);
-        DrawBlob(canvas, _blobTealGradient, w * 0.82f + dx, -h * 0.02f + dy, w * 0.72f);
-        DrawBlob(canvas, _blobSkyGradient, w * 0.08f - dx * 0.8f, h * 0.32f - dy, w * 0.62f);
-        DrawBlob(canvas, _blobAmberGradient, w * 0.48f + dy, h * 1.02f + dx * 0.5f, w * 0.78f);
-
-        if (_stars.Length > 0)
-        {
-            var starBase = Palette.AuroraStar;
-            for (var i = 0; i < _stars.Length; i++)
-            {
-                var (sx, sy, r) = _stars[i];
-                float pulse = Animated ? (float)(0.35 + 0.35 * Math.Sin(drift * Math.PI * 2 + i)) : 0.4f;
-                _starPaint.Color = Color.Argb((int)(60 * pulse), starBase.R, starBase.G, starBase.B);
-                canvas.DrawCircle(sx, sy, r, _starPaint);
-            }
-        }
-    }
-
-    private int _scrollGeneration;
-
-    /// <summary>滚动期间暂停极光动画，停止滚动约 160ms 后恢复。</summary>
-    public void NotifyScrollActivity()
-    {
-        _scrollGeneration++;
-        var generation = _scrollGeneration;
-        ScrollPaused = true;
-        PostDelayed(() =>
-        {
-            if (generation == _scrollGeneration)
-                ScrollPaused = false;
-        }, 160);
-    }
-
-    private void DrawBlob(Canvas canvas, RadialGradient? gradient, float cx, float cy, float radius)
-    {
-        if (gradient == null)
-            return;
-        _shaderMatrix.SetTranslate(cx, cy);
-        gradient.SetLocalMatrix(_shaderMatrix);
-        _blobPaint.SetShader(gradient);
-        canvas.DrawCircle(cx, cy, radius, _blobPaint);
+        if (Width <= 0 || Height <= 0) return;
+        _paper.Color = Palette.IsLight ? Color.ParseColor("#F1EDE3") : Color.ParseColor("#10211C");
+        canvas.DrawRect(0, 0, Width, Height, _paper);
     }
 }
 

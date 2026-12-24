@@ -45,6 +45,8 @@ public static class ProgressSignature
             AppendNumber(sb, stat.EndTimestamp);
             AppendText(sb, stat.IconUrl);
             AppendText(sb, stat.IconKey);
+            AppendNumber(sb, (int)stat.Section);
+            AppendNumber(sb, (int)stat.BannerType);
         }
     }
 }

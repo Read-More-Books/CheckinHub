@@ -128,6 +128,10 @@ public partial class MainActivity
         if (UpdateOverviewSection(content, "resource", ComputeResourceSectionSignature(null),
                 () => BuildResourcePanel(null, "resource"), mayAnimate: true))
             changed.Add("resource");
+        if (_ovSectionViews.ContainsKey("banners")
+            && UpdateOverviewSection(content, "banners", ComputeBannerSectionSignature(null),
+                () => BuildBannerPanel(null, "banners"), mayAnimate: true))
+            changed.Add("banners");
         if (UpdateOverviewSection(content, "activity", ComputeActivitySectionSignature(null),
                 () => BuildActivityPanel(null, "activity"), mayAnimate: true))
             changed.Add("activity");

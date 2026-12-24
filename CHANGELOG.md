@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 1.0.18（versionCode 20）— 卡池独立分区 · Motion v3 ·「三叶合签」图标
+
+**用户可见的三项升级**；详细依据、实测数字与未实测范围见 [1.0.18 发布说明](docs/release-notes-1.0.18.md)。
+
+- **卡池独立**：新增 `ProgressSection`（Activity/Banner）与 `BannerPoolType`（Character/Weapon/LightCone）数据分类，不再以 Period/标题判断。星铁仅取明确角色/光锥卡池数组，鸣潮仅认 wiki `events-side` 精确官方栏目（祛除包含子串猜测）；原神/绝区零目前无明确来源不造卡池。概览和社区各有专属“卡池”面板：真实类型、阶段、图标、起止时间与倒计时，按状态排序、精确身份去重、按游戏分组，普通活动/挑战不混入。关闭“显示未开放活动”时隐藏未开放卡池并给真实空态，保留进行中/已结束/未知项；不展示概率或抽取建议。
+- **专业动效规范并落地**：新增纯 Core `MotionSpec` 作为唯一时长/曲线/位移/缩放计划来源。重写启动品牌为「三叶合签」有序落定→字标与七格→品牌退让/内容接棒（Full 540ms 总编排、Exit140/Enter240 非对称）；全应用页面进入改 220ms 沿共享纵轴落位；卡池卡片 220ms 仅首次最多四拍 36ms 小错峰；按钮/开关/勾选/加载指示有真实状态反馈。旧极光启动与持续装饰底层撤掉，换静止暖纸底层。完整档才允许位移/缩放/按压/循环，Reduced/LowEnd≤100ms 纯 alpha；新增/迁移路径走 `MotionOwner` generation、强引用登记租约、epoch 防重入、detach/Invalidate 收尾；修复 Reduced 档误关控件反馈。**未放宽任何 Jank 阈值**；不是所有历史运动都已重配速，未实测帧率。
+- **launcher 图标 v4**：以原创「三叶合签 Three-leaf Daymark」替换极光线性日印。暖纸 #F3E9D7、两片松墨 #143D35、一片朱砂 #C84B31，同一枢纽真透明纸孔，三种平涂无渐变光晕投影。`tools/icon_v4.py` 同源生成并验证 25 个 Android PNG（5档×3自适应层 + 5档×旧式方/圆），矢量源、1024 master、静态审核板及真实 Edge 渲染截图在 `docs/design/app-icon-v4/`；旧 v3 仅历史保留。未在真实桌面 launcher 实拍。
+
+### 验证与发布
+
+- `dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release`：退出 0，**47 passed / 0 failed**（35 原有 + `Round3Tests.cs` 12 项：分类/时间边界/可见性/去重排序/签名/星铁 JSON/鸣潮合同/动效档位与预算）。测试模型不等同真机。
+- `python tools/icon_v4.py --check`：退出 0，25 个 launcher PNG、矢量源与审核图 PASS；Edge headless 实拍 1440×980 审核板 87,724 bytes。`docs/design/motion-v3/README.md` 记录 before→after、参数、可访问性、生命周期与未实测项；`app-icon-v4/README.md` 记录原创根据、许可、几何、各尺寸与反套路取舍。
+- `dotnet build src/CheckinHub.Android/CheckinHub.Android.csproj -c Release -v minimal`：退出 0，**0 errors / 112 warnings**（既有平台/过时警告），同 `release.keystore` 正式构建。
+- 归档 `dist/android/CheckinHub-1.0.18.apk` 与 Signed 输出逐字节一致：**18,016,244 bytes（约 17.18 MiB）**，SHA-256 `466952cd36b0eb1ec3a2eb0b9a1fcacc157a788b2621a5f46992b76b21f0a456`。`aapt2`：com.checkinhub.app / versionCode 20 / versionName 1.0.18 / minSdk24 / target36。`apksigner` 退出 0：Verifies，v2/v3 true，单签名者 CN=CheckinHub,RSA4096，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`，与 v1.0.17 相同。旧版本、tag、Release、资产不替换；未实测/环境限制以发布说明及最终报告为准。
+
 ## 1.0.17（versionCode 19）— 修复应用内更新“安装包已损坏”
 
 ### 根因与修复

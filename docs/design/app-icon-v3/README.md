@@ -1,3 +1,5 @@
+> **历史稿（已被 v4 取代）**：v1.0.18 起使用 [app-icon-v4](../app-icon-v4/README.md) 的「三叶合签」原创暖纸松墨朱砂体系。本目录极光/线性日印只作设计历史保留，不再进入构建。
+
 # CheckinHub 应用图标 v3 · 日印（Daymark）
 
 > 交付位置：`docs/design/app-icon-v3/`（未改动 `src/CheckinHub.Android/Resources`，集成由另一条线完成）

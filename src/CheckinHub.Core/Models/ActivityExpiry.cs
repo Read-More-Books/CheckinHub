@@ -68,6 +68,8 @@ public static class ActivityExpiry
 
     public static bool IsActivityLike(ProgressStat stat)
     {
+        if (stat.Section == ProgressSection.Banner)
+            return true;
         if (stat.EndTimestamp > 0)
             return true;
         var period = stat.Period ?? string.Empty;
