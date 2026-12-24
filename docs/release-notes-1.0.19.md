@@ -41,3 +41,12 @@
 - **1.0.15–1.0.18 → 1.0.19**：同包名、同正式证书，可手动覆盖安装或走既有应用内更新校验，正常保留本地数据；1.0.14 及更早调试签名仍需卸载重装（清本地账号及历史）。未放宽更新签名/包名/版本检查。
 - **未用真实账号登录验证**：没有可用真机/模拟器或经同意的测试账号会话；未测试真机渲染新行/头像加载、各账号实际字段组合、当前游戏线上枚举是否新增、风控频率/令牌有效期、应用内下载安装。自动回归是离线字段/状态合同，不是线上实测。风控/绑定失效仍按现有 C 类错误提示并推荐官方游戏内/官方战绩页；没有绕过人机验证。
 - 首轮审计中保留的 B/D 待后续：战双宿舍/活跃/囚笼等已返回字段、网易多 taskResults、ZZZ temple_running 等细项尚未在本次扩大实现；survey 非空子结构与会员枚举仍 D；不会以 0、随机值或假倒计时填充。
+
+## 发布后独立核验（2026-12-24 UTC）
+
+- **源码与标签**：发布提交 `0f72ab615dcfd265eb148dce16cd1b060c8d22a3` 已推送到 `origin/main`。`git push origin v1.0.19` 创建 annotated tag：远端对象 `86c9dc6043caa5bd87744f09f218910266e4740e`，`refs/tags/v1.0.19^{}` 解引用到同一发布提交；既有 `v1.0.18` tag 对象 `9749c213…` 仍指向 `f69511d6…`，未移动或覆盖。
+- **GitHub Release**：发布 API 返回 numeric id **496247875**、node id `RE_kwDOWTPAn84dlCRD`、tag `v1.0.19`、名称 `CheckinHub v1.0.19`，`draft=false`、`prerelease=false`、`target_commitish=main`、`published_at=2026-12-24T14:53:14Z`；[公开 Release 页面](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.19)。随后读取 `repos/Read-More-Books/CheckinHub/releases/latest` 返回同一 id/tag、两个布尔仍为 false；releases 列表中 v1.0.19 仅一条，无残留 draft。
+- **公开资产**：asset id **935087507**（node id `RA_kwDOWTPAn843vE2T`），名称 `CheckinHub-1.0.19.apk`，`state=uploaded`，Content-Type `application/vnd.android.package-archive`，**18,028,532 bytes**，API digest `sha256:b95f858b7279cea869170b4a82b417b1e4a8cbeb704cd600f97af16d093533e7`。
+- **无认证回下载与独立验包**：对公开 `releases/download/v1.0.19/CheckinHub-1.0.19.apk` 地址发起不带认证的下载，最终 HTTP 200、Content-Length 18,028,532。回下载文件 SHA-256 同为 `b95f858b…d093533e7`；与本地归档逐字节比较 `cmp` 退出 0；归档与 Signed 构建输出此前也已 `cmp` 退出 0，三者一致。对**回下载文件**重跑 aapt2：`com.checkinhub.app versionCode=21 versionName=1.0.19`；重跑 apksigner：Verifies、v2/v3 true、单一签名者证书 SHA-256 `7f9e5d08…f090ad4`，与旧正式包一致。
+- **旧版本保留**：API 回读 v1.0.18 Release id **496213032**（published `2026-12-24T14:23:01Z`），asset id `934940421`、`CheckinHub-1.0.18.apk`、18,016,244 bytes、digest `sha256:466952cd…1f0a456`、uploaded；v1.0.17 Release id **496152122**，asset id `934686810`、`CheckinHub-1.0.17.apk`、18,519,980 bytes、digest `sha256:b17a6019…d4d2c0ac`、uploaded。两者 draft/prerelease 均 false；本地归档 1.0.17/1.0.18 SHA-256 与各自 digest 仍一致，未替换旧资产。
+- **边界**：以上核验了发布引用、公开可下载性、文件完整性、版本与签名一致性；不是实体手机、真实账号登录或应用内更新流程的实测。
