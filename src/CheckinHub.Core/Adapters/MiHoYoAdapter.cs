@@ -2546,10 +2546,13 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var bounty = hasRootBounty ? data["bounty_commission"] : data["hollow_zero"]?["bounty_commission"];
         if (bounty is JsonObject bountyObj)
         {
-            var num = ReadInt(bountyObj["num"]);
-            var total = ReadInt(bountyObj["total"]);
-            if (total > 0)
+            // 缺失、null、非数字、分数、负数或越界不能被 ReadInt 静默当成真实 0。
+            var rawNum = ReadIntegralNumberOrNull(bountyObj["num"]);
+            var rawTotal = ReadIntegralNumberOrNull(bountyObj["total"]);
+            if (rawNum is >= 0 and <= int.MaxValue && rawTotal is > 0 and <= int.MaxValue)
             {
+                var num = (int)rawNum.Value;
+                var total = (int)rawTotal.Value;
                 var bountyDetails = new List<string>();
                 var refresh = ReadLongOrNull(bountyObj["refresh_time"]);
                 if (refresh is > 0) bountyDetails.Add($"距刷新约 {InfoText.Duration(refresh.Value)}（refresh_time）");
@@ -2581,13 +2584,25 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         else if (hasRootBounty)
         {
             // 公开采集注明悬赏委托可为 null；null 是“不可用”，不是真实 0 个。
+            // 其他非对象形状同样不可用，但不能把数组/字符串/数字/布尔误报成 null。
+            var bountyShape = bounty == null ? "null" : bounty.GetValueKind() switch
+            {
+                JsonValueKind.Array => "array",
+                JsonValueKind.String => "string",
+                JsonValueKind.Number => "number",
+                JsonValueKind.True or JsonValueKind.False => "boolean",
+                _ => "非对象",
+            };
+            var bountyDetail = bounty == null
+                ? "接口返回 bounty_commission=null（不可用），未推断悬赏进度"
+                : $"接口返回 bounty_commission，但实际为 {bountyShape} 而非对象（不可用）；未推断悬赏进度";
             snapshot.Activities.Add(new ProgressStat
             {
                 Label = "零号空洞悬赏",
                 Period = "每周",
                 Kind = ProgressKind.Status,
                 Completed = false,
-                Detail = "接口返回 bounty_commission=null（不可用），未推断悬赏进度",
+                Detail = bountyDetail,
             });
         }
 
@@ -3158,6 +3173,29 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 return i;
             if (value.TryGetValue<double>(out var d))
                 return double.IsFinite(d) && d >= long.MinValue && d <= long.MaxValue ? (long)d : null;
+            if (value.TryGetValue<string>(out var s) && long.TryParse(s.Trim(), out var parsed))
+                return parsed;
+        }
+        catch
+        {
+            // 形状不合约时按“不可用”处理。
+        }
+        return null;
+    }
+
+    /// <summary>悬赏计数必须是可完整表示的整数；缺失、分数和越界返回 null，不截断成原始值。</summary>
+    private static long? ReadIntegralNumberOrNull(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        try
+        {
+            if (value.TryGetValue<long>(out var l))
+                return l;
+            if (value.TryGetValue<int>(out var i))
+                return i;
+            if (value.TryGetValue<double>(out var d))
+                return double.IsFinite(d) && d >= int.MinValue && d <= int.MaxValue && Math.Truncate(d) == d ? (long)d : null;
             if (value.TryGetValue<string>(out var s) && long.TryParse(s.Trim(), out var parsed))
                 return parsed;
         }

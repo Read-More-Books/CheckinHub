@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 1.0.20（versionCode 22）— 正式发布 · 集成边界修复
+
+**修复集成探针实测发现的两处数据诚实性边界，不改 UI 视觉/动效。** 正式补丁说明见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)，前后实测、实现兼容性、未实测边界与公开核验见 [集成验证记录](docs/integration-verification-1.0.20.md)。本版保留历史 1.0.18/1.0.19 的 tag、Release、资产与发布记录，不替换旧版本。
+
+- **ZZZ 悬赏**：仅可用整数 num≥0、total>0 才展示比例；缺失/null/非数字/负数/小数/溢出不再造 `0/8000` 等进度。非对象根按实际形状说明，不再误称 null。新增 `Round4IntegrationRegressionTests` 防回归。
+- **方舟 hire 文案**：refreshCount 无效但 completeWorkTime 已返回且过期时，如实说已过待重新同步，不再说“未返回有效时间”；缺失/无效、未来时间分别保留。
+- **验证与发布**：修复前独立探针 105 passed / 26 failed → 修复后 153 passed / 0 failed；最终全量测试 73 passed / 0 failed（发布独立复跑同结果）；clean Release 构建 0 errors / 114 warnings。归档 `dist/android/CheckinHub-1.0.20.apk` 为 18,028,532 bytes，SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`，与当次 Signed 输出逐字节一致；公开回下载核验同哈希，apksigner Verifies v2/v3，aapt2 versionCode22/versionName1.0.20。正式 Release 元数据与旧版保留的 API 回读见发布说明。未上真机、未用真实账号；离线证据不等同实机或线上认证。
+
 ## 1.0.19（versionCode 21）— 真实数据解析与诚实展示
 
 **读不到的边界要讲清，已经返回的明细要读出来。** 基于 v1.0.18（f69511d）增量实现，完整 from→to、证据和未实测边界见 [数据可读性审计与实现记录](docs/android-data-availability-audit.md) 与 [1.0.19 发布说明](docs/release-notes-1.0.19.md)。

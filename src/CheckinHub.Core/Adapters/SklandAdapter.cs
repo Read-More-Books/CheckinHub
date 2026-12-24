@@ -1153,6 +1153,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     refreshDetails.Add("接口未返回有效 refreshCount，无法确认当前刷新次数");
                     if (complete > nowSec)
                         refreshDetails.Add($"接口的 completeWorkTime={InfoText.StartDisplayTime(complete)}，剩余 {InfoText.Duration(complete - nowSec)}；刷新次数未知");
+                    else if (complete > 0)
+                        refreshDetails.Add($"接口记录的 completeWorkTime={InfoText.StartDisplayTime(complete)} 已到/已过，待重新同步；无法确认下次刷新/倒计时");
                     else
                         refreshDetails.Add("接口未返回有效 completeWorkTime，无法确认下次刷新/倒计时");
                 }
