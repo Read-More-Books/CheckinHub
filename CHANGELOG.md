@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 1.0.17（versionCode 19）— 修复应用内更新“安装包已损坏”
+
+### 根因与修复
+
+- **根因**：1.0.16 的 `AutoUpdater.VerifyApkSignature` 在 API 28+ 只以 `GET_SIGNING_CERTIFICATES` 调 `GetPackageArchiveInfo()`，然后只读 `SigningInfo.GetApkContentsSigners()`。AOSP Android 10、Android 13 的归档读取却只认 `GET_SIGNATURES` 才调用 `collectCertificates()`；结果是 APK 已解析、包名和版本都存在，但 `SigningInfo == null`，旧代码把“归档为空或证书为空”合并报成“更新包已损坏或不是有效的 APK”。Android 14 r1 的归档读取已改为两标志任一即可，因此带系统版本差异，并非 APK 文件本身损坏。上游源码、独立 ROM 证据和触发链见本地取证记录；完整修复说明见 [发布说明](docs/release-notes-1.0.17.md)。
+- **证书查询**：新增纯 Core 策略 `AndroidApkSignaturePolicy`。API 28+ 同时请求 `GET_SIGNING_CERTIFICATES | GET_SIGNATURES`（`0x08000040`），pre-28 保持只请求 `GET_SIGNATURES`；归档优先 modern v2/v3 当前签名，空/不可用时回退系统返回的第一张非空旧证书。已安装侧保持历史首证、其次当前证书的优先级，空/不可用时才回退旧证书；SHA-256 `FixedTimeEquals`、包名和版本校验不放宽。
+- **错误诚实性**：仅当归档确实无法解析才提示无法解析；归档解析成功但无证书独立报“系统未能读取更新包签名证书”，带 API 与查询标志并明确不表示已损坏。证书不匹配、包名/版本不匹配仍拒绝。没有修改 GitHub 下载、缓存文件、大小/哈希校验、FileProvider 或安装器来绕过问题。
+- **版本与文档**：`ApplicationVersion=19`、`ApplicationDisplayVersion=1.0.17`，当前版本回退常量同步 `1.0.17`。新增 `docs/release-notes-1.0.17.md`，更新本文件、`README.md`、`index.html` 与 `docs/android-install-guide.md`；旧 1.0.15/1.0.16 发布说明、tag、Release、资产保持历史原样。
+
+### 验证与产物
+
+- `dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release`：退出码 0，`RESULT passed=35 failed=0`。新增 `UpdateSignatureTests` 四项覆盖双标志、受影响 API 33 解码器模型、modern→legacy 归档回退、已安装历史钉选/回退与错误证书拒绝；原有 31 项全通过。测试模型不等同于在受影响 Android 13 真机运行。
+- `dotnet build src/CheckinHub.Android/CheckinHub.Android.csproj -c Release -v minimal`：退出码 0，0 errors / 118 warnings，耗时 `00:01:02.63`，Release 配置仍使用 `build/keystore/release.keystore`、AOT 与裁剪。
+- 归档 `dist/android/CheckinHub-1.0.17.apk` 与构建输出 Signed APK 逐字节一致：**18,519,980 bytes**，SHA-256 `b17a6019a50e7150c2cdce4f953fc28ece5a3faa1f7723eb1e9f2d39b4d2c0ac`。
+- `aapt2 dump badging`：`com.checkinhub.app`、versionCode `19`、versionName `1.0.17`，含 `arm64-v8a` 与 `x86_64`。`apksigner verify --verbose --print-certs` 退出码 0：`Verifies`，v2 `true`、v3 `true`（v1/v3.1/v4 `false`），单签名者 `CN=CheckinHub, O=Read-More-Books, C=CN`，RSA 4096，证书 SHA-256 `7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`，与旧正式版相同。
+- 旧 v1.0.15、v1.0.16 的 tag、Release 与资产不移动、不覆盖。设备、公开 latest、线上回下载核验与未测范围以发布后的最终交付报告为准；没有实体手机或 Android 13 设备，不声称已在这些设备实测通过。
+
 ## 1.0.16（versionCode 18）— 正式补发（包含 1.0.15 最终修复）
 
 **为什么补发**：此前已发布的 v1.0.15 Release/资产是旧构建；本轮最终修复包虽包含全部修复，但仍沿用 1.0.15（versionCode 17），未归档、未发布。自动更新只比较 Release tag 版本与当前安装版本，因此安装修复包仍会报“已是最新”，远端下载也仍是旧资产。本版正式升为 **1.0.16（versionCode 18）** 并发布新的签名 APK；`v1.0.15` 的提交、tag、Release 和旧资产全部保持原样。下方 1.0.15 章节保留为历史记录，其中“不提升版本号 / 未发布 / 76b8a90b… 最终产物”的口径已被本正式补发取代。

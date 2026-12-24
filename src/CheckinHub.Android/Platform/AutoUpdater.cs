@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
+using CheckinHub.Core.Updates;
 
 namespace CheckinHub.Android.Platform;
 
@@ -548,24 +549,37 @@ public static class AutoUpdater
             }
 
             var packageName = context.PackageName ?? string.Empty;
+            var sdkInt = (int)Build.VERSION.SdkInt;
+            var queryFlags = (PackageInfoFlags)AndroidApkSignaturePolicy.GetQueryFlags(sdkInt);
             PackageInfo? archive;
             byte[]? archiveCert;
+            byte[]? modernArchiveCert = null;
             if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
             {
-                archive = packageManager.GetPackageArchiveInfo(apkPath, PackageInfoFlags.SigningCertificates);
-                archiveCert = archive?.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
+                // 同时带旧标志，避开只认 GET_SIGNATURES 的 OEM/AOSP 路径跳过 APK 证书收集。
+                archive = packageManager.GetPackageArchiveInfo(apkPath, queryFlags);
+                modernArchiveCert = archive?.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
             }
             else
             {
-#pragma warning disable CA1422
-                archive = packageManager.GetPackageArchiveInfo(apkPath, PackageInfoFlags.Signatures);
-                archiveCert = archive?.Signatures?.FirstOrDefault()?.ToByteArray();
-#pragma warning restore CA1422
+                archive = packageManager.GetPackageArchiveInfo(apkPath, queryFlags);
             }
 
-            if (archive == null || archiveCert == null || archiveCert.Length == 0)
+#pragma warning disable CA1422 // API 28+ 也读取旧列表作兼容回退；文档建议 v2/v3 通过 Signatures 返回证书。
+            IEnumerable<byte[]?>? legacyArchiveCerts = archive?.Signatures?.Select(signature => signature.ToByteArray());
+#pragma warning restore CA1422
+            archiveCert = AndroidApkSignaturePolicy.SelectArchiveSigner(sdkInt, modernArchiveCert, legacyArchiveCerts);
+
+            if (archive == null)
             {
-                error = "更新包已损坏或不是有效的 APK";
+                error = "系统无法解析更新包（APK 可能不完整、已损坏或不受当前系统支持）";
+                return false;
+            }
+
+            if (archiveCert == null || archiveCert.Length == 0)
+            {
+                // 归档已解析出 PackageInfo，只是系统未返回证书；不能把它说成已经证实安装包损坏。
+                error = $"系统未能读取更新包签名证书（Android API {sdkInt}，查询标志 0x{AndroidApkSignaturePolicy.GetQueryFlags(sdkInt):X8}）；未安装。这不表示安装包已损坏，请重启应用后重试并反馈设备型号与系统版本";
                 return false;
             }
 
@@ -586,19 +600,27 @@ public static class AutoUpdater
             }
 
             byte[]? installedCert;
+            byte[]? firstInstalledHistoryCert = null;
+            byte[]? modernCurrentInstalledCert = null;
+            IEnumerable<byte[]?>? legacyInstalledCerts;
+#pragma warning disable CA1422 // API 28+ 也读取旧列表作兼容回退。
             if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
             {
-                var installed = packageManager.GetPackageInfo(packageName, PackageInfoFlags.SigningCertificates);
-                installedCert = installed?.SigningInfo?.GetSigningCertificateHistory()?.FirstOrDefault()?.ToByteArray()
-                               ?? installed?.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
+                var installed = packageManager.GetPackageInfo(packageName, queryFlags);
+                var signingInfo = installed?.SigningInfo;
+                firstInstalledHistoryCert = signingInfo?.GetSigningCertificateHistory()?.FirstOrDefault()?.ToByteArray();
+                modernCurrentInstalledCert = signingInfo?.GetApkContentsSigners()?.FirstOrDefault()?.ToByteArray();
+                legacyInstalledCerts = installed?.Signatures?.Select(signature => signature.ToByteArray());
             }
             else
             {
-#pragma warning disable CA1422
-                var installed = packageManager.GetPackageInfo(packageName, PackageInfoFlags.Signatures);
-                installedCert = installed?.Signatures?.FirstOrDefault()?.ToByteArray();
-#pragma warning restore CA1422
+                var installed = packageManager.GetPackageInfo(packageName, queryFlags);
+                legacyInstalledCerts = installed?.Signatures?.Select(signature => signature.ToByteArray());
             }
+#pragma warning restore CA1422
+
+            installedCert = AndroidApkSignaturePolicy.SelectInstalledSigner(
+                sdkInt, firstInstalledHistoryCert, modernCurrentInstalledCert, legacyInstalledCerts);
 
             if (installedCert == null || installedCert.Length == 0)
             {

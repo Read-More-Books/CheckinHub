@@ -52,6 +52,7 @@ internal static class Program
         AdapterTests.Run();
         Round2Tests.Run();
         DiagnosticsTests.Run(Run);
+        UpdateSignatureTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);
