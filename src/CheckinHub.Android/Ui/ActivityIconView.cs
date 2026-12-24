@@ -22,6 +22,7 @@ public sealed class ActivityIconView : View
     private static readonly LinkedList<string> MemoryLru = new();
     private static long _memoryBytes;
     private static readonly Dictionary<string, Task<Bitmap?>> Inflight = new(StringComparer.Ordinal);
+    private static readonly Dictionary<int, Bitmap> LocalIcons = new();
     private static string? _cacheRoot;
 
     private readonly Paint _paint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
@@ -39,7 +40,7 @@ public sealed class ActivityIconView : View
     private string _url = string.Empty;
     private int _generation;
 
-    public ActivityIconView(Context context, string? iconUrl, float sizeDp) : base(context)
+    public ActivityIconView(Context context, string? iconUrl, float sizeDp, int? localIconRes = null) : base(context)
     {
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
         _placeholderBg.Color = Palette.InkAlpha(10);
@@ -58,7 +59,40 @@ public sealed class ActivityIconView : View
             }
         }
 
-        SetIcon(iconUrl);
+        if (localIconRes.HasValue)
+        {
+            _bitmap = LoadLocalIcon(context, localIconRes.Value);
+            Invalidate();
+        }
+        else
+        {
+            SetIcon(iconUrl);
+        }
+    }
+
+    private static Bitmap? LoadLocalIcon(Context context, int resId)
+    {
+        lock (Sync)
+        {
+            if (LocalIcons.TryGetValue(resId, out var cached))
+                return cached;
+        }
+
+        try
+        {
+            var bitmap = BitmapFactory.DecodeResource(context.Resources, resId);
+            if (bitmap != null)
+            {
+                lock (Sync)
+                    LocalIcons[resId] = bitmap;
+            }
+
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public void SetIcon(string? iconUrl)
@@ -267,6 +301,7 @@ public sealed class ActivityIconView : View
                 Memory.Clear();
                 MemoryLru.Clear();
                 _memoryBytes = 0;
+                LocalIcons.Clear();
             }
             else
             {

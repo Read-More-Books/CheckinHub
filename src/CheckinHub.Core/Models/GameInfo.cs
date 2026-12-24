@@ -59,8 +59,11 @@ public sealed class ProgressStat
     /// <summary>活动 / 卡池结束时间（Unix 秒，0 表示未提供）。</summary>
     public long EndTimestamp { get; set; }
 
-    /// <summary>官方活动图标地址（空表示平台未提供，界面用统一占位）。</summary>
+    /// <summary>官方活动图标地址（空表示平台未提供）。</summary>
     public string IconUrl { get; set; } = string.Empty;
+
+    /// <summary>固定玩法本地官方图标键（接口未提供活动图时由界面映射到官方素材，空表示无官方图）。</summary>
+    public string IconKey { get; set; } = string.Empty;
 }
 
 /// <summary>某个角色（或账号级功能）的一次游戏内数据快照。</summary>
@@ -118,6 +121,18 @@ public static class InfoText
                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? url
             : string.Empty;
+    }
+
+    /// <summary>未来活动开放时间：有具体时刻显示到分钟，只有日期（零点）时仅显示日期。</summary>
+    public static string StartDisplayTime(long timestamp)
+    {
+        if (timestamp <= 0)
+            return string.Empty;
+        var local = DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime();
+        var dateOnly = local.TimeOfDay == TimeSpan.Zero || timestamp % 86400 == 0;
+        return dateOnly
+            ? local.ToString("yyyy-MM-dd")
+            : local.ToString("yyyy-MM-dd HH:mm");
     }
 
     /// <summary>把秒数格式化为「X 天 Y 小时」「X 小时 Y 分」「Y 分钟」等简短中文。</summary>

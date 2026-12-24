@@ -1043,7 +1043,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         AddSklandProgress(snapshot, "每日任务", data?["routine"]?["daily"], "每日");
         AddSklandProgress(snapshot, "每周任务", data?["routine"]?["weekly"], "每周");
-        AddSklandProgress(snapshot, "剿灭作战", data?["campaign"]?["reward"], "每周");
+        AddSklandProgress(snapshot, "剿灭作战", data?["campaign"]?["reward"], "每周", "ak_annihilate");
 
         if (data?["recruit"] is JsonArray recruit && recruit.Count > 0)
         {
@@ -1092,6 +1092,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Period = "定期",
                     Completed = higherTotal > 0 && higherCurrent >= higherTotal,
                     Detail = lowerTotal > 0 ? $"基础奖励 {lowerCurrent}/{lowerTotal}" : string.Empty,
+                    IconKey = "ak_stronghold",
                 });
             }
         }
@@ -1109,7 +1110,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return;
         var infoMap = data["activityInfoMap"] as JsonObject;
         var bannerMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        // 官方「当前展示的活动」清单：只有它仍列出的活动才视为真实存在且进行中；
+        var bannerStartMap = new Dictionary<string, long>(StringComparer.Ordinal);
+        var bannerEndMap = new Dictionary<string, long>(StringComparer.Ordinal);
+        // 官方「当前展示的活动」清单：只有它仍列出的活动才视为真实存在；
         // player/info 的 activity/activityInfoMap 含全部历史活动（实测 78 条），不能凭残留条目硬塞。
         var activeIds = new HashSet<string>(StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1122,11 +1125,13 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     continue;
                 var start = FirstNonZeroTime(b, "startTime", "startTs", "startTimestamp", "start_time", "start_ts");
                 var end = FirstNonZeroTime(b, "endTime", "endTs", "endTimestamp", "end_time", "end_ts");
-                if (start > 0 && start > now)
-                    continue;
                 if (end > 0 && end < now)
                     continue;
                 activeIds.Add(id);
+                if (start > 0)
+                    bannerStartMap[id] = start;
+                if (end > 0)
+                    bannerEndMap[id] = end;
                 var img = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
                     Str(b["imgUrl"]), Str(b["imageUrl"]), Str(b["picUrl"]), Str(b["coverUrl"])));
                 if (img.Length > 0)
@@ -1134,8 +1139,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             }
         }
 
-        var added = 0;
-        for (var i = activities.Count - 1; i >= 0 && added < 8; i--)
+        for (var i = activities.Count - 1; i >= 0; i--)
         {
             if (activities[i] is not JsonObject act)
                 continue;
@@ -1150,9 +1154,11 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
             var infoStart = FirstNonZeroTime(info, "startTime", "startTs", "startTimestamp", "start_time", "start_ts");
             var infoEnd = FirstNonZeroTime(info, "endTime", "endTs", "endTimestamp", "end_time", "end_ts");
+            if (infoStart <= 0 && bannerStartMap.TryGetValue(actId, out var bannerStart))
+                infoStart = bannerStart;
+            if (infoEnd <= 0 && bannerEndMap.TryGetValue(actId, out var bannerEnd))
+                infoEnd = bannerEnd;
             if (infoEnd > 0 && infoEnd < now)
-                continue;
-            if (infoStart > 0 && infoStart > now)
                 continue;
             if (activeIds.Count > 0)
             {
@@ -1176,7 +1182,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 }
             }
 
-            if (total <= 0)
+            var upcoming = infoStart > now;
+            if (total <= 0 && !upcoming)
                 continue;
 
             var replicate = InfoBool(info["isReplicate"]);
@@ -1185,7 +1192,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 "BRANCHLINE" => "插曲",
                 _ => "活动",
             };
-            var completed = cleared >= total;
+            var completed = total > 0 && cleared >= total;
             var banner = bannerMap.TryGetValue(actId, out var bannerUrl) ? bannerUrl : string.Empty;
             var pic = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
                 Str(info["picUrl"]), Str(info["pic_url"]), Str(info["image"]), Str(info["img"]), Str(info["cover"])));
@@ -1196,10 +1203,11 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Max = total,
                 Period = period,
                 Completed = completed,
-                Detail = completed ? "已通关" : "进行中",
+                Detail = completed ? "已通关" : upcoming ? "即将开始" : "进行中",
+                StartTimestamp = infoStart,
+                EndTimestamp = infoEnd,
                 IconUrl = banner.Length > 0 ? banner : pic,
             });
-            added++;
         }
     }
 
@@ -1408,11 +1416,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var indieGroups = detail?["indieHard"]?["indieHardGroups"] as JsonArray;
         if (indieGroups != null)
         {
-            var addedGroups = 0;
             foreach (var group in indieGroups.OfType<JsonObject>())
             {
-                if (addedGroups >= 2)
-                    break;
                 var passed = 0;
                 var totalDungeons = 0;
                 if (group["dungeonGroups"] is JsonArray dungeonGroups)
@@ -1443,7 +1448,6 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     IconUrl = InfoText.NormalizeImageUrl(FirstNonEmptyStr(
                         Str(group["icon"]), Str(group["imgUrl"]), Str(group["picUrl"]), Str(group["cover"]))),
                 });
-                addedGroups++;
             }
         }
 
@@ -1477,7 +1481,8 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         return false;
     }
 
-    private static void AddSklandProgress(GameInfoSnapshot snapshot, string label, JsonNode? node, string period)
+    private static void AddSklandProgress(GameInfoSnapshot snapshot, string label, JsonNode? node, string period,
+        string? iconKey = null)
     {
         if (node == null)
             return;
@@ -1492,6 +1497,7 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             Max = total,
             Period = period,
             Completed = current >= total,
+            IconKey = iconKey ?? string.Empty,
         });
     }
 

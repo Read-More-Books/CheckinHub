@@ -2023,6 +2023,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Completed = finishedTasks >= totalTasks,
                 Claimed = claimed,
                 Detail = claimed ? "奖励已领取" : finishedTasks >= totalTasks ? "奖励待领取" : string.Empty,
+                IconKey = "gi_daily",
             });
         }
 
@@ -2038,6 +2039,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每周",
                 Completed = remainDiscount <= 0,
                 Detail = remainDiscount > 0 ? $"剩余 {remainDiscount} 次" : "本周已用完",
+                IconKey = "gi_weekly",
             });
         }
 
@@ -2071,6 +2073,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Detail = finished >= total
                     ? "可领取奖励"
                     : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+                IconKey = "gi_expedition",
             });
         }
 
@@ -2118,6 +2121,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Max = maxTrain,
                 Period = "每日",
                 Completed = train >= maxTrain,
+                IconKey = "hsr_daily",
             });
         }
 
@@ -2132,6 +2136,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Max = maxRogue,
                 Period = "每周",
                 Completed = rogue >= maxRogue,
+                IconKey = "hsr_simulated",
             });
         }
 
@@ -2146,6 +2151,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Max = tournMax,
                 Period = "每周",
                 Completed = tourn >= tournMax,
+                IconKey = "hsr_divergent",
             });
         }
 
@@ -2315,6 +2321,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Max = total,
                     Period = "长期",
                     Completed = ReadBool(survey["is_max_level"]),
+                    IconKey = "zzz_survey",
                 });
             }
         }
@@ -2383,6 +2390,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每周",
                 Completed = open && limit > 0 && cur >= limit,
                 Detail = open ? (cur >= limit && limit > 0 ? "本周已完成" : string.Empty) : "未开放",
+                IconKey = "bh3_elysian",
             });
         }
 
@@ -2396,6 +2404,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Label = "超弦空间",
                 Period = "每周",
                 Detail = $"组别 {level} · 得分 {score}",
+                IconKey = "bh3_abyss",
             });
         }
 
@@ -2414,6 +2423,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每周",
                 Completed = limit > 0 && cur >= limit,
                 Detail = sssMax > 0 ? $"SSS {sssCur}/{sssMax}" : string.Empty,
+                IconKey = "bh3_battlefield",
             });
         }
 
@@ -2465,13 +2475,19 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     continue;
 
                 var detail = "进行中";
+                var doubleCurrent = 0;
+                var doubleMax = 0;
                 var doubleDetail = obj["double_detail"];
                 if (doubleDetail != null)
                 {
                     var left = ReadInt(doubleDetail["left"]);
                     var total = ReadInt(doubleDetail["total"]);
                     if (total > 0)
-                        detail = $"双倍剩余 {left}/{total}";
+                    {
+                        doubleCurrent = left;
+                        doubleMax = total;
+                        detail = "双倍剩余";
+                    }
                 }
                 else if (obj["explore_detail"] is JsonObject explore)
                 {
@@ -2483,11 +2499,14 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 events.Add(new ProgressStat
                 {
                     Label = name,
+                    Current = doubleCurrent,
+                    Max = doubleMax,
                     Period = "活动",
                     Detail = detail,
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
+                    IconKey = GenshinFixedActivityIconKey(name),
                 });
             }
         }
@@ -2516,6 +2535,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     StartTimestamp = ReadLong(obj["start_timestamp"]),
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
+                    IconKey = GenshinFixedActivityIconKey(name),
                 });
             }
         }
@@ -2546,7 +2566,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     continue;
                 var start = ReadLong(obj["time_info"]?["start_ts"]);
                 var end = ReadLong(obj["time_info"]?["end_ts"]);
-                if (end <= now || (start > now && start - now > 7 * 86400))
+                if (end <= now)
                     continue;
                 if (ReadBool(obj["all_finished"]))
                     continue;
@@ -2582,6 +2602,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     StartTimestamp = start,
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
+                    IconKey = StarRailEventIconKey(name),
                 });
             }
         }
@@ -2599,9 +2620,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 if (end <= now)
                     continue;
                 var status = Str(obj["status"]);
-                if (status == "challengeStatusUnopened")
-                    continue;
                 var finished = status == "challengeStatusFinish";
+                var challengeType = Str(obj["challenge_type"]);
+                var challengeStart = ReadLong(obj["time_info"]?["start_ts"]);
                 events.Add(new ProgressStat
                 {
                     Label = name,
@@ -2609,15 +2630,82 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Max = ReadInt(obj["total_progress"]),
                     Period = "挑战",
                     Completed = finished,
-                    Detail = finished ? "本期已完成" : "进行中",
-                    StartTimestamp = ReadLong(obj["time_info"]?["start_ts"]),
+                    Detail = finished ? "本期已完成"
+                        : challengeStart > now ? "即将开始"
+                        : status == "challengeStatusUnopened" ? "尚未开启" : "进行中",
+                    StartTimestamp = challengeStart,
                     EndTimestamp = end,
                     IconUrl = FindActivityImage(obj),
+                    IconKey = StarRailChallengeIconKey(challengeType, name),
                 });
             }
         }
 
+        AddStarRailCardPools(data, events, now, "avatar_card_pool_list", "角色卡池");
+        AddStarRailCardPools(data, events, now, "equip_card_pool_list", "武器卡池");
+
         return events;
+    }
+
+    private static void AddStarRailCardPools(JsonNode? data, List<ProgressStat> events, long now,
+        string fieldName, string period)
+    {
+        if (data?[fieldName] is not JsonArray pools)
+            return;
+        foreach (var item in pools)
+        {
+            if (item is not JsonObject obj)
+                continue;
+            var name = Str(obj["name"]);
+            if (name.Length == 0)
+                name = Str(obj["name_mi18n"]);
+            if (name.Length == 0)
+                continue;
+            var start = ReadLong(obj["time_info"]?["start_ts"]);
+            var end = ReadLong(obj["time_info"]?["end_ts"]);
+            if (end <= now)
+                continue;
+            events.Add(new ProgressStat
+            {
+                Label = name,
+                Period = period,
+                Detail = start > now ? "即将开始" : "进行中",
+                StartTimestamp = start,
+                EndTimestamp = end,
+                IconUrl = FindActivityImage(obj),
+            });
+        }
+    }
+
+    private static string StarRailEventIconKey(string name)
+    {
+        if (name.Contains("模拟宇宙", StringComparison.Ordinal))
+            return "hsr_simulated";
+        if (name.Contains("差分宇宙", StringComparison.Ordinal))
+            return "hsr_divergent";
+        return StarRailChallengeIconKey(string.Empty, name);
+    }
+
+    private static string StarRailChallengeIconKey(string challengeType, string name)
+    {
+        if (challengeType == "ChallengeTypeChasm" || name.Contains("混沌回忆", StringComparison.Ordinal))
+            return "hsr_moc";
+        if (challengeType == "ChallengeTypeStory" || name.Contains("虚构叙事", StringComparison.Ordinal))
+            return "hsr_pf";
+        if (challengeType == "ChallengeTypeBoss" || name.Contains("末日幻影", StringComparison.Ordinal))
+            return "hsr_apc";
+        if (challengeType == "ChallengeTypePeak" || name.Contains("异相仲裁", StringComparison.Ordinal))
+            return "hsr_peak";
+        return string.Empty;
+    }
+
+    private static string GenshinFixedActivityIconKey(string name)
+    {
+        if (name.Contains("深境螺旋", StringComparison.Ordinal) || name.Contains("渊月螺旋", StringComparison.Ordinal))
+            return "gi_abyss";
+        if (name.Contains("幻想真境剧诗", StringComparison.Ordinal) || name.Contains("真境剧诗", StringComparison.Ordinal))
+            return "gi_rolecombat";
+        return string.Empty;
     }
 
     private async Task<List<ProgressStat>> QueryZzzEventsAsync(
@@ -2643,9 +2731,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             var state = Str(obj["state"]);
             var start = ReadLong(obj["start_ts"]);
             var end = ReadLong(obj["end_ts"]);
-            if (end <= now || state == "STATE_NOT_START" || start > now)
-                continue;
-            if (state == "STATE_COMPLETED")
+            if (end <= now || state == "STATE_COMPLETED")
                 continue;
 
             var max = ReadInt(obj["monochrome_cnt"]);
@@ -2656,7 +2742,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Current = got,
                 Max = max,
                 Period = "活动",
-                Detail = max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
+                Detail = start > now ? "即将开始"
+                    : max > 0 ? (got > 0 ? $"已获得 {got}/{max} 菲林" : $"可得 {max} 菲林") : "进行中",
                 StartTimestamp = start,
                 EndTimestamp = end,
                 IconUrl = FindActivityImage(obj),

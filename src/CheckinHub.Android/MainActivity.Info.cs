@@ -732,18 +732,15 @@ public partial class MainActivity
             section.AddView(note);
         }
 
-        var activitiesAll = snapshot.Activities
+        var activities = snapshot.Activities
             .Where(a => !soonOnly || (!a.Completed && ActivityExpiry.Evaluate(a, now).IsSoon))
             .OrderBy(a => ActivityExpiry.IsActivityLike(a) ? 1 : 0)
             .ThenBy(a => ActivityExpiry.SortRank(ActivityExpiry.Evaluate(a, now).Urgency))
             .ToList();
-        var activities = activitiesAll.Take(6).ToList();
         foreach (var activity in activities)
             section.AddView(BuildProgressRow(activity, isEvent: false));
-        if (activitiesAll.Count > activities.Count)
-            section.AddView(BuildMoreRow($"另有 {activitiesAll.Count - activities.Count} 项日常 / 活动未展示"));
 
-        var eventsAll = snapshot.Events
+        var events = snapshot.Events
             .Where(e => !soonOnly || (!e.Completed && ActivityExpiry.Evaluate(e, now).IsSoon))
             .OrderBy(e =>
             {
@@ -756,7 +753,6 @@ public partial class MainActivity
                 return d.Urgency == ActivityUrgency.Unknown ? 0 : d.RemainingSeconds;
             })
             .ToList();
-        var events = eventsAll.Take(6).ToList();
         if (events.Count > 0)
         {
             var eventHead = UiKit.Text(this, "活动与卡池", 10f, Palette.Text2, bold: true);
@@ -765,8 +761,6 @@ public partial class MainActivity
             section.AddView(eventHead);
             foreach (var evt in events)
                 section.AddView(BuildProgressRow(evt, isEvent: true));
-            if (eventsAll.Count > events.Count)
-                section.AddView(BuildMoreRow($"另有 {eventsAll.Count - events.Count} 项活动未展示"));
         }
 
         section.SetPadding(0, 0, 0, UiKit.Dp(4));
@@ -780,10 +774,17 @@ public partial class MainActivity
 
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        // 活动条目有官方图就显示官方图（无图用统一占位）；带活动图标的日常活动同样展示，减少纯文字块。
-        if (isEvent || !string.IsNullOrWhiteSpace(stat.IconUrl))
+        // 官方图优先：活动走接口返回的官方图，固定玩法映射到本地官方素材；都没有时只保留图标位，不画自绘图标。
+        var iconUrl = (stat.IconUrl ?? string.Empty).Trim();
+        var localIconRes = iconUrl.Length == 0 ? LocalActivityIconRes(stat.IconKey) : null;
+        if (iconUrl.Length > 0 || localIconRes.HasValue)
         {
-            top.AddView(new ActivityIconView(this, stat.IconUrl, 20),
+            top.AddView(new ActivityIconView(this, iconUrl, 20, localIconRes),
+                new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { RightMargin = UiKit.Dp(8) });
+        }
+        else
+        {
+            top.AddView(new View(this),
                 new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { RightMargin = UiKit.Dp(8) });
         }
         var label = UiKit.Text(this, stat.Label, 12f, Palette.Text);
@@ -839,8 +840,9 @@ public partial class MainActivity
         var nowUnix = nowOffset.ToUnixTimeSeconds();
         var activityLike = isEvent || ActivityExpiry.IsActivityLike(stat);
         var deadline = ActivityExpiry.Evaluate(stat, nowOffset);
+        var startsFuture = stat.StartTimestamp > nowUnix;
 
-        if (activityLike)
+        if (activityLike && !startsFuture)
         {
             if (deadline.Urgency == ActivityUrgency.Unknown)
             {
@@ -883,18 +885,20 @@ public partial class MainActivity
         }
 
         AddDetailPart(stat.Detail);
-        if (isEvent && stat.EndTimestamp > 0)
+        if (startsFuture)
         {
-            if (stat.StartTimestamp > nowUnix)
-                AddDetailPart("即将开始");
-            else if (deadline.Urgency == ActivityUrgency.Expired)
+            AddDetailPart("开放 " + InfoText.StartDisplayTime(stat.StartTimestamp));
+        }
+        else if (isEvent && stat.EndTimestamp > 0)
+        {
+            if (deadline.Urgency == ActivityUrgency.Expired)
                 AddDetailPart("已结束");
             else
                 AddDetailPart("剩余 " + InfoText.Duration(deadline.RemainingSeconds));
         }
         else if (isEvent && stat.EndTimestamp <= 0 && stat.StartTimestamp > 0)
         {
-            AddDetailPart(stat.StartTimestamp > nowUnix ? "即将开始" : "进行中");
+            AddDetailPart("进行中");
         }
 
         if (!isEvent && stat.Max > 0)
@@ -923,12 +927,31 @@ public partial class MainActivity
         return row;
     }
 
-    private View BuildMoreRow(string text)
+    private static int? LocalActivityIconRes(string? iconKey) => iconKey switch
     {
-        var view = UiKit.Text(this, text, 10f, Palette.Text4);
-        view.SetPadding(UiKit.Dp(12), UiKit.Dp(4), UiKit.Dp(12), UiKit.Dp(4));
-        return view;
-    }
+        "gi_daily" => Resource.Drawable.act_gi_daily,
+        "gi_weekly" => Resource.Drawable.act_gi_weekly,
+        "gi_expedition" => Resource.Drawable.act_gi_expedition,
+        "gi_abyss" => Resource.Drawable.act_gi_abyss,
+        "gi_rolecombat" => Resource.Drawable.act_gi_rolecombat,
+        "hsr_simulated" => Resource.Drawable.act_hsr_simulated,
+        "hsr_divergent" => Resource.Drawable.act_hsr_divergent,
+        "hsr_moc" => Resource.Drawable.act_hsr_moc,
+        "hsr_pf" => Resource.Drawable.act_hsr_pf,
+        "hsr_apc" => Resource.Drawable.act_hsr_apc,
+        "hsr_daily" => Resource.Drawable.act_hsr_daily,
+        "hsr_peak" => Resource.Drawable.act_hsr_peak,
+        "zzz_survey" => Resource.Drawable.act_zzz_survey,
+        "ww_active" => Resource.Drawable.act_ww_active,
+        "ww_tower" => Resource.Drawable.act_ww_tower,
+        "ww_echo" => Resource.Drawable.act_ww_echo,
+        "ak_annihilate" => Resource.Drawable.act_ak_annihilate,
+        "ak_stronghold" => Resource.Drawable.act_ak_stronghold,
+        "bh3_elysian" => Resource.Drawable.act_bh3_elysian,
+        "bh3_abyss" => Resource.Drawable.act_bh3_abyss,
+        "bh3_battlefield" => Resource.Drawable.act_bh3_battlefield,
+        _ => null,
+    };
 
     private ProgressBar BuildInfoProgress(int current, int max, Color color)
     {

@@ -1284,6 +1284,13 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 return;
             var cur = ReadInt(node["cur"]);
             var name = Str(node, "name");
+            var iconKey = key switch
+            {
+                "livenessData" => "ww_active",
+                "towerData" => "ww_tower",
+                "weeklyRougeData" or "slashTowerData" => "ww_echo",
+                _ => string.Empty,
+            };
             snapshot.Activities.Add(new ProgressStat
             {
                 Label = string.IsNullOrWhiteSpace(name) ? defaultLabel : name,
@@ -1291,6 +1298,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 Max = total,
                 Period = period,
                 Completed = cur >= total,
+                IconKey = iconKey,
             });
         }
 
@@ -1402,7 +1410,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     var range = obj["countDown"]?["dateRange"] as JsonArray;
                     var start = ParseKuroTime(range?.ElementAtOrDefault(0)?.ToString());
                     var end = ParseKuroTime(range?.ElementAtOrDefault(1)?.ToString());
-                    if (name.Length == 0 || end <= now)
+                    if (name.Length == 0 || (end > 0 && end <= now))
                         continue;
                     var cover = FirstNonEmptyStr(
                         Str(obj, "contentUrl"), Str(obj, "img"), Str(obj, "image"), Str(obj, "cover"),
@@ -1421,8 +1429,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         }
 
         return events
-            .OrderBy(e => e.EndTimestamp)
-            .Take(8)
+            .OrderBy(e => e.EndTimestamp > 0 ? e.EndTimestamp : long.MaxValue)
             .ToList();
     }
 
