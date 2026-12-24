@@ -41,4 +41,11 @@
 
 - **1.0.15 / 1.0.16 / 1.0.17 → 1.0.18**：同包名、同证书，可正常覆盖安装；应用内更新仍按现有签名/包名/版本校验，不放宽。1.0.14 及更早调试签名仍需卸载后安装，卸载清本地账号与历史。
 - v1.0.15、v1.0.16、v1.0.17 的 Release、tag、归档与各自说明保留；不强制推送、不替换旧资产。
-- **未实测**：当前执行环境无可用真机或可运行模拟器，未做手机桌面实拍、实机启动帧时间/掉帧/内存耗电测量、录屏/GIF 动态验收、TalkBack 或全厂商 ROM 检查；动效为编译与静态/纯逻辑证据，图标为实际 SVG/PNG 与 Edge 渲染证据。未用真实账号实测星铁/鸣潮线上最新卡池返回，原神/绝区零的卡池来源缺口按数据事实保留，未造数据补齐。公开资产下载、GitHub non-draft/non-prerelease 与回下载哈希在发布后独立核验。
+- **未实测**：当前执行环境无可用真机或可运行模拟器，未做手机桌面实拍、实机启动帧时间/掉帧/内存耗电测量、录屏/GIF 动态验收、TalkBack 或全厂商 ROM 检查；动效为编译与静态/纯逻辑证据，图标为实际 SVG/PNG 与 Edge 渲染证据。未用真实账号实测星铁/鸣潮线上最新卡池返回，原神/绝区零的卡池来源缺口按数据事实保留，未造数据补齐。实际发布核验见下。
+
+## 发布后独立核验（2026-12-24）
+
+- 发布主提交 `f69511d6bac70979e96566feccdfef38c635f394` 已推送 `main`；annotated tag `v1.0.18` 对象 `9749c2131be016255813a7d1cd8156af1d202f6a` 指向该提交，远端 `refs/tags/v1.0.18^{}` 与 `refs/heads/main` 均已回读一致；未强制推送。
+- GitHub Release：[v1.0.18](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.18)（id `496213032`），`draft=false`、`prerelease=false`，`published_at=2026-12-24T14:23:01Z`；`/releases/latest` 返回该 id 与 tag。
+- 公开资产 `CheckinHub-1.0.18.apk`（GitHub asset id `934940421`）：`state=uploaded`，size `18,016,244`，API `digest=sha256:466952cd36b0eb1ec3a2eb0b9a1fcacc157a788b2621a5f46992b76b21f0a456`。另通过公开 `releases/download/v1.0.18/…apk` URL 无认证回下载，SHA-256 相同、`cmp` 与本地归档逐字节一致（退出 0）。
+- 旧版保留：v1.0.17 Release 仍为 id `496152122`，tag `v1.0.17`，非 draft/非 prerelease，资产 `CheckinHub-1.0.17.apk` `uploaded` 18,519,980 bytes；本地旧归档 SHA-256 仍为 `b17a6019a50e7150c2cdce4f953fc28ece5a3faa1f7723eb1e9f2d39b4d2c0ac`，未替换或删除旧资产。
