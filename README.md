@@ -129,7 +129,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-1.0.15.apk
 
 **4. 下载页与安装指引**
 
-- 静态下载页（可直接挂 GitHub Pages）：[site/index.html](site/index.html)
+- 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
 - 1.0.15 Release 说明（待发布时使用）：[docs/release-notes-1.0.15.md](docs/release-notes-1.0.15.md)
 

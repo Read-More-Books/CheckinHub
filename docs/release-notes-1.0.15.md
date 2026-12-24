@@ -11,7 +11,7 @@
   - 移除误用活动缩略图/角色插画充当固定玩法图标的素材：鸣潮「冥歌海墟」不再使用角色插画，崩坏3「超弦空间」「记忆战场」不再使用带文字的横幅图；这些条目改为空白图标位。
   - 新增官方图标：星铁「历战余响」「探索派遣」（来源 StarRailRes 官方 UI 图标）、绝区零「丽都城募」（来源 Nanoka / Hakushin 官方物品图标）；绝区零「调查点数」核对为官方 `InvestigationPoints` 图标。
   - 完整逐项对照、来源 URL 与仍缺失项见 [android-activity-icons.md](android-activity-icons.md)。
-- **文档与下载页**：新增静态下载页 `site/index.html`、安装指引 `docs/android-install-guide.md`；README 更新构建与签名说明。
+- **文档与下载页**：新增静态下载页 `index.html`、安装指引 `docs/android-install-guide.md`；README 更新构建与签名说明。
 
 ## 一次性升级代价（重要）
 
