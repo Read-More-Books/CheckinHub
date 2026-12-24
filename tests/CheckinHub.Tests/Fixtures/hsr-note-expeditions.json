@@ -1,0 +1,28 @@
+{
+  "_fixture": "Schema-shaped offline sample from HoYoAPI IHSRNote/IHSRExpedition model docs; illustrative numbers, not an account capture.",
+  "current_stamina": 160,
+  "max_stamina": 200,
+  "stamina_recover_time": 3600,
+  "accepted_epedition_num": 1,
+  "total_expedition_num": 3,
+  "expeditions": [
+    {
+      "name": "离垢清净",
+      "avatars": ["https://example.invalid/avatars/hsr-a.png", "https://example.invalid/avatars/hsr-b.png"],
+      "remaining_time": 3600,
+      "status": "Ongoing"
+    },
+    {
+      "name": "阿卡夏记录",
+      "avatars": ["https://example.invalid/avatars/hsr-c.png"],
+      "remaining_time": 0,
+      "status": "Finished"
+    },
+    {
+      "name": "实验报告",
+      "avatars": ["https://example.invalid/avatars/hsr-d.png"],
+      "remaining_time": 90,
+      "status": "Ongoing"
+    }
+  ]
+}

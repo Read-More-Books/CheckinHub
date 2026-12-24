@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 1.0.19（versionCode 21）— 真实数据解析与诚实展示
+
+**读不到的边界要讲清，已经返回的明细要读出来。** 基于 v1.0.18（f69511d）增量实现，完整 from→to、证据和未实测边界见 [数据可读性审计与实现记录](docs/android-data-availability-audit.md) 与 [1.0.19 发布说明](docs/release-notes-1.0.19.md)。
+
+- **原神探索派遣逐条解析（B 类解析缺口）**：公开 dailyNote 的 expeditions[] 本来就有每条真实 avatar_side_icon、status（Finished/Ongoing）与 remained_time。现在逐条输出头像、状态、剩余时间与按接口秒数换算的预计完成时间，保留原值并明确标示“推算”；只有 Finished 才计完成。缺失/null expeditions 与显式 [] 分开：不再凭 max_expedition_num>0 造 0/5；未知 status、Ongoing 的 0/负数/缺失计时分别保守展示，不擅自计完成。
+- **明日方舟公开招募保留每栏位（B）**：森空岛 data.recruit[] 每项单独成行，state=2 才写招募中，并展示 startTs/finishTs 截止与剩余；非 2 只写当前非招募中，绝不称已完成或可领取。另解析 data.building.hire 的 refreshCount / completeWorkTime，显示刷新次数与下次刷新；过期时间戳只提示待同步，不本地加次数。空 recruit[] 与缺失独立处理；仍需登录/角色绑定，不为未认证用户造数。
+- **星铁探索派遣容错（B）**：保留 accepted_epedition_num（接口原拼写）/ total_expedition_num，但不臆断 accepted 方向。expeditions[] 非空时逐条消费 name、avatars、status、remaining_time，名称/首个有效头像可展示；显式 []、仅计数、缺失字段、未知 status 各自保守，不把计数-only 或空列表写为真实完成 0/4。
+- **绝区零契约纠错（B/D）**：悬赏优先读取根级 data.bounty_commission（num/total/refresh_time/unlock/hide）；根级 survey_points 为 null 或未验证的非 null 形状只标不可用/未确认，不把猜测的子字段当进度；member_card 更正为“绳网会员”，保留 member_card_state 原值及 exp_time 原始值，不猜到期 Unix 时间。weekly_task 显示“丽都周纪”，card_sign 未知 marker 不当作未完成；SaleStateDone 改为待结算（是否可领未确认），SaleStateNo=等待营业。
+- **外推不再冒充实测（诚实性）**：鸣潮结晶波片与明日方舟理智的 Current 只取接口原值，停止用本地时间补算当前值；只有接口给出的未来有效 refreshTimeStamp / completeRecoveryTime 才用于回满剩余，过期/缺失明确“待重新同步”或“无法确认”，保留原始值。内部缓存刷新判断不改用户可见事实。
+- **终末地战争回响原值优先（D）**：只展示当前有效赛季/周区间匹配到的原始 stars 与 allPlusTasks；无当前匹配时不再回退历史周次，缺失不默认 9；移除本地 S+/A/B/C/D 派生评级、乘算上限和兜底星级，不用社区启发式冒充官方评级。
+- **回归与证据**：保留 v1.0.18 的卡池显式模型/独立面板、Motion v3、原创图标与既有状态语义、诊断及更新修复。新增 `Round4DataAvailabilityTests` 23 组断言与 7 个公开结构/契约的离线 fixtures；证据等级为第三方开源采集/维护模型或结构样例，**不是本账号真实抓包或线上当前枚举的完整实测**，无真实凭据、无认证请求。
+
+### 验证与发布
+
+- `dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release`：退出码 0，**70 passed / 0 failed**（原 47 项全部保留/调整语义期望 + 新增 Round4 23 组）。旧测试中把 SaleStateDone 当可领取、公招聚合或星铁聚合的期望已改为诚实口径。
+- Release 构建成功：0 errors / 112 warnings（既有平台警告），同 `build/keystore/release.keystore` 正式签名。归档 `dist/android/CheckinHub-1.0.19.apk` 与 Signed 输出逐字节一致（cmp 退出 0），**18,028,532 bytes（约 17.19 MiB）**，SHA-256 `b95f858b7279cea869170b4a82b417b1e4a8cbeb704cd600f97af16d093533e7`。
+- `aapt2 dump badging`：com.checkinhub.app / versionCode 21 / versionName 1.0.19 / minSdk24 / targetSdk36，arm64-v8a 与 x86_64。`apksigner verify --verbose --print-certs` 退出 0：Verifies，v2/v3 true，单签名者 CN=CheckinHub,RSA4096，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`，与 v1.0.18/v1.0.17 相同。
+- 发布后独立核验结果以 [1.0.19 发布说明](docs/release-notes-1.0.19.md) 的核验段为准；旧版 tag、Release、资产与历史说明不替换、不 force push。未在真实账号、实体手机/模拟器上实测，也未声称测试了每一种线上响应或应用内更新闭环。
+
 ## 1.0.18（versionCode 20）— 卡池独立分区 · Motion v3 ·「三叶合签」图标
 
 **用户可见的三项升级**；详细依据、实测数字与未实测范围见 [1.0.18 发布说明](docs/release-notes-1.0.18.md)。

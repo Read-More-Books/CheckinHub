@@ -1,0 +1,19 @@
+{
+  "_fixture": "Trimmed subset of the ZZZ daily note sample in UIGF-org/mihoyo-api-collect at fixed commit be9e975a. Not a CheckinHub account capture.",
+  "energy": {
+    "progress": {"current": 55, "max": 240},
+    "restore": 66538,
+    "day_type": 2,
+    "hour": 15,
+    "minute": 10
+  },
+  "vitality": {"current": 400, "max": 400},
+  "vhs_sale": {"sale_state": "SaleStateDoing"},
+  "card_sign": "CardSignDone",
+  "bounty_commission": {"num": 0, "total": 8000, "refresh_time": 544731, "unlock": true, "hide": false},
+  "survey_points": null,
+  "coffee": null,
+  "weekly_task": {"refresh_time": 544731, "cur_point": 100, "max_point": 2100, "unlock": true},
+  "member_card": {"is_open": true, "member_card_state": "MemberCardStateACK", "exp_time": "16355930"},
+  "cafe_state": "CafeStateDone"
+}

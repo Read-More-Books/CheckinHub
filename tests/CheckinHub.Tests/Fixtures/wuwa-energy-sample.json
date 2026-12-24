@@ -1,0 +1,10 @@
+{
+  "_fixture": "Offline subset of TomyJan/Kuro-API-Collection game3/getData public sample (2024). Historical timestamp deliberately retained; no token or user id.",
+  "serverTime": 1719475326,
+  "energyData": {
+    "name": "结晶波片",
+    "refreshTimeStamp": 1719508373,
+    "cur": 146,
+    "total": 240
+  }
+}

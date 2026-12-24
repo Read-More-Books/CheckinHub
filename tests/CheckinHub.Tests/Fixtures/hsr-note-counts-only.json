@@ -1,0 +1,6 @@
+{
+  "_fixture": "Public counts-only shape reported in StarRailUID PR #61 (expeditions:[] is valid); no credentials or identifiers.",
+  "accepted_epedition_num": 0,
+  "total_expedition_num": 4,
+  "expeditions": []
+}

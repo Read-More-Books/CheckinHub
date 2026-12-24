@@ -2048,39 +2048,135 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         var maxExpeditions = ReadInt(data["max_expedition_num"]);
         var expeditions = data["expeditions"] as JsonArray;
-        if (maxExpeditions > 0 || expeditions is { Count: > 0 })
+        if (expeditions == null)
         {
-            var total = Math.Max(maxExpeditions, expeditions?.Count ?? 0);
-            var finished = 0;
-            var minRemain = 0;
-            if (expeditions != null)
+            if (maxExpeditions > 0)
             {
-                foreach (var item in expeditions)
+                // 上限不是当前派遣结果：没有 expeditions 数组时不能合成“已完成 0 个”的分数。
+                snapshot.Activities.Add(new ProgressStat
                 {
-                    var status = Str(item?["status"]);
-                    var remain = ReadInt(item?["remained_time"]);
-                    if (status.Equals("Finished", StringComparison.OrdinalIgnoreCase) || remain <= 0)
-                        finished++;
-                    else if (minRemain == 0 || remain < minRemain)
-                        minRemain = remain;
-                }
+                    Label = "探索派遣",
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = "接口未返回派遣明细（expeditions）；无法确认各派遣状态与完成数量",
+                    IconKey = "gi_expedition",
+                });
             }
-
+        }
+        else if (expeditions.Count == 0)
+        {
             snapshot.Activities.Add(new ProgressStat
             {
                 Label = "探索派遣",
-                Current = finished,
-                Max = total,
                 Period = "实时",
-                // 已完成派遣的奖励尚待玩家领取；还有队伍在跑时也是进度，不是整个日常“已完成”。
-                Kind = ProgressKind.Accumulation,
-                Reward = finished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                Kind = ProgressKind.Status,
                 Completed = false,
-                Detail = finished > 0
-                    ? "可领取奖励"
-                    : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+                Detail = maxExpeditions > 0
+                    ? $"接口返回空派遣列表 expeditions=[]（0 条）；派遣上限 {maxExpeditions}，未据此推断实际进度"
+                    : "接口返回空派遣列表 expeditions=[]（0 条），未据此推断实际进度",
                 IconKey = "gi_expedition",
             });
+        }
+        else
+        {
+            var finished = 0;
+            var ongoing = 0;
+            var unrecognized = 0;
+            long minRemain = 0;
+            var position = 0;
+            foreach (var node in expeditions)
+            {
+                position++;
+                var item = node as JsonObject;
+                var status = Str(item?["status"]).Trim();
+                var remain = ReadLongOrNull(item?["remained_time"]);
+                var avatar = InfoText.NormalizeImageUrl(Str(item?["avatar_side_icon"]));
+                var isFinished = status.Equals("Finished", StringComparison.OrdinalIgnoreCase);
+                var isOngoing = status.Equals("Ongoing", StringComparison.OrdinalIgnoreCase);
+                string detail;
+                var childKind = ProgressKind.Status;
+                var childCompleted = false;
+                if (isFinished)
+                {
+                    finished++;
+                    childKind = ProgressKind.Finished;
+                    childCompleted = true;
+                    detail = remain.HasValue ? $"status=Finished · remained_time={remain.Value}" : "status=Finished";
+                }
+                else if (isOngoing)
+                {
+                    ongoing++;
+                    if (!remain.HasValue)
+                        detail = "status=Ongoing · 接口未返回 remained_time，预计完成时间未知";
+                    else if (remain.Value > 0)
+                    {
+                        if (minRemain == 0 || remain.Value < minRemain)
+                            minRemain = remain.Value;
+                        var expected = snapshot.FetchedAt.ToUnixTimeSeconds() + remain.Value;
+                        detail = $"status=Ongoing · 剩余 {InfoText.Duration(remain.Value)} · 预计 {InfoText.StartDisplayTime(expected)} 完成（按接口剩余秒数推算）";
+                    }
+                    else if (remain.Value == 0)
+                        detail = "status=Ongoing · 剩余 0 秒（接口仍为进行中，待同步）";
+                    else
+                        detail = $"status=Ongoing · remained_time={remain.Value}（接口值无效，待同步）";
+                }
+                else
+                {
+                    unrecognized++;
+                    detail = status.Length > 0
+                        ? $"未知 status={status}，未推断完成状态"
+                        : "接口未返回 status，未推断完成状态";
+                    if (remain.HasValue)
+                        detail += $" · remained_time={remain.Value}";
+                }
+                if (avatar.Length == 0)
+                    detail += " · 头像未返回";
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = $"探索派遣 #{position}",
+                    Period = "实时",
+                    Kind = childKind,
+                    Completed = childCompleted,
+                    Detail = detail,
+                    IconUrl = avatar,
+                    IconKey = "gi_expedition",
+                });
+            }
+
+            var total = Math.Max(maxExpeditions, expeditions.Count);
+            if (unrecognized > 0)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "探索派遣",
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Reward = finished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                    Detail = $"接口列表共 {expeditions.Count} 条：Finished {finished} 条、Ongoing {ongoing} 条、状态未识别 {unrecognized} 条；不推断整体完成比例",
+                    IconKey = "gi_expedition",
+                });
+            }
+            else
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "探索派遣",
+                    Current = finished,
+                    Max = total,
+                    Period = "实时",
+                    // 已完成派遣的奖励尚待玩家领取；还有队伍在跑时也是进度，不是整个日常“已完成”。
+                    Kind = ProgressKind.Accumulation,
+                    Reward = finished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                    Completed = false,
+                    Detail = finished > 0
+                        ? "可领取奖励"
+                        : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成"
+                        : ongoing > 0 ? "已返回进行中的派遣，但暂无有效剩余时间" : string.Empty,
+                    IconKey = "gi_expedition",
+                });
+            }
         }
 
         return (InfoState.Ok, string.Empty);
@@ -2192,42 +2288,117 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         var accepted = ReadInt(data["accepted_epedition_num"]);
         var totalExp = ReadInt(data["total_expedition_num"]);
-        if (totalExp > 0)
+        var expeditionDetails = data["expeditions"] as JsonArray;
+        if (totalExp > 0 || accepted > 0 || expeditionDetails != null)
         {
-            var minRemain = 0;
-            var listedFinished = 0;
-            var listedTotal = 0;
-            if (data["expeditions"] is JsonArray expeditions)
+            if (expeditionDetails is { Count: > 0 })
             {
-                listedTotal = expeditions.Count;
-                foreach (var item in expeditions)
+                var listedFinished = 0;
+                var listedOngoing = 0;
+                var listedUnknown = 0;
+                long minRemain = 0;
+                var position = 0;
+                foreach (var node in expeditionDetails)
                 {
-                    var status = Str(item?["status"]);
-                    var remain = ReadInt(item?["remaining_time"]);
-                    if (status.Equals("Finished", StringComparison.OrdinalIgnoreCase))
+                    position++;
+                    var item = node as JsonObject;
+                    var status = Str(item?["status"]).Trim();
+                    var name = Str(item?["name"]).Trim();
+                    var remain = ReadLongOrNull(item?["remaining_time"]);
+                    var iconUrl = string.Empty;
+                    var avatarCount = 0;
+                    if (item?["avatars"] is JsonArray avatars)
+                    {
+                        foreach (var avatarNode in avatars)
+                        {
+                            var url = InfoText.NormalizeImageUrl(Str(avatarNode));
+                            if (url.Length == 0) continue;
+                            avatarCount++;
+                            if (iconUrl.Length == 0) iconUrl = url;
+                        }
+                    }
+                    var finished = status.Equals("Finished", StringComparison.OrdinalIgnoreCase);
+                    var ongoing = status.Equals("Ongoing", StringComparison.OrdinalIgnoreCase);
+                    string detail;
+                    var kind = ProgressKind.Status;
+                    var completed = false;
+                    if (finished)
+                    {
                         listedFinished++;
-                    else if (remain > 0 && (minRemain == 0 || remain < minRemain))
-                        minRemain = remain;
+                        kind = ProgressKind.Finished;
+                        completed = true;
+                        detail = remain.HasValue ? $"status=Finished · remaining_time={remain.Value}" : "status=Finished";
+                    }
+                    else if (ongoing)
+                    {
+                        listedOngoing++;
+                        if (!remain.HasValue)
+                            detail = "status=Ongoing · 接口未返回 remaining_time，预计完成时间未知";
+                        else if (remain.Value > 0)
+                        {
+                            if (minRemain == 0 || remain.Value < minRemain) minRemain = remain.Value;
+                            var expected = snapshot.FetchedAt.ToUnixTimeSeconds() + remain.Value;
+                            detail = $"status=Ongoing · 剩余 {InfoText.Duration(remain.Value)} · 预计 {InfoText.StartDisplayTime(expected)} 完成（按接口剩余秒数推算）";
+                        }
+                        else if (remain.Value == 0)
+                            detail = "status=Ongoing · 剩余 0 秒（接口仍为进行中，待同步）";
+                        else
+                            detail = $"status=Ongoing · remaining_time={remain.Value}（接口值无效，待同步）";
+                    }
+                    else
+                    {
+                        listedUnknown++;
+                        detail = status.Length > 0
+                            ? $"未知 status={status}，未推断完成状态"
+                            : "接口未返回 status，未推断完成状态";
+                        if (remain.HasValue) detail += $" · remaining_time={remain.Value}";
+                    }
+                    if (avatarCount == 0) detail += " · avatars 未返回可用头像";
+                    else if (avatarCount > 1) detail += $" · avatars {avatarCount} 个";
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = name.Length > 0 ? $"探索派遣 · {name}" : $"探索派遣 #{position}",
+                        Period = "实时",
+                        Kind = kind,
+                        Completed = completed,
+                        Detail = detail,
+                        IconUrl = iconUrl,
+                        IconKey = "hsr_assignment",
+                    });
                 }
-            }
 
-            // accepted_epedition_num / total_expedition_num 的计数方向在公开资料中存在矛盾，
-            // 不把 accepted>=total 当成完成。仅当 expeditions 明细存在时，按每条 status 判断。
-            if (listedTotal > 0)
-            {
-                snapshot.Activities.Add(new ProgressStat
+                // accepted_epedition_num / total_expedition_num 的计数方向在公开资料中存在矛盾，
+                // 不把 accepted>=total 当成完成。仅按 expeditions 每条明确的 status 判断。
+                if (listedUnknown > 0)
                 {
-                    Label = "探索派遣",
-                    Current = listedFinished,
-                    Max = listedTotal,
-                    Period = "实时",
-                    Kind = ProgressKind.Accumulation,
-                    Reward = listedFinished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
-                    Completed = false,
-                    Detail = listedFinished > 0 ? "可领取奖励"
-                        : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
-                    IconKey = "hsr_assignment",
-                });
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = "探索派遣",
+                        Period = "实时",
+                        Kind = ProgressKind.Status,
+                        Completed = false,
+                        Reward = listedFinished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                        Detail = $"接口列表共 {expeditionDetails.Count} 条：Finished {listedFinished} 条、Ongoing {listedOngoing} 条、状态未识别 {listedUnknown} 条；不推断整体完成比例",
+                        IconKey = "hsr_assignment",
+                    });
+                }
+                else
+                {
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = "探索派遣",
+                        Current = listedFinished,
+                        Max = expeditionDetails.Count,
+                        Period = "实时",
+                        Kind = ProgressKind.Accumulation,
+                        Reward = listedFinished > 0 ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                        Completed = false,
+                        Detail = listedFinished > 0 ? "可领取奖励"
+                            : minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成"
+                            : listedOngoing > 0 ? "已返回进行中的派遣，但暂无有效剩余时间" : string.Empty,
+                        IconKey = "hsr_assignment",
+                    });
+                }
             }
             else
             {
@@ -2237,7 +2408,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Period = "实时",
                     Kind = ProgressKind.Status,
                     Completed = false,
-                    Detail = $"接口仅返回派遣计数（accepted={accepted}、total={totalExp}）；完成与领取状态未确认",
+                    Detail = expeditionDetails != null
+                        ? $"接口返回空派遣列表 expeditions=[]（0 条）；计数 accepted={accepted}、total={totalExp}；无逐条状态可展示，不据此推断具体状态或领取资格"
+                        : $"接口仅返回派遣计数（accepted={accepted}、total={totalExp}）；完成与领取状态未确认",
                     IconKey = "hsr_assignment",
                 });
             }
@@ -2290,14 +2463,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             var maxPoint = ReadInt(weekly["max_point"]);
             if (maxPoint > 0)
             {
+                var refresh = ReadLongOrNull(weekly["refresh_time"]);
                 snapshot.Activities.Add(new ProgressStat
                 {
-                    Label = "周常任务",
+                    // UIGF 绝区零便笺：weekly_task 是丽都周纪的获取积分进度，不是泛指周常。
+                    Label = "丽都周纪",
                     Current = curPoint,
                     Max = maxPoint,
                     Period = "每周",
                     Kind = ProgressKind.Accumulation,
                     Completed = false,
+                    Detail = refresh is > 0 ? $"距积分刷新约 {InfoText.Duration(refresh.Value)}（refresh_time）" : string.Empty,
                 });
             }
         }
@@ -2305,49 +2481,80 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var cardSign = data["card_sign"];
         if (cardSign != null)
         {
-            var done = ReadBool(cardSign) || Str(cardSign).Equals("CardSignDone", StringComparison.OrdinalIgnoreCase);
-            snapshot.Activities.Add(new ProgressStat
+            bool? done = null;
+            if (cardSign is JsonValue cardValue && cardValue.TryGetValue<bool>(out var cardBool))
+                done = cardBool;
+            else
             {
-                Label = "刮刮乐",
-                Current = done ? 1 : 0,
-                Max = 1,
-                Period = "每日",
-                Kind = ProgressKind.Finished,
-                Completed = done,
-                Detail = done ? "今日已完成" : "今日未完成",
-            });
+                var marker = Str(cardSign).Trim();
+                if (marker.Equals("CardSignDone", StringComparison.OrdinalIgnoreCase)) done = true;
+                else if (marker.Equals("CardSignNo", StringComparison.OrdinalIgnoreCase)) done = false;
+                else if (bool.TryParse(marker, out var parsedBool)) done = parsedBool;
+            }
+            if (done.HasValue)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "刮刮乐",
+                    Current = done.Value ? 1 : 0,
+                    Max = 1,
+                    Period = "每日",
+                    Kind = ProgressKind.Finished,
+                    Completed = done.Value,
+                    Detail = done.Value ? "今日已完成" : "今日未完成",
+                });
+            }
+            else
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "刮刮乐",
+                    Period = "每日",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = $"CardSign 状态未识别（{Str(cardSign)}），未推断是否完成",
+                });
+            }
         }
 
         var saleState = Str(data["vhs_sale"]?["sale_state"] ?? data["video_store_state"]);
         if (!string.IsNullOrEmpty(saleState))
         {
+            // UIGF 枚举：No=等待营业、Doing=正在营业、Done=待结算；接口没有返回“可领取”字段。
             var detail = saleState switch
             {
-                "SaleStateDone" => "收益可领取",
-                "SaleStateDoing" => "营业中",
-                "SaleStateNo" => "未开店",
-                _ => saleState,
+                "SaleStateDone" => "待结算（SaleStateDone）；是否可领取未确认",
+                "SaleStateDoing" => "正在营业（SaleStateDoing）",
+                "SaleStateNo" => "等待营业（SaleStateNo）",
+                _ => $"未知经营状态：{saleState}",
             };
             snapshot.Activities.Add(new ProgressStat
             {
                 Label = "录像店经营",
                 Period = "每日",
-                // 只有明确的 SaleStateDone 表示店经营收益可领取；不是“经营已完成”。
-                Kind = saleState == "SaleStateDone" ? ProgressKind.Reward : ProgressKind.Status,
-                Reward = saleState == "SaleStateDone" ? RewardClaim.Claimable : RewardClaim.NotApplicable,
+                // 公开枚举只描述经营阶段：不把待结算推断为可领取，也不当作经营已完成。
+                Kind = ProgressKind.Status,
+                Reward = RewardClaim.NotApplicable,
                 Completed = false,
-                Detail = saleState == "SaleStateDone" ? string.Empty : detail,
+                Detail = detail,
             });
         }
 
-        var hollow = data["hollow_zero"];
-        var bounty = hollow?["bounty_commission"];
-        if (bounty != null)
+        // UIGF 固定 commit 的绝区零样例：bounty_commission / survey_points 是 data 的直接子项，
+        // 不在 hollow_zero 下。保留旧嵌套仅作为向后兼容回退，不把它当成当前契约。
+        var hasRootBounty = data is JsonObject zzzRoot && zzzRoot.ContainsKey("bounty_commission");
+        var bounty = hasRootBounty ? data["bounty_commission"] : data["hollow_zero"]?["bounty_commission"];
+        if (bounty is JsonObject bountyObj)
         {
-            var num = ReadInt(bounty["num"]);
-            var total = ReadInt(bounty["total"]);
+            var num = ReadInt(bountyObj["num"]);
+            var total = ReadInt(bountyObj["total"]);
             if (total > 0)
             {
+                var bountyDetails = new List<string>();
+                var refresh = ReadLongOrNull(bountyObj["refresh_time"]);
+                if (refresh is > 0) bountyDetails.Add($"距刷新约 {InfoText.Duration(refresh.Value)}（refresh_time）");
+                if (ReadBoolOrNull(bountyObj["unlock"]) == false) bountyDetails.Add("接口标记未解锁");
+                if (ReadBoolOrNull(bountyObj["hide"]) == true) bountyDetails.Add("接口标记隐藏");
                 snapshot.Activities.Add(new ProgressStat
                 {
                     Label = "零号空洞悬赏",
@@ -2356,17 +2563,65 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Period = "每周",
                     Kind = ProgressKind.Accumulation,
                     Completed = false,
+                    Detail = string.Join(" · ", bountyDetails),
+                });
+            }
+            else
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "零号空洞悬赏",
+                    Period = "每周",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = "接口返回 bounty_commission，但 num/total 不可用；未推断悬赏进度",
                 });
             }
         }
-
-        var survey = hollow?["survey_points"];
-        if (survey != null)
+        else if (hasRootBounty)
         {
-            var num = ReadInt(survey["num"]);
-            var total = ReadInt(survey["total"]);
+            // 公开采集注明悬赏委托可为 null；null 是“不可用”，不是真实 0 个。
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "零号空洞悬赏",
+                Period = "每周",
+                Kind = ProgressKind.Status,
+                Completed = false,
+                Detail = "接口返回 bounty_commission=null（不可用），未推断悬赏进度",
+            });
+        }
+
+        var hasRootSurvey = data is JsonObject zzzSurveyRoot && zzzSurveyRoot.ContainsKey("survey_points");
+        var survey = hasRootSurvey ? data["survey_points"] : data["hollow_zero"]?["survey_points"];
+        if (hasRootSurvey)
+        {
+            // UIGF 固定 commit 只证实根级 survey_points 存在、类型可为 null/object，未给出非 null
+            // 对象的子字段契约。即便是对象也不从旧版假设的 num/total/is_max_level 猜进度。
+            string surveyShape;
+            if (survey == null) surveyShape = "null";
+            else if (survey is JsonObject rootSurveyObj)
+                surveyShape = rootSurveyObj.Count == 0 ? "{}" : "对象（顶层键：" + string.Join("、", rootSurveyObj.Select(kv => kv.Key)) + "）";
+            else surveyShape = "非对象/非 null 值";
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "调查点数",
+                Period = "长期",
+                Kind = ProgressKind.Status,
+                Completed = false,
+                Detail = survey == null
+                    ? "接口返回 survey_points=null（不可用），未推断调查点数"
+                    : $"接口返回未验证的 survey_points 非 null 形状：{surveyShape}；公开样例未证实其子字段语义，不推断调查点数进度",
+                IconKey = "zzz_survey",
+            });
+        }
+        else if (survey is JsonObject surveyObj)
+        {
+            // 仅为旧版 hollow_zero 嵌套兼容保留，不作为当前 UIGF 根级对象的字段断言。
+            var num = ReadInt(surveyObj["num"]);
+            var total = ReadInt(surveyObj["total"]);
             if (total > 0)
             {
+                var maxLevel = ReadBoolOrNull(surveyObj["is_max_level"]);
                 snapshot.Activities.Add(new ProgressStat
                 {
                     Label = "调查点数",
@@ -2375,23 +2630,61 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     Period = "长期",
                     Kind = ProgressKind.Accumulation,
                     Completed = false,
-                    Detail = ReadBool(survey["is_max_level"]) ? "已达最高等级" : string.Empty,
+                    Detail = maxLevel == true ? "已达最高等级" : string.Empty,
+                    IconKey = "zzz_survey",
+                });
+            }
+            else
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "调查点数",
+                    Period = "长期",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = "旧版嵌套 survey_points 对象的 num/total 不可用；未推断调查点数进度",
                     IconKey = "zzz_survey",
                 });
             }
         }
 
         var memberCard = data["member_card"];
-        if (memberCard != null)
+        if (memberCard is JsonObject memberObj)
         {
-            var open = ReadBool(memberCard["is_open"]);
+            var cardDetails = new List<string>();
+            var open = ReadBoolOrNull(memberObj["is_open"]);
+            cardDetails.Add(open.HasValue ? (open.Value ? "已开通" : "未开通") : "接口未返回可识别的 is_open，无法确认开通状态");
+            var cardState = Str(memberObj["member_card_state"]).Trim();
+            if (cardState.Length > 0) cardDetails.Add($"member_card_state={cardState}（枚举含义未确认）");
+            var expiryNode = memberObj["exp_time"];
+            if (expiryNode != null)
+            {
+                var expiry = ReadLongOrNull(expiryNode);
+                cardDetails.Add(expiry.HasValue
+                    ? $"exp_time={expiry.Value}（接口原始值，不以本地时间猜测到期日）"
+                    : $"exp_time 值无法解析（{Str(expiryNode)}）");
+            }
+            else cardDetails.Add("接口未返回 exp_time");
             snapshot.Activities.Add(new ProgressStat
             {
-                Label = "丽都城募",
+                // UIGF：member_card 是绳网会员，不是“丽都城募”（后者是游戏内独立系统）。
+                Label = "绳网会员",
                 Period = "长期",
                 Kind = ProgressKind.Status,
                 Completed = false,
-                Detail = open ? "已开通" : "未开通",
+                Detail = string.Join(" · ", cardDetails),
+                IconKey = "zzz_fund",
+            });
+        }
+        else if (memberCard != null)
+        {
+            snapshot.Activities.Add(new ProgressStat
+            {
+                Label = "绳网会员",
+                Period = "长期",
+                Kind = ProgressKind.Status,
+                Completed = false,
+                Detail = "接口返回未验证的 member_card 形状，未推断会员状态或到期时间",
                 IconKey = "zzz_fund",
             });
         }
@@ -2850,6 +3143,47 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         }
 
         return events;
+    }
+
+    /// <summary>读取可空整数：字段缺失、null、非数字或不安全浮点值返回 null，不能用 0 冒充真实值。</summary>
+    private static long? ReadLongOrNull(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        try
+        {
+            if (value.TryGetValue<long>(out var l))
+                return l;
+            if (value.TryGetValue<int>(out var i))
+                return i;
+            if (value.TryGetValue<double>(out var d))
+                return double.IsFinite(d) && d >= long.MinValue && d <= long.MaxValue ? (long)d : null;
+            if (value.TryGetValue<string>(out var s) && long.TryParse(s.Trim(), out var parsed))
+                return parsed;
+        }
+        catch
+        {
+            // 形状不合约时按“不可用”处理。
+        }
+        return null;
+    }
+
+    private static bool? ReadBoolOrNull(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        try
+        {
+            if (value.TryGetValue<bool>(out var b))
+                return b;
+            if (value.TryGetValue<string>(out var s) && bool.TryParse(s.Trim(), out var parsed))
+                return parsed;
+        }
+        catch
+        {
+            // 非布尔值按未知处理。
+        }
+        return null;
     }
 
     private static long ReadLong(JsonNode? node)

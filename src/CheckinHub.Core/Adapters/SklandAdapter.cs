@@ -1006,24 +1006,24 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var rawCurrent = InfoIntOrNull(ap?["current"]);
         var max = InfoIntOrNull(ap?["max"]);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var lastAdd = InfoLong(ap?["lastApAddTime"]);
         int? actualCurrent = null;
         var recoverSeconds = 0;
         var detail = string.Empty;
         if (rawCurrent.HasValue && max.HasValue && max.Value > 0)
         {
-            // 森空岛返回的 ap.current 是 lastApAddTime 时刻的理智基数，实际当前值需按每 6 分钟 +1 补算。
-            var recovered = lastAdd > 0 && rawCurrent.Value < max.Value
-                ? Math.Max(0, (now - lastAdd) / 360)
-                : 0;
-            var computed = (int)Math.Min(max.Value, rawCurrent.Value + recovered);
-            actualCurrent = computed;
-            if (computed < max.Value)
+            // 只展示 ap.current 的接口原值。第三方实现会按 lastApAddTime 每 6 分钟外推，
+            // 但那是计算值，不能覆盖接口读数冒充实测；倒计时只采用接口给出的回满时间。
+            actualCurrent = rawCurrent;
+            detail = "接口原值，未本地外推";
+            if (rawCurrent.Value < max.Value)
             {
                 var fullAt = InfoLong(ap?["completeRecoveryTime"]);
-                if (fullAt <= now)
-                    fullAt = now + (long)(max.Value - computed) * 360;
-                recoverSeconds = (int)Math.Max(0, fullAt - now);
+                if (fullAt > now)
+                    recoverSeconds = (int)Math.Min(fullAt - now, int.MaxValue);
+                else if (fullAt > 0)
+                    detail += "；接口记录的 completeRecoveryTime 已过期，待重新同步";
+                else
+                    detail += "；接口未返回有效 completeRecoveryTime，无法确认回满时间";
             }
         }
         else
@@ -1045,30 +1045,127 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         AddSklandProgress(snapshot, "每周任务", data?["routine"]?["weekly"], "每周");
         AddSklandProgress(snapshot, "剿灭作战", data?["campaign"]?["reward"], "每周", "ak_annihilate");
 
-        if (data?["recruit"] is JsonArray recruit && recruit.Count > 0)
+        // 明日方舟公开招募：每个 recruit 栏位保留独立一行。字段依据 skland-api / skland-api 插件
+        // 的公开结构：recruit[] {startTs, finishTs, state}；state==2 表示招募进行中。
+        // state!=2 不推成“已完成/可领取”，因为空闲位和其他终态可能共用其他值。
+        var recruit = data?["recruit"] as JsonArray;
+        var hireObj = data?["building"]?["hire"] as JsonObject;
+        // 两个字段来自同一份 player/info，但各自独立：不能因某一字段缺失而丢弃另一字段。
+        if (recruit != null || hireObj != null)
         {
-            var otherStates = 0;
-            var stateTwo = 0;
-            foreach (var slot in recruit)
+            var nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (recruit != null)
             {
-                if (slot == null)
+            if (recruit.Count == 0)
+            {
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "公开招募",
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = "接口返回空招募栏位列表 recruit=[]（0 个栏位）",
+                });
+            }
+            for (var i = 0; i < recruit.Count; i++)
+            {
+                var slotLabel = $"公开招募 · 栏位 {i + 1}";
+                if (recruit[i] is not JsonObject slot)
+                {
+                    snapshot.Activities.Add(new ProgressStat
+                    {
+                        Label = slotLabel,
+                        Period = "实时",
+                        Kind = ProgressKind.Status,
+                        Completed = false,
+                        Detail = "接口未返回该栏位可识别数据（null 或非对象），未推断招募状态",
+                    });
                     continue;
-                if (InfoInt(slot["state"]) == 2)
-                    stateTwo++;
+                }
+                var rawState = slot["state"];
+                var state = InfoIntOrNull(rawState);
+                var startTs = InfoLong(slot["startTs"]);
+                var finishTs = InfoLong(slot["finishTs"]);
+                var slotDetail = new List<string>();
+                if (state == 2)
+                {
+                    slotDetail.Add("招募中（state=2）");
+                    if (startTs > 0) slotDetail.Add($"开始 {InfoText.StartDisplayTime(startTs)}");
+                    if (finishTs > 0)
+                    {
+                        slotDetail.Add($"截止 {InfoText.StartDisplayTime(finishTs)}");
+                        var remaining = finishTs - nowSec;
+                        if (remaining > 0)
+                            slotDetail.Add($"剩余 {InfoText.Duration(remaining)}");
+                        else
+                            slotDetail.Add("接口记录的 finishTs 已到/已过，但 state 仍为 2，待重新同步；不据过期时间判定结束");
+                    }
+                    else slotDetail.Add("接口未返回有效 finishTs，截止时间与剩余时间未知");
+                }
+                else if (state.HasValue)
+                {
+                    slotDetail.Add($"当前非招募中（state={state.Value}）；仅原始状态值，不推断奖励资格或终态");
+                    if (startTs > 0) slotDetail.Add($"开始 {InfoText.StartDisplayTime(startTs)}");
+                    if (finishTs > 0) slotDetail.Add($"finishTs {InfoText.StartDisplayTime(finishTs)}");
+                }
                 else
-                    otherStates++;
+                {
+                    var raw = rawState == null ? "缺失" : Str(rawState);
+                    slotDetail.Add($"接口未返回可识别的 state（{raw}），未确认是否招募中");
+                }
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = slotLabel,
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Reward = RewardClaim.NotApplicable,
+                    Detail = string.Join(" · ", slotDetail),
+                });
             }
 
-            // 公开资料不足以确认 state!=2 就是“已完成”：空招募位和已完成/已放弃可能使用其他值。
-            // 因而不放入 Completed，也不把其他状态数量画成完成进度。
-            snapshot.Activities.Add(new ProgressStat
+            }
+
+            // data.building.hire：刷新次数独立于 recruit 栏位。字段依据公开 skland-api 插件
+            // Hire {refreshCount, completeWorkTime, ...}；达到 3 次时第三方实现不提供下次刷新时间。
+            if (hireObj is JsonObject hire)
             {
-                Label = "公开招募",
-                Period = "实时",
-                Kind = ProgressKind.Status,
-                Completed = false,
-                Detail = $"接口槽位：state=2 共 {stateTwo} 个 · 其他状态 {otherStates} 个（是否完成/可领取未确认）",
-            });
+                var count = InfoIntOrNull(hire["refreshCount"]);
+                var complete = InfoLong(hire["completeWorkTime"]);
+                var refreshDetails = new List<string>();
+                if (count is >= 0)
+                {
+                    refreshDetails.Add($"刷新次数 {count.Value}/3（refreshCount 接口原值；3 为第三方维护的常量）");
+                    if (count.Value >= 3)
+                        refreshDetails.Add("已达可刷新次数上限，无待获取的下次刷新次数");
+                    else if (complete > 0)
+                    {
+                        refreshDetails.Add($"下次刷新 {InfoText.StartDisplayTime(complete)}");
+                        if (complete > nowSec)
+                            refreshDetails.Add($"剩余 {InfoText.Duration(complete - nowSec)}");
+                        else
+                            refreshDetails.Add("接口记录的 completeWorkTime 已过，待重新同步；未本地改写 refreshCount");
+                    }
+                    else refreshDetails.Add("接口未返回有效 completeWorkTime，无法确认下次刷新/倒计时");
+                }
+                else
+                {
+                    refreshDetails.Add("接口未返回有效 refreshCount，无法确认当前刷新次数");
+                    if (complete > nowSec)
+                        refreshDetails.Add($"接口的 completeWorkTime={InfoText.StartDisplayTime(complete)}，剩余 {InfoText.Duration(complete - nowSec)}；刷新次数未知");
+                    else
+                        refreshDetails.Add("接口未返回有效 completeWorkTime，无法确认下次刷新/倒计时");
+                }
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = "公开招募 · 标签刷新",
+                    Period = "实时",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Reward = RewardClaim.NotApplicable,
+                    Detail = string.Join(" · ", refreshDetails),
+                });
+            }
         }
 
         // 保全派驻奖励进度（tower.reward）
@@ -1356,18 +1453,19 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             });
         }
 
-        // 战争回响：按当前时间挑进行中的赛季/轮换，展示星级进度。
+        // 战争回响：只展示接口原值（当前赛季/周的 stars、allPlusTasks）。
+        // 社区插件 nonebot-plugin-skland 的 S+/S/A… 是它自己的阈值派生，并非官方评级；本项目不再计算，
+        // 也不用“轮数×3”或默认 9 猜满星上限。只有 currentTs（缺失时本地时间）确实落在区间内才展示。
         var warEchoes = detail?["warEchoes"];
-        if (warEchoes?["seasons"] is JsonArray seasons && seasons.Count > 0)
+        if (warEchoes?["seasons"] is JsonArray seasons)
         {
             var nowTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var currentTs = InfoLong(detail?["currentTs"]);
             var reference = currentTs > 0 ? currentTs : nowTs;
+            var timeBasis = currentTs > 0 ? "接口 currentTs" : "本地时间（未返回 currentTs）";
             JsonObject? activeSeason = null;
-            JsonObject? fallbackSeason = null;
             foreach (var s in seasons.OfType<JsonObject>())
             {
-                fallbackSeason ??= s;
                 var start = InfoLong(s["startTs"]);
                 var end = InfoLong(s["endTs"]);
                 if (start > 0 && end > 0 && start <= reference && reference <= end)
@@ -1377,9 +1475,25 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 }
             }
 
-            var season = activeSeason ?? fallbackSeason;
-            if (season != null)
+            if (activeSeason == null)
             {
+                snapshot.Events.Add(new ProgressStat
+                {
+                    Label = "战争回响",
+                    Period = "活动",
+                    Kind = ProgressKind.Status,
+                    Completed = false,
+                    Detail = seasons.Count == 0
+                        ? "接口返回空赛季列表 warEchoes.seasons=[]，未推断当前星级"
+                        : $"依据{timeBasis}未匹配到进行中的赛季区间；不展示历史赛季或推算星级",
+                });
+            }
+            else
+            {
+                var season = activeSeason;
+                var seasonName = Str(season["name"]);
+                var seasonIcon = Str(season["kvImage"]);
+                if (seasonIcon.Length == 0) seasonIcon = Str(season["headerImage"]);
                 JsonObject? week = null;
                 if (season["weeks"] is JsonArray weeks)
                 {
@@ -1393,34 +1507,52 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                             break;
                         }
                     }
-                    week ??= weeks.OfType<JsonObject>().LastOrDefault();
                 }
 
-                var stars = week != null ? InfoInt(week["stars"]) : InfoInt(season["stars"]);
-                var maxStars = 0;
-                if (week?["dungeonGroups"] is JsonArray groups)
-                    maxStars = groups.Count * 3;
-                if (maxStars <= 0)
-                    maxStars = 9;
-                var seasonName = Str(season["name"]);
-                var weekName = Str(week?["name"]);
-                var rating = stars >= 9 ? "S+" : stars >= 7 ? "A" : stars >= 5 ? "B" : stars >= 3 ? "C" : stars >= 1 ? "D" : "--";
-                var seasonIcon = Str(season["kvImage"]);
-                if (seasonIcon.Length == 0)
-                    seasonIcon = Str(season["headerImage"]);
-                snapshot.Events.Add(new ProgressStat
+                if (week == null)
                 {
-                    Label = "战争回响",
-                    Current = stars,
-                    Max = maxStars,
-                    Period = "活动",
-                    Kind = ProgressKind.Counter,
-                    Completed = false,
-                    Detail = string.Join(" · ", new[] { seasonName, weekName, "评级 " + rating }.Where(x => !string.IsNullOrWhiteSpace(x))),
-                    StartTimestamp = InfoLong(week?["startTs"]),
-                    EndTimestamp = InfoLong(week?["endTs"]),
-                    IconUrl = InfoText.NormalizeImageUrl(seasonIcon),
-                });
+                    snapshot.Events.Add(new ProgressStat
+                    {
+                        Label = "战争回响",
+                        Period = "活动",
+                        Kind = ProgressKind.Status,
+                        Completed = false,
+                        Detail = string.Join(" · ", new[] { seasonName, $"依据{timeBasis}未匹配到进行中的周区间；不展示历史周次或推算星级" }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                        StartTimestamp = InfoLong(season["startTs"]),
+                        EndTimestamp = InfoLong(season["endTs"]),
+                        IconUrl = InfoText.NormalizeImageUrl(seasonIcon),
+                    });
+                }
+                else
+                {
+                    var weekName = Str(week["name"]);
+                    var starValue = week["stars"];
+                    var stars = InfoIntOrNull(starValue);
+                    var plusNode = week["allPlusTasks"] ?? week["all_plus_tasks"];
+                    var plus = InfoBoolOrNull(plusNode);
+                    var plusText = plus.HasValue
+                        ? $"allPlusTasks={(plus.Value ? "true" : "false")}（接口原值）"
+                        : plusNode == null ? "allPlusTasks 未返回" : $"allPlusTasks 值未识别（{Str(plusNode)}）";
+                    var parts = new List<string> { seasonName, weekName };
+                    if (stars.HasValue && stars.Value >= 0)
+                        parts.Add($"本周星级 {stars.Value}（stars 接口原值）");
+                    else
+                        parts.Add(starValue == null ? "接口未返回 stars，无法确认本周星级" : $"stars 值不可识别（{Str(starValue)}）");
+                    parts.Add(plusText);
+                    snapshot.Events.Add(new ProgressStat
+                    {
+                        Label = "战争回响",
+                        Period = "活动",
+                        Kind = stars.HasValue && stars.Value >= 0 ? ProgressKind.Counter : ProgressKind.Status,
+                        Current = stars is >= 0 ? stars.Value : 0,
+                        Max = 0,
+                        Completed = false,
+                        Detail = string.Join(" · ", parts.Where(x => !string.IsNullOrWhiteSpace(x))),
+                        StartTimestamp = InfoLong(week["startTs"]),
+                        EndTimestamp = InfoLong(week["endTs"]),
+                        IconUrl = InfoText.NormalizeImageUrl(seasonIcon),
+                    });
+                }
             }
         }
 
@@ -1466,6 +1598,33 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         snapshot.State = InfoState.Ok;
         snapshot.Error = string.Empty;
+    }
+
+    /// <summary>读取可空布尔：缺失、null、空串或无法识别均返回 null，供保守展示使用。</summary>
+    private static bool? InfoBoolOrNull(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        try
+        {
+            if (value.TryGetValue<bool>(out var b))
+                return b;
+            if (value.TryGetValue<int>(out var i))
+                return i != 0;
+            if (value.TryGetValue<long>(out var l))
+                return l != 0;
+            if (value.TryGetValue<string>(out var s))
+            {
+                var trimmed = s.Trim();
+                if (trimmed.Equals("true", StringComparison.OrdinalIgnoreCase) || trimmed == "1") return true;
+                if (trimmed.Equals("false", StringComparison.OrdinalIgnoreCase) || trimmed == "0") return false;
+            }
+        }
+        catch
+        {
+            // 无法识别的布尔值按未知处理。
+        }
+        return null;
     }
 
     private static bool InfoBool(JsonNode? node)

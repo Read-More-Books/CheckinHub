@@ -1,0 +1,27 @@
+{
+  "_fixture": "Schema-shaped offline sample from akeF/nonebot-plugin-skland WarEchoes models: seasons/weeks/stars/allPlusTasks/dungeonGroups. Sanitized illustrative values, not a captured account record.",
+  "code": 0,
+  "data": {
+    "detail": {
+      "currentTs": 1800000000,
+      "warEchoes": {
+        "seasons": [
+          {
+            "id": "season-1",
+            "name": "星环赛季",
+            "startTs": 1799990000,
+            "endTs": 1800100000,
+            "stars": 7,
+            "allPlusTasks": true,
+            "kvImage": "https://example.invalid/war-echo/season.png",
+            "weeks": [
+              {"id": "week-0", "name": "历史周", "startTs": 1799990000, "endTs": 1799991000, "stars": 9, "allPlusTasks": true, "dungeonGroups": [{"star": 3, "plusTask": true}]},
+              {"id": "week-1", "name": "第一周", "startTs": 1799999500, "endTs": 1800005000, "stars": 6, "allPlusTasks": false, "dungeonGroups": [{"star": 2, "plusTask": false}, {"star": 2, "plusTask": false}, {"star": 2, "plusTask": false}]},
+              {"id": "week-2", "name": "未来周", "startTs": 1800006000, "endTs": 1800010000, "stars": 9, "allPlusTasks": true, "dungeonGroups": [{"star": 3, "plusTask": true}]}
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

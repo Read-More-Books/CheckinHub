@@ -35,11 +35,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.18" : name!;
+            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.19" : name!;
         }
         catch
         {
-            _versionNameCache = "1.0.18";
+            _versionNameCache = "1.0.19";
         }
 
         return _versionNameCache;

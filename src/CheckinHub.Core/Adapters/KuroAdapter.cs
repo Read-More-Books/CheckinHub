@@ -541,6 +541,29 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
 
     private static int ReadInt(JsonNode? node) => ReadIntOrNull(node) ?? 0;
 
+    /// <summary>读取可空 64 位整数；缺失、null 或非数字返回 null，不能静默变成 0。</summary>
+    private static long? ReadLongOrNull(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        try
+        {
+            if (value.TryGetValue<long>(out var l))
+                return l;
+            if (value.TryGetValue<int>(out var i))
+                return i;
+            if (value.TryGetValue<double>(out var d))
+                return double.IsFinite(d) && d >= long.MinValue && d <= long.MaxValue ? (long)d : null;
+            if (value.TryGetValue<string>(out var s) && long.TryParse(s.Trim(), out var parsed))
+                return parsed;
+        }
+        catch
+        {
+            // 非数字按不可用处理。
+        }
+        return null;
+    }
+
     private static int? ReadIntOrNull(JsonNode? node)
     {
         if (node is not JsonValue value)
@@ -1202,7 +1225,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             return false;
         var cur = ReadInt(energy["cur"]);
         var total = ReadInt(energy["total"]);
-        var refresh = (long)ReadInt(energy["refreshTimeStamp"]);
+        var refresh = ReadLongOrNull(energy["refreshTimeStamp"]) ?? 0;
         if (total <= 0 || refresh <= 0)
             return true;
         var snapAtMs = refresh * 1000 - (long)(total - cur) * EnergyStepMs;
@@ -1214,34 +1237,40 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         if (data == null)
             return;
 
-        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var nowSec = nowMs / 1000;
+        var nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         if (data["energyData"] is JsonObject energy)
         {
             var cur = ReadIntOrNull(energy["cur"]);
             var total = ReadIntOrNull(energy["total"]);
             var name = Str(energy, "name");
-            var refresh = (long)ReadInt(energy["refreshTimeStamp"]);
+            var refresh = ReadLongOrNull(energy["refreshTimeStamp"]) ?? 0;
             if (cur.HasValue && total.HasValue && total.Value > 0)
             {
-                var live = cur.Value;
+                // 只展示接口返回的 cur 原值。按 energyData/refreshTimeStamp 与 6 分钟一级外推
+                // 只能在本地有明确“推算/约”标识且不冒充实测时展示；此处直接不外推。
                 var recoverSeconds = 0;
-                if (refresh > 0)
+                var detail = "接口原值，未本地外推";
+                if (cur.Value < total.Value)
                 {
-                    var snapAtMs = refresh * 1000 - (long)(total.Value - cur.Value) * EnergyStepMs;
-                    if (snapAtMs > 0 && nowMs > snapAtMs)
-                        live = (int)Math.Min(total.Value, cur.Value + (nowMs - snapAtMs) / EnergyStepMs);
-                    if (live < total.Value)
-                        recoverSeconds = (int)Math.Max(0, refresh - nowSec);
+                    if (refresh > nowSec)
+                    {
+                        var remaining = refresh - nowSec;
+                        recoverSeconds = (int)Math.Min(remaining, int.MaxValue);
+                    }
+                    else if (refresh > 0)
+                        detail += "；接口的 refreshTimeStamp 已过期，待重新同步";
+                    else
+                        detail += "；接口未返回有效 refreshTimeStamp，无法确认回满时间";
                 }
 
                 snapshot.Resources.Add(new ResourceStat
                 {
                     Label = string.IsNullOrWhiteSpace(name) ? "结晶波片" : name,
-                    Current = live,
+                    Current = cur.Value,
                     Max = total.Value,
                     RecoverSeconds = recoverSeconds,
+                    Detail = detail,
                     IsPrimary = true,
                 });
             }

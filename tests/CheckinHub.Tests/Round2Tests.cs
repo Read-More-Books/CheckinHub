@@ -123,7 +123,7 @@ internal static class Round2Tests
             CheckTargetOnly(Find(reached, "通行证经验"), "Kuro max pass exp"); Equal("ww_battlepass", Find(reached, "通行证经验").IconKey, "reached exp icon");
         });
 
-        Program.Run("Skland Arknights: routine/reward tracks are target progress; recruit/tower states stay conservative", () =>
+        Program.Run("Skland Arknights: routine/reward tracks are target progress; each recruit slot stays conservative", () =>
         {
             var body = """{"code":0,"data":{"routine":{"daily":{"current":100,"total":100},"weekly":{"current":50,"total":100}},"campaign":{"reward":{"current":3,"total":3}},"recruit":[{"state":2},{"state":0},{"state":1}],"tower":{"reward":{"higherItem":{"current":10,"total":10},"lowerItem":{"current":2,"total":5}}}}}""";
             var snapshot = new GameInfoSnapshot();
@@ -132,10 +132,18 @@ internal static class Round2Tests
             var weekly = Find(snapshot, "每周任务"); Equal(50, weekly.Current, "weekly current"); Equal(100, weekly.Max, "weekly max");
             Check(weekly.Kind == ProgressKind.Accumulation && !weekly.Completed && !ProgressStatusPresenter.IsFinished(weekly) && Show(weekly).DetailSuffix == "", "partial weekly not done");
             var campaign = Find(snapshot, "剿灭作战"); CheckTargetOnly(campaign, "Skland annihilation"); Equal("ak_annihilate", campaign.IconKey, "annihilation verified icon");
-            var recruit = Find(snapshot, "公开招募");
-            Equal(ProgressKind.Status, recruit.Kind, "recruit status"); Check(!recruit.Completed && !recruit.Claimed && !ProgressStatusPresenter.IsFinished(recruit), "recruit slots never completed/claimed");
-            Check(recruit.Detail.Contains("state=2 共 1 个") && recruit.Detail.Contains("其他状态 2 个"), "recruit reports raw slot counts");
-            Check(recruit.Detail.Contains("未确认"), "recruit explicitly keeps uncertainty"); Equal("", Show(recruit).DetailSuffix, "recruit no inferred suffix");
+            var recruitSlots = snapshot.Activities.Where(a => a.Label.StartsWith("公开招募 · 栏位", StringComparison.Ordinal)).ToList();
+            Equal(3, recruitSlots.Count, "each returned recruit slot kept separately");
+            Check(!snapshot.Activities.Any(a => a.Label == "公开招募"), "no lossy aggregate row");
+            foreach (var recruit in recruitSlots)
+            {
+                Equal(ProgressKind.Status, recruit.Kind, "recruit status"); Check(!recruit.Completed && !recruit.Claimed && !ProgressStatusPresenter.IsFinished(recruit), "recruit slots never completed/claimed");
+                Equal("", Show(recruit).DetailSuffix, "recruit no inferred suffix");
+                Equal("", Show(recruit).RightText, "recruit no fabricated ratio");
+            }
+            Check(recruitSlots[0].Detail.Contains("招募中") && recruitSlots[0].Detail.Contains("state=2") && recruitSlots[0].Detail.Contains("未返回有效 finishTs"), "in-progress slot reports missing deadline honestly");
+            foreach (var other in recruitSlots.Skip(1))
+                Check(other.Detail.Contains("非招募中") && !other.Detail.Contains("已完成") && !other.Detail.Contains("可领取") && !other.Detail.Contains("可领"), "other state is not completion or claimability");
             var tower = Find(snapshot, "保全派驻奖励");
             Equal(ProgressKind.Counter, tower.Kind, "tower two tracks are counter"); Equal(10, tower.Current, "tower primary current"); Equal(10, tower.Max, "tower primary max");
             Check(tower.Detail.Contains("高级奖励 10/10") && tower.Detail.Contains("基础奖励 2/5"), "both tracks reported");

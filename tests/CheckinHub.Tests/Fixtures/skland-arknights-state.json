@@ -1,0 +1,22 @@
+{
+  "_fixture": "Shape from nemowang2003/skland-api recruit/hire models and InfoText fields. Timestamps are normalized placeholders overwritten per offline test; not a captured account record.",
+  "code": 0,
+  "data": {
+    "status": {
+      "ap": {
+        "current": 5,
+        "max": 135,
+        "lastApAddTime": 1800000000,
+        "completeRecoveryTime": 1800010000
+      }
+    },
+    "recruit": [
+      {"startTs": 1800000000, "finishTs": 1800010000, "state": 2},
+      {"startTs": 1800000000, "finishTs": 1800020000, "state": 1},
+      {"startTs": 1800000000, "finishTs": 1800000000, "state": 0}
+    ],
+    "building": {
+      "hire": {"refreshCount": 2, "completeWorkTime": 1800005000}
+    }
+  }
+}

@@ -162,7 +162,7 @@ internal static class AdapterTests
         {
             var json = """{"vitality":{"current":200,"max":200},"weekly_task":{"cur_point":100,"max_point":100},"card_sign":false,"vhs_sale":{"sale_state":"SaleStateDoing"},"hollow_zero":{"bounty_commission":{"num":2,"total":2},"survey_points":{"num":3,"total":3,"is_max_level":false}},"member_card":{"is_open":true}}""";
             var snap = Parse("ParseZzzNote", json);
-            foreach (var label in new[] { "每日活跃度", "周常任务", "零号空洞悬赏", "调查点数" })
+            foreach (var label in new[] { "每日活跃度", "丽都周纪", "零号空洞悬赏", "调查点数" })
             {
                 var stat = Item(snap, label);
                 Equal(ProgressKind.Accumulation, stat.Kind, label + " kind");
@@ -181,21 +181,24 @@ internal static class AdapterTests
             Equal(ProgressKind.Status, shop.Kind, "doing shop is status");
             Check(!shop.Completed && !ProgressStatusPresenter.IsFinished(shop), "doing shop not finished");
             Equal("", ProgressStatusPresenter.Describe(shop).RightText, "doing shop not masquerade reward/profile progress");
-            Check(shop.Detail == "营业中", "shop detail");
-            var card = Item(snap, "丽都城募");
+            Check(shop.Detail == "正在营业（SaleStateDoing）", "shop detail");
+            var card = Item(snap, "绳网会员");
             Equal(ProgressKind.Status, card.Kind, "membership status");
             Check(!card.Completed && !ProgressStatusPresenter.IsFinished(card), "opened membership card not a finished daily");
             Equal("", ProgressStatusPresenter.Describe(card).DetailSuffix, "membership detail is factual status only");
+            Check(card.Detail.Contains("已开通"), "membership open is factual");
+            Check(card.Detail.Contains("is_open") == false && card.Detail.Contains("exp_time") && card.Detail.Contains("未返回"), "missing membership fields remain unknown");
         });
-        Program.Run("ZZZ: explicit card done and claimable shop proceeds", () =>
+        Program.Run("ZZZ: card markers are factual; SaleStateDone is pending settlement, not proven claimable", () =>
         {
             var ready = Parse("ParseZzzNote", """{"vhs_sale":{"sale_state":"SaleStateDone"}}""");
             var shop = Item(ready, "录像店经营");
-            Equal(ProgressKind.Reward, shop.Kind, "claimable kind");
-            Equal(RewardClaim.Claimable, shop.Reward, "claimable");
-            Check(!shop.Completed && !shop.Claimed && !ProgressStatusPresenter.IsFinished(shop), "claim still waiting");
-            Equal("可领取", ProgressStatusPresenter.Describe(shop).RightText, "claim right");
-            Equal("奖励待领取", ProgressStatusPresenter.Describe(shop).DetailSuffix, "claim suffix");
+            Equal(ProgressKind.Status, shop.Kind, "Done is a settlement stage without a returned claim flag");
+            Equal(RewardClaim.NotApplicable, shop.Reward, "cannot claim a reward the payload does not confirm");
+            Check(!shop.Completed && !shop.Claimed && !ProgressStatusPresenter.IsFinished(shop), "settlement is not finished or claimed");
+            Equal("", ProgressStatusPresenter.Describe(shop).RightText, "no fabricated claim right");
+            Equal("", ProgressStatusPresenter.Describe(shop).DetailSuffix, "no claim suffix");
+            Check(shop.Detail.Contains("待结算") && shop.Detail.Contains("是否可领取未确认"), "honest pending-settlement wording");
             foreach (var token in new[] { "true", "\"CardSignDone\"" })
             {
                 var done = Item(Parse("ParseZzzNote", "{\"vhs_sale\":{\"sale_state\":\"SaleStateNo\"},\"card_sign\":" + token + "}"), "刮刮乐");
@@ -204,7 +207,7 @@ internal static class AdapterTests
                 Equal("已完成", ProgressStatusPresenter.Describe(done).RightText, "scratch done");
                 Check(ProgressStatusPresenter.IsFinished(done), "done scratch no longer attentional");
                 var closedFixture = "{\"vhs_sale\":{\"sale_state\":\"SaleStateNo\"},\"card_sign\":" + token + "}";
-                Equal("未开店", Item(Parse("ParseZzzNote", closedFixture), "录像店经营").Detail, "closed shop status");
+                Equal("等待营业（SaleStateNo）", Item(Parse("ParseZzzNote", closedFixture), "录像店经营").Detail, "closed shop status");
             }
         });
 
