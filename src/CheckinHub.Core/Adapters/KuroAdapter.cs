@@ -1284,11 +1284,11 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 return;
             var cur = ReadInt(node["cur"]);
             var name = Str(node, "name");
+            // 仅映射已核对过的官方玩法图标；冥歌海墟暂无可靠官方图标，保持空白图标位。
             var iconKey = key switch
             {
                 "livenessData" => "ww_active",
                 "towerData" => "ww_tower",
-                "weeklyRougeData" or "slashTowerData" => "ww_echo",
                 _ => string.Empty,
             };
             snapshot.Activities.Add(new ProgressStat

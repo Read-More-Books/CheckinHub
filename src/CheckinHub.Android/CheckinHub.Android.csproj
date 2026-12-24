@@ -9,25 +9,55 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.checkinhub.app</ApplicationId>
     <ApplicationTitle>CheckinHub</ApplicationTitle>
-    <ApplicationVersion>16</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.14</ApplicationDisplayVersion>
+    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.15</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
-    <!-- 本机 Android SDK 路径由 build/setup.ps1 写入 local.properties；签名统一使用仓库内调试密钥以保证覆盖安装更新 -->
+    <!-- 本机 Android SDK 路径由 build/setup.ps1 写入 local.properties；签名按配置分流：
+         Debug 继续使用仓库内调试密钥，Release 使用自用正式密钥 release.keystore。 -->
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidKeyStore>true</AndroidKeyStore>
-    <AndroidSigningKeyStore>..\..\build\keystore\debug.keystore</AndroidSigningKeyStore>
-    <AndroidSigningKeyAlias>androiddebugkey</AndroidSigningKeyAlias>
-    <AndroidSigningKeyPass>android</AndroidSigningKeyPass>
-    <AndroidSigningStorePass>android</AndroidSigningStorePass>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidUseSharedRuntime>false</AndroidUseSharedRuntime>
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
-    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
-    <RunAOTCompilation>false</RunAOTCompilation>
     <PublishReadyToRun>false</PublishReadyToRun>
     <EnableLLVM>false</EnableLLVM>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- Debug：保持原有调试证书，方便本地开发与覆盖安装调试包 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <AndroidSigningKeyStore>..\..\build\keystore\debug.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>androiddebugkey</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>android</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>android</AndroidSigningStorePass>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <RunAOTCompilation>false</RunAOTCompilation>
+  </PropertyGroup>
+
+  <!-- Release：非调试包 + AOT + 程序集裁剪，并使用自用正式证书签名 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidSigningKeyStore>..\..\build\keystore\release.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>checkinhub</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>checkinhub</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>checkinhub</AndroidSigningStorePass>
+    <AndroidIncludeDebugSymbols>false</AndroidIncludeDebugSymbols>
+    <DebugSymbols>false</DebugSymbols>
+    <Optimize>true</Optimize>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+    <TrimMode>partial</TrimMode>
+    <!-- 应用使用 System.Text.Json 反射序列化，裁剪时必须保留反射入口与相关模型类型 -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <!-- 裁剪时保留应用与 Core 程序集，避免 System.Text.Json 反射访问的属性/构造函数被裁掉；
+       框架与 BCL 程序集仍会按 partial 模式裁剪以减小体积。 -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <TrimmerRootAssembly Include="CheckinHub.Android" RootMode="All" />
+    <TrimmerRootAssembly Include="CheckinHub.Core" RootMode="All" />
+  </ItemGroup>
 
   <PropertyGroup>
     <_LocalPropertiesFile>$(MSBuildProjectDirectory)\local.properties</_LocalPropertiesFile>

@@ -79,27 +79,59 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 
 脚本可重复执行：检查 `.NET SDK` 版本与 `android` workload（缺失时自动执行 `dotnet workload install android`）、校验 JDK 17、校验 Android SDK 路径及所需 `platform android-36` / `build-tools 36.0.0`、确认签名密钥存在，并把本机 SDK 路径写入 `src/CheckinHub.Android/local.properties`（该文件按机器生成，已加入 `.gitignore`，构建时由 csproj 读取为 `AndroidSdkDirectory`）。任何一步失败都会给出明确提示并以非零退出码结束。
 
-**3. 构建 Debug APK**
+**3. 构建 Release APK（推荐，1.0.15 起）**
+
+```powershell
+dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
+```
+
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。
+
+Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
+
+- 关闭调试包标记（`AndroidIncludeDebugSymbols=false`、`DebugSymbols=false`、`Optimize=true`，产物 manifest 无 `android:debuggable`）；
+- Mono AOT 编译与 Profiled AOT（`RunAOTCompilation=true`、`AndroidEnableProfiledAot=true`）；
+- 程序集裁剪（`PublishTrimmed=true`、`AndroidLinkMode=SdkOnly`、`TrimMode=partial`），并保留应用与 Core 程序集、显式开启 `JsonSerializerIsReflectionEnabledByDefault=true`，避免 System.Text.Json 反射访问的类型被裁掉。
+
+本地开发仍可构建 Debug APK（继续使用调试签名）：
 
 ```powershell
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 ```
 
-产物为 `src/CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。
+产物为 `src/CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk`。
 
-**签名参数来源（调试签名）**
+**签名参数来源（Debug / Release 分流）**
 
-当前 Android 版**使用调试签名**，密钥随仓库提供在 [build/keystore/debug.keystore](build/keystore/debug.keystore)，说明见 [build/keystore/README.md](build/keystore/README.md)：
+密钥随仓库提供在 `build/keystore/`，说明见 [build/keystore/README.md](build/keystore/README.md)：
 
-- 标准 Android 调试密钥（`CN=Android Debug, O=Android, C=US`），别名 `androiddebugkey`，keystore / key 密码均为 `android`。
-- 签名参数固定写在 `src/CheckinHub.Android/CheckinHub.Android.csproj`：`AndroidKeyStore=true`、`AndroidSigningKeyStore=..\..\build\keystore\debug.keystore`、`AndroidSigningKeyAlias=androiddebugkey`、`AndroidSigningKeyPass=android`、`AndroidSigningStorePass=android`。因此任何机器构建出的 APK 都使用同一张证书，不会因本机自动生成新调试密钥而导致应用内更新无法覆盖安装。
-- 该密钥只用于保证应用内更新可覆盖安装，不是发布级安全密钥。若丢失且无备份，将无法再为已安装用户发布可覆盖安装的更新（只能卸载重装或更换包名/证书另起应用）。
+| 配置 | 密钥文件 | 证书主体 | 别名 | 密码 |
+| --- | --- | --- | --- | --- |
+| Debug | `build/keystore/debug.keystore` | `CN=Android Debug, O=Android, C=US` | `androiddebugkey` | `android` |
+| Release | `build/keystore/release.keystore` | `CN=CheckinHub, O=Read-More-Books, C=CN` | `checkinhub` | `checkinhub` |
 
-构建后可用 JDK 自带的 `keytool` 核对 APK 证书（应为 SHA-256 `C7:E4:9A:33:C4:D3:73:A6:67:D7:DC:CD:FD:F4:B0:C9:58:17:F8:0D:F9:C9:F7:F7:06:19:3B:CE:5D:53:0A:55`）：
+- Release 证书为自用 RSA 4096 / SHA384withRSA，有效期 10000 天，SHA-256 指纹：`7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`。
+- **这是自用签名，公开仓库不介意公开密钥与口令**；它不是发布级保密凭据，请勿用于其他项目。把密钥放进仓库是为了任何机器 clone 后都能构建出证书一致的 APK，保证后续覆盖安装与应用内更新。
+- 应用内自动更新（`Platform/AutoUpdater.cs`）在运行时比较「当前安装证书」与「下载 APK 证书」的 SHA-256，**没有硬编码旧证书指纹**，因此换用 `release.keystore` 后，1.0.15 及后续版本之间的自动更新校验会正常工作。
+- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15；旧版用户必须先卸载旧版再安装新版。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
+
+构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile src\CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk
+keytool -printcert -jarfile dist\android\CheckinHub-1.0.15.apk
 ```
+
+也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
+
+```powershell
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.0.15.apk
+```
+
+**4. 下载页与安装指引**
+
+- 静态下载页（可直接挂 GitHub Pages）：[site/index.html](site/index.html)
+- 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
+- 1.0.15 Release 说明（待发布时使用）：[docs/release-notes-1.0.15.md](docs/release-notes-1.0.15.md)
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 

@@ -941,15 +941,15 @@ public partial class MainActivity
         "hsr_apc" => Resource.Drawable.act_hsr_apc,
         "hsr_daily" => Resource.Drawable.act_hsr_daily,
         "hsr_peak" => Resource.Drawable.act_hsr_peak,
+        "hsr_cocoon" => Resource.Drawable.act_hsr_cocoon,
+        "hsr_assignment" => Resource.Drawable.act_hsr_assignment,
         "zzz_survey" => Resource.Drawable.act_zzz_survey,
+        "zzz_fund" => Resource.Drawable.act_zzz_fund,
         "ww_active" => Resource.Drawable.act_ww_active,
         "ww_tower" => Resource.Drawable.act_ww_tower,
-        "ww_echo" => Resource.Drawable.act_ww_echo,
         "ak_annihilate" => Resource.Drawable.act_ak_annihilate,
         "ak_stronghold" => Resource.Drawable.act_ak_stronghold,
         "bh3_elysian" => Resource.Drawable.act_bh3_elysian,
-        "bh3_abyss" => Resource.Drawable.act_bh3_abyss,
-        "bh3_battlefield" => Resource.Drawable.act_bh3_battlefield,
         _ => null,
     };
 

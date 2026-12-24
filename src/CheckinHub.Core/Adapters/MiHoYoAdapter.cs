@@ -2167,6 +2167,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每周",
                 Completed = remain <= 0,
                 Detail = remain > 0 ? $"可领取 {remain} 次" : "本周已领取",
+                IconKey = "hsr_cocoon",
             });
         }
 
@@ -2195,6 +2196,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "实时",
                 Completed = accepted >= totalExp,
                 Detail = minRemain > 0 ? $"最近 {InfoText.Duration(minRemain)}后完成" : string.Empty,
+                IconKey = "hsr_assignment",
             });
         }
 
@@ -2336,6 +2338,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "长期",
                 Completed = open,
                 Detail = open ? "已开通" : "未开通",
+                IconKey = "zzz_fund",
             });
         }
 
@@ -2404,7 +2407,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Label = "超弦空间",
                 Period = "每周",
                 Detail = $"组别 {level} · 得分 {score}",
-                IconKey = "bh3_abyss",
             });
         }
 
@@ -2423,7 +2425,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Period = "每周",
                 Completed = limit > 0 && cur >= limit,
                 Detail = sssMax > 0 ? $"SSS {sssCur}/{sssMax}" : string.Empty,
-                IconKey = "bh3_battlefield",
             });
         }
 

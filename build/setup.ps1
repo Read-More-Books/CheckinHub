@@ -145,7 +145,6 @@ if ($AndroidSdkDirectory) {
         if ($envValue) { $sdkCandidates += $envValue }
     }
     $sdkCandidates += @(
-        "D:\why\android-sdk",
         (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
         "C:\Android\android-sdk",
         "C:\Android\Sdk",
@@ -205,14 +204,21 @@ Set-Content -Path $localPropertiesPath -Value $content -Encoding ASCII -NoNewlin
 Write-Ok "sdk.dir=$sdkDirValue"
 
 # ---------- 6. 签名 keystore ----------
-$keystorePath = Join-Path $root "build\keystore\debug.keystore"
-if (-not (Test-Path $keystorePath)) {
-    Fail "缺少签名密钥 $keystorePath。它随仓库提供，用于保证应用内更新可覆盖安装；请执行 git checkout -- build/keystore/debug.keystore 恢复。"
+$debugKeystorePath = Join-Path $root "build\keystore\debug.keystore"
+$releaseKeystorePath = Join-Path $root "build\keystore\release.keystore"
+if (-not (Test-Path $debugKeystorePath)) {
+    Fail "缺少 Debug 签名密钥 $debugKeystorePath。它随仓库提供；请执行 git checkout -- build/keystore/debug.keystore 恢复。"
 }
-Write-Ok "签名密钥：$keystorePath"
+if (-not (Test-Path $releaseKeystorePath)) {
+    Fail "缺少 Release 签名密钥 $releaseKeystorePath。它随仓库提供（自用签名）；请执行 git checkout -- build/keystore/release.keystore 恢复。"
+}
+Write-Ok "Debug 签名密钥：$debugKeystorePath"
+Write-Ok "Release 签名密钥：$releaseKeystorePath"
 
 Write-Host ""
-Write-Host "环境就绪。构建 Debug APK：" -ForegroundColor Green
+Write-Host "环境就绪。构建 Release APK（推荐，AOT + 裁剪 + 正式自用签名）：" -ForegroundColor Green
+Write-Host "    dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release"
+Write-Host "产物：src\CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk"
+Write-Host "构建 Debug APK（本地开发，继续使用调试签名）："
 Write-Host "    dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug"
-Write-Host "产物：src\CheckinHub.Android\bin\Debug\net10.0-android\com.checkinhub.app-Signed.apk"
 Write-Host "（若 PATH 中的 java 不是 17，请先设置 JAVA_HOME 指向 JDK 17 目录，例如：`$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot'）"
