@@ -170,7 +170,7 @@
         <li><strong>到期提醒说人话。</strong>不再出现“1 项即将结束（0 1天内0 3天内1）”；概览直接按游戏自然写“原神 1 项活动即将结束”等，默认只显示总览，点击展开逐项期限。即将结束筛选继续生效；系统通知本版未改为按游戏分标题。</li>
         <li><strong>角色与信息按实际空间排版。</strong>账号下角色行把游戏图标放大到 46 dp（紧凑两行 38 dp），跨角色名、区服与 UID 多行；资源卡图标 38 dp，主要数值、标题、说明分开且可换行；活动卡游戏图标 30 dp，条目标题、状态、进度与期限不再挤在同一条单行里，无可靠图源仍不占位。</li>
         <li><strong>设置有语义图标，模块层次更明确。</strong>每个设置项按用途配图标，分组头有识别色、图标、主标题与说明；刷新、提醒与权限、外观、更新、数据与安全等原有功能、开关、持久化键与可点击范围保留。完整变化与证据见 <a href="https://github.com/Read-More-Books/CheckinHub/blob/main/docs/release-notes-1.0.22.md">1.0.22 发布说明</a>。</li>
-        <li><strong>验证与边界：</strong>离线测试 87 passed / 0 failed（原 81 项继续通过，新增 6 组折叠聚合、摘要与接线测试）；Release 构建 0 errors / 112 warnings。图标生成器验证 25 个启动 PNG、6 个矢量源，自适应前景各密度约 30–32.5 dp 半径，落在 33 dp 安全区内。保留 v1.0.21 的真实数据与诊断边界；未做真机/模拟器、真实账号、帧率或厂商 ROM 实测，原创矢量程序生成，未调用 ComfyUI。正式发布回验待上传后回填。</li>
+        <li><strong>验证与边界：</strong>离线测试 87 passed / 0 failed（原 81 项继续通过，新增 6 组折叠聚合、摘要与接线测试）；Release 构建 0 errors / 112 warnings。图标生成器验证 25 个启动 PNG、6 个矢量源，自适应前景各密度约 30–32.5 dp 半径，落在 33 dp 安全区内。保留 v1.0.21 的真实数据与诊断边界；未做真机/模拟器、真实账号、帧率或厂商 ROM 实测，原创矢量程序生成，未调用 ComfyUI。正式发布回验：GitHub Release <span class="mono">id 497371264</span>（v1.0.22）已公开，非草稿、非预发行；唯一 APK 资产 <span class="mono">id 940870197</span>，state <span class="mono">uploaded</span>，18,151,981 字节，API digest 与上方 SHA-256 一致。回下载的资产与本地归档、Signed 输出逐字节一致；对回下载包重跑 apksigner 与 aapt2，v2/v3 验签通过、同正式证书，versionCode 24 / versionName 1.0.22。</li>
       </ul>
     </div>
 

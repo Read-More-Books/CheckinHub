@@ -67,4 +67,7 @@
 
 ## 正式发布与回验
 
-待正式推送与上传后回填。
+- **2026-12-25**：正式源码提交 `4f2d8a21c635221c19cb38bbb83c2379d96377de` 已推 `origin/main`；annotated tag `v1.0.22` 对象 `0b35a574d8890efaaa2da6b472b3681a9e7a477b` 解引用到该提交。公开 [GitHub Release v1.0.22](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.22) id **497371264**（node `RE_kwDOWTPAn84dpUiA`），非草稿、非预发行，`target_commitish=main`，`published_at=2026-12-25T13:51:07Z`。
+- **公开资产**：API 回读最新 Release 的包名 `CheckinHub-1.0.22.apk`，唯一资产 id **940870197**（node `RA_kwDOWTPAn844FIo1`），`state=uploaded`，**18,151,981 bytes**，`digest=sha256:15d9b05987206a1c58c9f9833154b33dc38e8492e57df31686928fce8e4f4bef`。下载直链：<https://github.com/Read-More-Books/CheckinHub/releases/download/v1.0.22/CheckinHub-1.0.22.apk>。
+- **独立回验**：从已公开 Release 下载的 `CheckinHub-1.0.22.apk` 与 `dist/android/CheckinHub-1.0.22.apk`、`com.checkinhub.app-Signed.apk` 的 SHA-256 均为 `15d9b059…e4f4bef`，两次 `cmp` 逐字节一致。对**回下载包**重新运行 `aapt2 dump badging`：`com.checkinhub.app`、versionCode 24 / versionName 1.0.22、minSdk 24、target/compile 36、ABI arm64-v8a 与 x86_64；`apksigner verify --verbose --print-certs` 退出 0：Verifies，v2=true、v3=true，单签名者 CN=CheckinHub, O=Read-More-Books, C=CN，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`。旧 v1.0.21 / v1.0.20 / v1.0.18 / v1.0.19 的提交、标签和资产保留。
+- **上线与证据边界**：下载页已更新到 1.0.22 的公开元数据；此处“已发布/验证”只指公开源码、Release APK 与元数据回读，不替代真机、真实账号、系统通知、实际帧率/蒙版与 OEM ROM 实测。

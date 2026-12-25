@@ -133,7 +133,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-1.0.22.apk
 - 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
 - 当前 1.0.22 Release 说明：[docs/release-notes-1.0.22.md](docs/release-notes-1.0.22.md)；本版加载页、分组、排版与设置的依据、验证和未实测边界见该说明，图标设计、形状与程序预览见 [图标 v5](docs/design/app-icon-v5/README.md)。1.0.21 的提示降噪、时间/排序见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析、证据与集成边界修复保留见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。
-- 1.0.21 已正式发布：公开 Release id **497334596**，唯一资产 `CheckinHub-1.0.21.apk` 的 asset id **940681323**、state `uploaded`、18,040,820 字节（约 17.21 MiB），API digest 与回下载实测 SHA-256 均为 `6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`；与本地归档和同一把 `release.keystore` 的 Signed 输出逐字节一致，回下载包重跑 v2/v3 验签通过。发布提交 `c2de38f2`、tag 对象 `888c474c`，元数据、源码/标签关系与回验范围见 [发布说明](docs/release-notes-1.0.21.md)。
+- 1.0.22 已正式发布：公开 Release id **497371264**，唯一资产 `CheckinHub-1.0.22.apk` 的 asset id **940870197**、state `uploaded`、18,151,981 字节（约 17.31 MiB），API digest 与回下载实测 SHA-256 均为 `15d9b05987206a1c58c9f9833154b33dc38e8492e57df31686928fce8e4f4bef`；与本地归档和同一把 `release.keystore` 的 Signed 输出逐字节一致，回下载包重跑 v2/v3 验签通过。发布提交 `4f2d8a21`、annotated tag 对象 `0b35a574`，元数据、源码/标签关系与回验范围见 [发布说明](docs/release-notes-1.0.22.md)。此前的 1.0.21、1.0.20、1.0.19 与 1.0.18 发布记录保留在各自说明中。
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 

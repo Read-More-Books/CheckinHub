@@ -11,6 +11,7 @@
 - **信息按实际分层**：详细角色行游戏图标 18→46 dp 跨三行，紧凑也保留38 dp；账号摘要取消两行省略；资源卡38 dp图标、身份/主资源数值/额外资源各成层；活动头30 dp图标与15 sp标题，活动图标24 dp，标题/状态/进度/时间/说明各自可换行，不再挤尾省略。
 - **设置有图标、分模块更清楚**：每项语义图标（签到/校验、满体提醒、夜间、更新、网络、权限、凭据等）放在带色轻底盒中；模块头色轨+36 dp图标盒+15 sp标题；复杂控件独起一行。新增8枚本地矢量，保留全部功能、控件、持久化键和权限逻辑。
 - **验证**：新增 `Round6UXTests.cs` 6组，`dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release --nologo` 退出0，**RESULT passed=87 failed=0**（原81继续通过）。Release增量构建退出0，**0 errors / 112 warnings**，约1:14.29。归档 `dist/android/CheckinHub-1.0.22.apk` **18,151,981 bytes**，SHA-256 `15d9b05987206a1c58c9f9833154b33dc38e8492e57df31686928fce8e4f4bef`，与 Signed 输出一致；aapt2 code24/name1.0.22/min24/target&compile36，ABI arm64-v8a+x86_64；apksigner v2/v3 true，同正式证书 `7f9e5d08…f0d4`。打包后前景与源字节相同，aapt2重压的单色层各密度解码RGBA逐像素相等。
+- **正式发布回验（2026-12-25）**：正式源码 `4f2d8a21c635221c19cb38bbb83c2379d96377de` 推至 main，annotated tag `v1.0.22` 对象 `0b35a574d8890efaaa2da6b472b3681a9e7a477b` 指向该提交。公开 GitHub Release id **497371264**，非 draft/pre，published_at `2026-12-25T13:51:07Z`，唯一 APK 资产 id **940870197**、state `uploaded`、18,151,981 字节、API digest 与归档及回下载 SHA-256 `15d9b05987206a1c58c9f9833154b33dc38e8492e57df31686928fce8e4f4bef` 一致；回下载包与归档/Signed 两次 `cmp` 逐字节一致，对回下载包重跑 aapt2（versionCode24 / 1.0.22、min24、target/compile36、arm64-v8a+x86_64）与 apksigner（退出0、v2/v3 true、同正式证书）通过。详见发布说明正式发布与回验节。
 - **边界**：无模拟器或连接真机，未做本轮设备截图、帧率/功耗/厂商桌面蒙版/触控手感实测；未真实账号在线；应用内通知/权限未真机验证。原始数据和状态语义未改，详见发布说明。
 
 ## 1.0.21（versionCode 23）— 用户视角提示降噪、预告后置与自然时间
