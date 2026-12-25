@@ -169,8 +169,7 @@ public partial class MainActivity
         var summaryView = UiKit.Text(this, summary, 11.5f, Palette.Text2);
         summaryView.SetLineSpacing(0, 1.35f);
         summaryView.SetPadding(0, UiKit.Dp(2), 0, 0);
-        summaryView.SetMaxLines(2);
-        summaryView.Ellipsize = TextUtils.TruncateAt.End;
+        // 摘要（社区、游戏进度、账号状态等）可自然换行，保留所有信息而不是两行截断。
         info.AddView(summaryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         parent.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
@@ -353,18 +352,20 @@ public partial class MainActivity
         var server = role.Server?.Trim() ?? string.Empty;
         var uid = role.Uid?.Trim() ?? string.Empty;
         var serverUid = string.Join(" ", new[] { server, uid }.Where(p => !string.IsNullOrWhiteSpace(p)));
-        var primary = role.Selected ? Palette.Text : Palette.Text3;
+        var primary = role.Selected ? Palette.Text : Palette.Text2;
         var secondary = role.Selected ? Palette.Text2 : Palette.Text3;
 
-        // 样式 A：三行「原神」/「多多看书」/「官服 UID」；样式 B：两行「原神 多多看书」/「官服 UID」。
-        // 行高仍保持 ≥ 48dp，勾选框与整行均可点击，不缩小触控区域。
+        // 详细默认用大图标跨三行；紧凑仍保留同一图标主体（38dp），不把头名信息挤在图标右侧第一行。
         var threeLine = _roleLayout != "b";
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
-        row.SetMinimumHeight(UiKit.Dp(threeLine ? 64 : 56));
-        row.SetPadding(UiKit.Dp(38), UiKit.Dp(6), UiKit.Dp(12), UiKit.Dp(6));
+        row.SetMinimumHeight(UiKit.Dp(threeLine ? 86 : 70));
+        row.SetPadding(UiKit.Dp(30), UiKit.Dp(7), UiKit.Dp(12), UiKit.Dp(7));
         row.Clickable = true;
-        row.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 0), Palette.InkAlpha(12), 0);
+        row.Focusable = true;
+        var bounds = UiKit.RoundRect(role.Selected ? Palette.AccentSoft : Color.Transparent, 14,
+            role.Selected ? Palette.LineTint(38) : Color.Transparent, 1);
+        row.Background = UiKit.Ripple(bounds, Palette.InkAlpha(14), 14);
 
         var check = new CheckBoxView(this);
         check.SetMotion(_motionEnabled);
@@ -372,26 +373,45 @@ public partial class MainActivity
         row.AddView(check);
 
         var key = GameCatalog.IconKeyFor(role.Game, role.GameKey);
-        row.AddView(new GameIconView(this, key, 18));
+        var iconSize = threeLine ? 46f : 38f;
+        var icon = new GameIconView(this, key, iconSize);
+        row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(iconSize), UiKit.Dp(iconSize)) { LeftMargin = UiKit.Dp(6) });
 
         var lines = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        lines.SetPadding(UiKit.Dp(8), 0, 0, 0);
+        lines.SetPadding(UiKit.Dp(11), 0, 0, 0);
 
-        // 所有角色行统一分行：游戏名 / 角色名 / 区服与 UID（等宽、可复制），不把两段信息塞进一行。
-        var game = Hierarchy.Truncate(UiKit.Text(this, gameName, 13f, primary, bold: true));
-        lines.AddView(game, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        if (!string.IsNullOrWhiteSpace(roleName))
+        if (threeLine)
         {
-            var nameLine = Hierarchy.Truncate(UiKit.Text(this, roleName, 12f, secondary));
-            nameLine.SetPadding(0, UiKit.Dp(1), 0, 0);
-            lines.AddView(nameLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            // 游戏 / 角色 / 区服与 UID 各司其职；大图标在左侧贯穿三行，后两行不再对着一块空白。
+            var game = UiKit.Text(this, gameName, 13f, primary, bold: true);
+            game.SetLineSpacing(0f, 1.2f);
+            lines.AddView(game, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            if (!string.IsNullOrWhiteSpace(roleName))
+            {
+                var nameLine = UiKit.Text(this, roleName, 13f, secondary, bold: role.Selected);
+                nameLine.SetLineSpacing(0f, 1.22f);
+                nameLine.SetPadding(0, UiKit.Dp(3), 0, 0);
+                lines.AddView(nameLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            }
+            if (!string.IsNullOrWhiteSpace(serverUid))
+            {
+                var serverLine = BuildUidCopyLine(serverUid, uid, gameName, 11f);
+                serverLine.SetPadding(0, UiKit.Dp(4), 0, 0);
+                lines.AddView(serverLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            }
         }
-
-        if (!string.IsNullOrWhiteSpace(serverUid))
+        else
         {
-            var serverLine = BuildUidCopyLine(serverUid, uid, gameName, 10.5f);
-            serverLine.SetPadding(0, UiKit.Dp(1), 0, 0);
-            lines.AddView(serverLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            // 紧凑两行：游戏与角色同一行但可换行；区服/UID 独立下一行。图标仍覆盖两行高度。
+            var titleLine = UiKit.Text(this, string.IsNullOrWhiteSpace(roleName) ? gameName : gameName + " · " + roleName, 13f, primary, bold: true);
+            titleLine.SetLineSpacing(0f, 1.22f);
+            lines.AddView(titleLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            if (!string.IsNullOrWhiteSpace(serverUid))
+            {
+                var serverLine = BuildUidCopyLine(serverUid, uid, gameName, 12.5f);
+                serverLine.SetPadding(0, UiKit.Dp(5), 0, 0);
+                lines.AddView(serverLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            }
         }
 
         row.AddView(lines, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));

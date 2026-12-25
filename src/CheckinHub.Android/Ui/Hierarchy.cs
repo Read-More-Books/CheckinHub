@@ -52,24 +52,29 @@ public static class Hierarchy
     {
         var header = new LinearLayout(context) { Orientation = Orientation.Horizontal };
         header.SetGravity(GravityFlags.CenterVertical);
-        header.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(8));
+        header.SetPadding(UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(11));
+
+        // R13：模块用一条细色标 + 更大的着色图标 + 主标题明确分区，扫一眼就知道自己在哪一组。
+        var rail = new View(context);
+        rail.SetBackgroundColor(accent);
+        header.AddView(rail, new LinearLayout.LayoutParams(UiKit.Dp(3), UiKit.Dp(32)) { RightMargin = UiKit.Dp(10) });
 
         var box = new FrameLayout(context);
-        box.Background = UiKit.RoundRect(Soft(accent), 10, Border(accent), 1);
-        var icon = UiKit.Icon(context, iconRes, 16, accent);
-        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { Gravity = GravityFlags.Center });
-        header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(30), UiKit.Dp(30)));
+        box.Background = UiKit.RoundRect(Soft(accent), 12, Border(accent), 1);
+        var icon = UiKit.Icon(context, iconRes, 18, accent);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { Gravity = GravityFlags.Center });
+        header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)));
 
         var col = new LinearLayout(context) { Orientation = Orientation.Vertical };
-        col.SetPadding(UiKit.Dp(10), 0, 0, 0);
-        var titleView = UiKit.Text(context, title, GroupTitleSize, Palette.Text, bold: true);
+        col.SetPadding(UiKit.Dp(11), 0, 0, 0);
+        var titleView = UiKit.Text(context, title, 15f, Palette.Text, bold: true);
         titleView.Ellipsize = TextUtils.TruncateAt.End;
         col.AddView(titleView);
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var sub = UiKit.Text(context, subtitle!, DescriptionSize, Palette.Text2);
+            var sub = UiKit.Text(context, subtitle!, 12f, Palette.Text2);
             sub.SetLineSpacing(0, 1.35f);
-            sub.SetPadding(0, UiKit.Dp(2), 0, 0);
+            sub.SetPadding(0, UiKit.Dp(3), 0, 0);
             col.AddView(sub);
         }
 

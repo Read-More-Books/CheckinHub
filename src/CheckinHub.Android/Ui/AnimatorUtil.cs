@@ -458,7 +458,7 @@ public static class AnimatorUtil
 /// 同 docs/design/app-icon-v4 的几何（108 viewBox）。静态 Path/Paint，OnDraw 不分配对象；无渐变、无模糊、无多层绘制。
 /// 供启动帧、落定印章、空状态共用。参数保持旧签名的兼容性：frameProgress=松墨叶进度，settleProgress=朱砂叶进度，barProgress=中心留白进度。
 /// </summary>
-public static class DaymarkArt
+internal static class DaymarkArtLegacyV4
 {
     private static readonly Color Paper = Color.Rgb(243, 233, 215);
     private static readonly Color Pine = Color.Rgb(20, 61, 53);
@@ -536,3 +536,102 @@ public static class DaymarkArt
         canvas.Restore();
     }
 }
+
+/// <summary>
+/// v5「双签落印 / Two slips, one settled day」：多款游戏的每日打卡被归整为两枚错叠的日签，后签朱砂、前签松墨，一枚暖纸对勾是今日落定的印。
+/// 比 v4 的叶形更强地指向 CheckinHub 的多来源汇整与签到；纯色平涂、同 docs/design/app-icon-v5 的 108 几何。
+/// 参数：frameProgress=后签滑入；settleProgress=前签入位；barProgress=对勾落笔；bloomAlpha 保留旧调用兼容。
+/// 静态 Paint/RectF；OnDraw 不分配对象。所有进度为 0..1，默认 1 是完整终态（印章/空状态共用）。
+/// </summary>
+public static class DaymarkArt
+{
+    private static readonly Color Paper = Color.Rgb(243, 233, 215);
+    private static readonly Color Pine = Color.Rgb(20, 61, 53);
+    private static readonly Color Seal = Color.Rgb(200, 75, 49);
+    private static readonly Paint Fill = new(PaintFlags.AntiAlias);
+    private static readonly Paint Ink = new(PaintFlags.AntiAlias)
+    {
+        StrokeWidth = 9.5f,
+    };
+    private static readonly RectF TileRect = new(8f, 8f, 100f, 100f);
+    private static readonly RectF SlipRect = new();
+    private const float RearX = 47.7f;
+    private const float FrontX = 62.4f;
+    private const float StartX = 48.8f;
+    private const float StartY = 54.9f;
+    private const float ElbowX = 57.8f;
+    private const float ElbowY = 64.0f;
+    private const float EndX = 75.6f;
+    private const float EndY = 43.8f;
+
+    static DaymarkArt()
+    {
+        Ink.SetStyle(Paint.Style.Stroke);
+        Ink.StrokeJoin = Paint.Join.Round;
+        Ink.StrokeCap = Paint.Cap.Round;
+    }
+
+    private static Color At(Color color, float alpha)
+        => Color.Argb((int)(255f * Math.Clamp(alpha, 0f, 1f)), color.R, color.G, color.B);
+
+    private static void DrawSlip(Canvas canvas, float cx, float side, float radius, Color color, float alpha)
+    {
+        if (alpha <= 0.001f)
+            return;
+        canvas.Save();
+        canvas.Rotate(45f, cx, 54f);
+        SlipRect.Set(cx - side / 2f, 54f - side / 2f, cx + side / 2f, 54f + side / 2f);
+        Fill.SetShader(null);
+        Fill.SetStyle(Paint.Style.Fill);
+        Fill.Color = At(color, alpha);
+        canvas.DrawRoundRect(SlipRect, radius, radius, Fill);
+        canvas.Restore();
+    }
+
+    private static void DrawCheck(Canvas canvas, float progress, float alpha)
+    {
+        if (progress <= 0.001f)
+            return;
+        Ink.Color = At(Paper, alpha);
+        if (progress <= 0.5f)
+        {
+            var t = progress * 2f;
+            canvas.DrawLine(StartX, StartY, StartX + (ElbowX - StartX) * t, StartY + (ElbowY - StartY) * t, Ink);
+            return;
+        }
+        canvas.DrawLine(StartX, StartY, ElbowX, ElbowY, Ink);
+        var second = (progress - 0.5f) * 2f;
+        canvas.DrawLine(ElbowX, ElbowY, ElbowX + (EndX - ElbowX) * second, ElbowY + (EndY - ElbowY) * second, Ink);
+    }
+
+    /// <summary>在当前 Canvas 已换算的 108 单位坐标中绘制完整品牌，所有阶段都有确定性终态。</summary>
+    public static void Draw(Canvas canvas, float cx, float cy, float visibleSize, float alpha = 1f, float scale = 1f,
+        float frameProgress = 1f, float barProgress = 1f, float settleProgress = 1f, float bloomAlpha = 1f)
+    {
+        if (visibleSize <= 0f || alpha <= 0f || scale <= 0f)
+            return;
+        var a = Math.Clamp(alpha, 0f, 1f);
+        var rear = Math.Clamp(frameProgress, 0f, 1f);
+        var front = Math.Clamp(settleProgress, 0f, 1f);
+        var check = Math.Clamp(barProgress, 0f, 1f);
+        var u = visibleSize / 108f;
+        canvas.Save();
+        canvas.Translate(cx, cy);
+        canvas.Scale(scale, scale);
+        canvas.Translate(-visibleSize / 2f, -visibleSize / 2f);
+        canvas.Scale(u, u);
+
+        // 同一张暖纸票底；图稿用绝对 108 坐标，与 tools/icon_v5.py 的裁切和几何一一对应。
+        Fill.SetShader(null);
+        Fill.SetStyle(Paint.Style.Fill);
+        Fill.Color = At(Paper, a);
+        canvas.DrawRoundRect(TileRect, 23f, 23f, Fill);
+
+        // 朱砂后签先从左侧滑入，松墨前签随后从右侧压上；滑入只移动 10 单位，克制不弹跳。
+        DrawSlip(canvas, RearX - (1f - rear) * 10f, 55f, 12.5f, Seal, a * Math.Clamp(rear * 3f, 0f, 1f));
+        DrawSlip(canvas, FrontX + (1f - front) * 10f, 52f, 11.5f, Pine, a * Math.Clamp(front * 3f, 0f, 1f));
+        DrawCheck(canvas, check, a);
+        canvas.Restore();
+    }
+}
+

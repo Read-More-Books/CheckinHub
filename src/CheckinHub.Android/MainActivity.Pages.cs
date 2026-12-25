@@ -1344,11 +1344,54 @@ public partial class MainActivity
         return group;
     }
 
+    /// <summary>R13：每个设置项都有与其含义相关的图标；不以随机装饰填充「全是文字」的页面。</summary>
+    private static (int Icon, Color Tint) SettingGlyphFor(string title)
+    {
+        return title switch
+        {
+            "启动时自动签到" => (Resource.Drawable.ic_checkin, Palette.Accent),
+            "启动时校验登录状态" => (Resource.Drawable.ic_check_circle, Palette.Sky),
+            "签到完成后提示" => (Resource.Drawable.ic_info_circle, Palette.Accent),
+            "显示未开放活动" => (Resource.Drawable.ic_eye, Palette.Violet),
+            "界面动效" => (Resource.Drawable.ic_motion, Palette.Violet),
+            "触感反馈" => (Resource.Drawable.ic_vibrate, Palette.Violet),
+            "打开 App 自动刷新" or "后台刷新" => (Resource.Drawable.ic_refresh, Palette.Sky),
+            "回前台自动刷新" => (Resource.Drawable.ic_history, Palette.Sky),
+            "后台周期" => (Resource.Drawable.ic_history, Palette.Sky),
+            "缓存有效期" => (Resource.Drawable.ic_lock, Palette.Sky),
+            "满体提醒" or "体力已满通知" => (Resource.Drawable.ic_bolt, Palette.Warning),
+            "提前提醒" or "精确闹钟" => (Resource.Drawable.ic_alarm, Palette.Warning),
+            "夜间免打扰" or "免打扰时段" => (Resource.Drawable.ic_moon, Palette.Violet),
+            "活动到期提醒" or "提前天数" => (Resource.Drawable.ic_calendar_check, Palette.Warning),
+            "活动即将结束通知" => (Resource.Drawable.ic_alarm, Palette.Warning),
+            "通知权限" => (Resource.Drawable.ic_phone, Palette.Info),
+            "后台运行" => (Resource.Drawable.ic_settings, Palette.Info),
+            "自动检查更新" => (Resource.Drawable.ic_refresh, Palette.Info),
+            "仅 Wi-Fi 下载" => (Resource.Drawable.ic_wifi, Palette.Info),
+            "检查更新" => (Resource.Drawable.ic_download, Palette.Info),
+            "凭据保护" => (Resource.Drawable.ic_key, Palette.Success),
+            "关于" => (Resource.Drawable.ic_info_circle, Palette.Success),
+            _ when title.EndsWith("渠道", StringComparison.Ordinal) => (Resource.Drawable.ic_alert_triangle, Palette.Info),
+            _ => (Resource.Drawable.ic_settings, Palette.Text2),
+        };
+    }
+
+    private FrameLayout BuildSettingGlyph(string title, float sizeDp = 34f)
+    {
+        var visual = SettingGlyphFor(title);
+        var box = new FrameLayout(this);
+        box.Background = UiKit.RoundRect(Hierarchy.Soft(visual.Tint), 10, Hierarchy.Border(visual.Tint), 1);
+        var icon = UiKit.Icon(this, visual.Icon, 18f, visual.Tint);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { Gravity = GravityFlags.Center });
+        box.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
+        return box;
+    }
+
     private void AddSettingRow(LinearLayout group, string title, string description, View trailing)
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
-        row.SetMinimumHeight(UiKit.Dp(62));
+        row.SetMinimumHeight(UiKit.Dp(68));
         row.SetPadding(UiKit.Dp(14), UiKit.Dp(13), UiKit.Dp(12), UiKit.Dp(13));
 
         // 可交互项（开关 / 按钮 / 选择器）保留控件形态；纯展示项使用 Badge，不伪装成可点击行。
@@ -1356,12 +1399,14 @@ public partial class MainActivity
         if (interactive)
             row.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 0), Palette.InkAlpha(10), 0);
 
+        row.AddView(BuildSettingGlyph(title), new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34)) { RightMargin = UiKit.Dp(11) });
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        var titleView = Hierarchy.Truncate(UiKit.Text(this, title, Hierarchy.ItemTitleSize, Palette.Text, bold: true));
+        var titleView = UiKit.Text(this, title, Hierarchy.ItemTitleSize, Palette.Text, bold: true);
+        titleView.SetLineSpacing(0f, 1.24f);
         col.AddView(titleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var desc = UiKit.Text(this, description, Hierarchy.DescriptionSize, Palette.Text2);
         desc.SetLineSpacing(0, 1.4f);
-        desc.SetPadding(0, UiKit.Dp(3), 0, 0);
+        desc.SetPadding(0, UiKit.Dp(4), 0, 0);
         col.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         row.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (trailing.LayoutParameters is LinearLayout.LayoutParams existingLp)

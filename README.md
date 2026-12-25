@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
 ```
 
-产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.0.21 的本地归档为 `dist\android\CheckinHub-1.0.21.apk`，GitHub Release 资产从该归档上传。
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.0.22 的本地归档为 `dist\android\CheckinHub-1.0.22.apk`，GitHub Release 资产从该归档上传。
 
 Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
 
@@ -113,26 +113,26 @@ dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 - Release 证书为自用 RSA 4096 / SHA384withRSA，有效期 10000 天，SHA-256 指纹：`7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`。
 - **这是自用签名，公开仓库不介意公开密钥与口令**；它不是发布级保密凭据，请勿用于其他项目。把密钥放进仓库是为了任何机器 clone 后都能构建出证书一致的 APK，保证后续覆盖安装与应用内更新。
 - 应用内自动更新（`Platform/AutoUpdater.cs`）在运行时比较「当前安装证书」与「下载 APK 证书」的 SHA-256，**没有硬编码旧证书指纹**，因此换用 `release.keystore` 后，1.0.15 及后续版本之间的自动更新校验会正常工作。
-- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 1.0.21。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
-- **从 1.0.15–1.0.20 升级到当前 1.0.21**：沿用同一把 `release.keystore` 与同包名，可直接覆盖手动安装 `CheckinHub-1.0.21.apk`，无需卸载，应用数据保留。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。1.0.21 保留 1.0.18 的独立卡池、Motion v3、原创 launcher 图标与 1.0.19/1.0.20 的真实数据解析和诚实展示；本版从用户角度清理提示：将即将开始的活动/卡池排后，去掉派遣等行内的“读取到/接口字段”式系统播报，今日只显示时刻、明日用“明日”，并统一清理其他冗长日期、重复状态和错误话术。详见 [1.0.21 发布说明](docs/release-notes-1.0.21.md) 与 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；更早的证据见 [1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
+- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 1.0.22。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
+- **从 1.0.15–1.0.21 升级到当前 1.0.22**：沿用同一把 `release.keystore` 与同包名，可直接覆盖手动安装 `CheckinHub-1.0.22.apk`，无需卸载，应用数据保留。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。1.0.22 以用户视角重做加载页：原创「双签落印」图标真正居中、有克制的合成与等待动效；多条派遣/招募默认折叠显示总数，展开看详情；到期摘要按游戏直接说几项并将明细折叠；放大角色行图标、资源与活动信息分层可换行；设置为每个语义项加上图标并强化模块头。同时保留 1.0.21 的文案降噪、自然时间、预告后置与真实数据解析边界。详见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)；历史证据见 [1.0.21 发布说明](docs/release-notes-1.0.21.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
 
 构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile dist\android\CheckinHub-1.0.21.apk
+keytool -printcert -jarfile dist\android\CheckinHub-1.0.22.apk
 ```
 
 也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.0.21.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.0.22.apk
 ```
 
 **4. 下载页与安装指引**
 
 - 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
-- 当前 1.0.21 Release 说明：[docs/release-notes-1.0.21.md](docs/release-notes-1.0.21.md)；提示降噪、时间/排序前后对照与验证边界见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)。1.0.18 的设计规范 [动效 v3](docs/design/motion-v3/README.md) 与 [图标 v4](docs/design/app-icon-v4/README.md) 仍适用；1.0.19 的逐项解析、证据与 1.0.20 的集成边界修复保留说明见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。
+- 当前 1.0.22 Release 说明：[docs/release-notes-1.0.22.md](docs/release-notes-1.0.22.md)；本版加载页、分组、排版与设置的依据、验证和未实测边界见该说明，图标设计、形状与程序预览见 [图标 v5](docs/design/app-icon-v5/README.md)。1.0.21 的提示降噪、时间/排序见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析、证据与集成边界修复保留见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。
 - 1.0.21 已正式发布：公开 Release id **497334596**，唯一资产 `CheckinHub-1.0.21.apk` 的 asset id **940681323**、state `uploaded`、18,040,820 字节（约 17.21 MiB），API digest 与回下载实测 SHA-256 均为 `6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`；与本地归档和同一把 `release.keystore` 的 Signed 输出逐字节一致，回下载包重跑 v2/v3 验签通过。发布提交 `c2de38f2`、tag 对象 `888c474c`，元数据、源码/标签关系与回验范围见 [发布说明](docs/release-notes-1.0.21.md)。
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。

@@ -649,13 +649,24 @@ public partial class MainActivity
     private void AddSettingContent(LinearLayout group, string title, string description, View content)
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        row.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
-        row.AddView(UiKit.Text(this, title, 14f, Palette.Text, bold: true));
-        var desc = UiKit.Text(this, description, 12f, Palette.Text3);
-        desc.SetLineSpacing(0, 1.45f);
-        desc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(9));
-        row.AddView(desc);
-        row.AddView(content);
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(13), UiKit.Dp(14), UiKit.Dp(12));
+        var heading = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        heading.SetGravity(GravityFlags.CenterVertical);
+        heading.AddView(BuildSettingGlyph(title, 32f), new LinearLayout.LayoutParams(UiKit.Dp(32), UiKit.Dp(32)) { RightMargin = UiKit.Dp(11) });
+        var words = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var titleView = UiKit.Text(this, title, 14f, Palette.Text, bold: true);
+        titleView.SetLineSpacing(0f, 1.24f);
+        words.AddView(titleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var desc = UiKit.Text(this, description, 12f, Palette.Text2);
+        desc.SetLineSpacing(0, 1.42f);
+        desc.SetPadding(0, UiKit.Dp(4), 0, 0);
+        words.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        heading.AddView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        row.AddView(heading);
+        var controls = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        controls.SetPadding(0, UiKit.Dp(11), 0, 0);
+        controls.AddView(content);
+        row.AddView(controls);
         group.AddView(row);
         group.AddView(UiKit.Divider(this));
     }

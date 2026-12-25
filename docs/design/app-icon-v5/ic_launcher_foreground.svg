@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024">
+  <title>CheckinHub 双签落印 / Two Slips, One Settled Day</title>
+  <desc>Original launcher mark for a multi-game check-in hub: a vermilion rear day slip slides behind a pine front slip; one warm-paper check is stamped on top. Flat ink only.</desc>
+  <g>
+    <!-- rear day slip -->
+    <rect x="28.988" y="33.65" width="40.7" height="40.7" rx="9.25" fill="#C84B31" transform="rotate(45 49.338 54)"/>
+    <!-- front day slip -->
+    <rect x="40.976" y="34.76" width="38.48" height="38.48" rx="8.51" fill="#143D35" transform="rotate(45 60.216 54)"/>
+  </g>
+  <path d="M 50.152,54.666 L 56.812,61.4 L 69.984,46.452" fill="none" stroke="#F3E9D7" stroke-width="7.03" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
