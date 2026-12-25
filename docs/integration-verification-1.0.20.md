@@ -1,10 +1,10 @@
 # CheckinHub 1.0.20（versionCode 22）集成验证与发布记录
 
-> 状态（2026-12-24 UTC）：l-4 已完成离线集成修复与取证；发布经理 cd-l-2-e8c68c 在相同版本上独立复验并完成正式发布闭环，**最终验收由主会话记录**。本文只陈述实际跑过的命令、输出和核查边界。没有真机/模拟器、真实账号会话或线上认证请求；离线回归不等同实机或线上实测。
+> 状态（2026-12-25 回验补记）：l-4 已完成离线集成修复与取证；前发布执行者已推送正式文档/源码提交并创建 annotated tag、GitHub Release 与公开资产，但其末轮因 `ACCOUNT_QUOTA / HTTP 402` 异常中止，不能按完成验收。原员工 cd-l-3-a98d73 复用接管后独立完成匿名回下载、APK 验包、旧版 API 回读与本回验文档补丁；**最终验收仍由主会话记录**。本文只陈述实际跑过的命令、输出和核查边界。没有真机/模拟器、真实账号会话或线上认证请求；离线回归不等同实机或线上实测。
 
 ## 1. 基线、职责与结论摘要
 
-- 集成切片：spec-v5 的 l-4「总控集成与最终验收」；该员工只执行离线集成取证，不读取或改写全局简报，不自称主会话验收。发布闭环由原员工 l-2 承接本任务切片，不新增功能。
+- 集成切片：spec-v5 的 l-4「总控集成与最终验收」；该员工只执行离线集成取证，不读取或改写全局简报，不自称主会话验收。发布闭环先由 l-2 承接，其配额异常后的第 2 轮由原员工 l-3 复用接管并补齐核验，不新增功能。
 - 起点：`main` / `d942225b5884a8dc2fce18f003d139ce91b62faf`。历史提交链保留：f69511d（l-3，v1.0.18）→ 0f72ab6（l-2，v1.0.19）→ d942225。未改写历史 tag、Release、资产或旧发布说明。
 - l-4 在以上两批产物之上修复独立探针查出的两处数据诚实性缺陷，新增 3 组集成回归，将版本升为 **1.0.20 / versionCode 22**，clean Release 构建并归档至 `dist/android/CheckinHub-1.0.20.apk`。其交接时改动尚未提交；正式提交、推送、tag、Release 与下载页由本阶段完成。发布经理没有修改 l-4 的产品源码、测试、资源或 APK，仅正式化文档与发布引用。
 - **结论边界**：离线可验证范围内，两批产物兼容；两处缺陷已修复且回归通过；归档 APK 与当次正式签名输出逐字节一致，包身份和 v2/v3 同证书可验证。**本记录不证明真机 UI/动效、真实账号线上字段、应用内更新或所有账号端到端已验收。**
@@ -78,4 +78,12 @@
 
 ## 5. 交付与验收状态
 
-l-4 交接的离线集成缺陷、3 组回归、归档与构建证据已由本文 `2–`3 留痕；正式提交、tag、Release、匿名下载及旧版本 API 保留由发布后独立核验追加于下。主会话按本次 [release-docs]、[public-release]、[apk-integrity]、[evidence-boundaries] 逐项核对；员工不自行把任务标为验收通过。
+l-4 交接的离线集成缺陷、3 组回归、归档与构建证据已由本文 `2–3` 留痕。发布后独立核验（2026-12-25，cd-l-3-a98d73）如下：
+
+- **源码、标签与文档**：正式发布提交 `980a20f488263c5c46601c556b73d3ac6f261075` 已在 `origin/main` 与远端一致；annotated tag `v1.0.20` 对象 `d31c590b23f64882b2ef8c0a058bc82fe6a6c31c`，`git cat-file -t v1.0.20` 为 `tag`，解引用到该发布提交。本次回验只追加文档补丁，不改产品源码、APK 或已发布 tag；文档补丁成为其后 `main` 的提交，保留真实先后关系。
+- **公开 Release 与资产**：认证 REST API 回读 Release numeric id **496280009**（node `RE_kwDOWTPAn84dlKHJ`），`tag_name=v1.0.20`，`draft=false`、`prerelease=false`、`target_commitish=main`、`published_at=2026-12-24T15:21:12Z`；`/releases/latest` 返回同一 id/tag；[公开 Release 页面](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.20)无认证访问 HTTP 200。唯一资产 id **935219448**（node `RA_kwDOWTPAn843vlD4`），`CheckinHub-1.0.20.apk`、`state=uploaded`、`application/vnd.android.package-archive`、**18,028,532 bytes**，API digest `sha256:e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`。
+- **匿名回下载与独立复验**：无认证读取 `https://github.com/Read-More-Books/CheckinHub/releases/download/v1.0.20/CheckinHub-1.0.20.apk`；慢速公网链路上先探明 HTTP 206 与 `Content-Range: bytes 0-1023/18028532`，再以九个公开 Range 分段下载按序拼接。回下载最终 18,028,532 bytes、SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`；与本地归档、Signed 构建输出的 `cmp` 均退出 0。对回下载文件重跑 `aapt2 dump badging` 退出 0：versionCode 22 / versionName 1.0.20 / minSdk24 / target及compile36 / arm64-v8a 与 x86_64；`apksigner verify --verbose --print-certs` 退出 0：Verifies、v2/v3 true、单签名者 CN=CheckinHub,RSA4096，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`。
+- **旧版保留**：认证 API 回读 v1.0.19 Release id **496247875**、asset id **935087507**（18,028,532 bytes、digest `sha256:b95f858b…d093533e7`、uploaded）；v1.0.18 Release id **496213032**、asset id **934940421**（18,016,244 bytes、digest `sha256:466952cd…1f0a456`、uploaded）；均 `draft=false`、`prerelease=false`，本地旧归档哈希与各自 digest 一致。
+- **复跑与边界**：接管后复跑 `dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release` 与 `dotnet run --project build/l4-evidence/probe/L4Probe.csproj -c Release --no-build -- tests/CheckinHub.Tests/Fixtures`，退出 0，分别 `RESULT passed=73 failed=0`、`PROBE RESULT passed=153 failed=0`。未重跑 Android clean/Release，沿用 l-4 同归档 clean 构建日志（0 errors/114 warnings）与产物哈希/cmp；接管未修改产品源码或重建 APK。测试与探针是离线证据，不是实机或真实账号测试。
+
+主会话按本次 [release-docs]、[public-release]、[apk-integrity]、[evidence-boundaries] 逐项核对；员工不自行把任务标为验收通过。完整公开证据见 [1.0.20 发布说明](release-notes-1.0.20.md)。

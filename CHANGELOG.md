@@ -6,7 +6,8 @@
 
 - **ZZZ 悬赏**：仅可用整数 num≥0、total>0 才展示比例；缺失/null/非数字/负数/小数/溢出不再造 `0/8000` 等进度。非对象根按实际形状说明，不再误称 null。新增 `Round4IntegrationRegressionTests` 防回归。
 - **方舟 hire 文案**：refreshCount 无效但 completeWorkTime 已返回且过期时，如实说已过待重新同步，不再说“未返回有效时间”；缺失/无效、未来时间分别保留。
-- **验证与发布**：修复前独立探针 105 passed / 26 failed → 修复后 153 passed / 0 failed；最终全量测试 73 passed / 0 failed（发布独立复跑同结果）；clean Release 构建 0 errors / 114 warnings。归档 `dist/android/CheckinHub-1.0.20.apk` 为 18,028,532 bytes，SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`，与当次 Signed 输出逐字节一致；公开回下载核验同哈希，apksigner Verifies v2/v3，aapt2 versionCode22/versionName1.0.20。正式 Release 元数据与旧版保留的 API 回读见发布说明。未上真机、未用真实账号；离线证据不等同实机或线上认证。
+- **验证与发布**：修复前独立探针 105 passed / 26 failed → 修复后 153 passed / 0 failed；接管后复跑全量 `RESULT passed=73 failed=0`、独立探针 `PROBE RESULT passed=153 failed=0`（均退出 0），两者均为离线证据。l-4 clean Release 构建 0 errors / 114 warnings；候选归档 `dist/android/CheckinHub-1.0.20.apk` 为 18,028,532 bytes，SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`，与当次 Signed 输出逐字节一致。接管未修改产品源码、未重建 APK。
+- **正式发布回验（2026-12-25）**：正式源码提交 `980a20f488263c5c46601c556b73d3ac6f261075` 已推 main；annotated tag `v1.0.20` 对象 `d31c590b23f64882b2ef8c0a058bc82fe6a6c31c` 解引用到该提交。公开 Release id **496280009**（node `RE_kwDOWTPAn84dlKHJ`）非 draft、非 prerelease、`/latest` 同 id，asset id **935219448**（node `RA_kwDOWTPAn843vlD4`）`CheckinHub-1.0.20.apk` state `uploaded`、18,028,532 bytes、API digest 同上。无认证公开 Range 回下载拼得同长度同 SHA-256，与归档、Signed `cmp` 均退出 0；对回下载 APK 重跑 `aapt2` 得 versionCode22/versionName1.0.20/min24/target及compile36/arm64-v8a 与 x86_64，`apksigner` 退出 0：Verifies、v2/v3 true、证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`。旧 v1.0.18/id496213032 与 v1.0.19/id496247875 仍非草稿、非预发行且资产 uploaded，本地旧归档哈希匹配。回验文档补丁晚于 tag、不移动已发布 tag，不改变资产；未上真机、未用真实账号，离线证据不等同实机或线上认证。详见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)。
 
 ## 1.0.19（versionCode 21）— 真实数据解析与诚实展示
 

@@ -133,7 +133,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-1.0.20.apk
 - 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
 - 当前 1.0.20 Release 说明：[docs/release-notes-1.0.20.md](docs/release-notes-1.0.20.md)；两处边界修复、发布证据与未实测边界见 [集成验证记录](docs/integration-verification-1.0.20.md)。1.0.18 的设计规范 [动效 v3](docs/design/motion-v3/README.md) 与 [图标 v4](docs/design/app-icon-v4/README.md) 仍适用；1.0.19 的逐项解析、证据与历史版本说明见 [1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版 [1.0.18 发布说明](docs/release-notes-1.0.18.md)、[1.0.17 发布说明](docs/release-notes-1.0.17.md) 与更早归档保留作历史记录，不替换旧资产。
-- 1.0.20 归档与公开资产 APK：18,028,532 字节（约 17.19 MiB），SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`；与同一把 `release.keystore` 签出的正式包一致，v2/v3 验证通过，详见发布说明。
+- 1.0.20 归档与公开资产 APK：18,028,532 字节（约 17.19 MiB），SHA-256 `e9c66ab0f09fa3459c582c3bdb6124b62c3ca80829ad08f37746e1bf769b02a6`；与同一把 `release.keystore` 签出的正式包一致，v2/v3 验证通过。[公开 Release](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.20) id `496280009`、asset id `935219448`，`uploaded`、非草稿非预发行且为 latest；2026-12-25 无认证回下载得到相同长度与 SHA-256，与归档和 Signed 输出逐字节一致，对回下载文件重跑 aapt2（versionCode22/versionName1.0.20）与 apksigner（v2/v3 true、同正式证书）通过，详见 [发布说明](docs/release-notes-1.0.20.md)。正式源码提交 `980a20f` 由 annotated tag `v1.0.20` 指向；回验文档补丁在其后提交，不移动 tag、不改资产。
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 
