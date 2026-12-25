@@ -169,6 +169,7 @@
         <li><strong>提示说人话，不再像系统日志。</strong>派遣只显示角色、状态与时间，不再出现“读取到 X 条”“status=Ongoing”“remained_time=…”；其他界面的重复计数、接口字段名与冗长错误也统一改写。无法获取、数据过期、待同步等真实状态继续保留，内部诊断日志与复制日志的定位信息不受影响。</li>
         <li><strong>时间自然、短而准确。</strong>今日的绝对时刻仅显示 HH:mm，明日用“明日 HH:mm”，昨日用“昨日 HH:mm”；同年其他日期用“12月27日 HH:mm”，跨年才保留年份。按设备本地时区判断，跨午夜自动切换；真正有用的剩余时长继续保留，日志内部仍记完整毫秒时间。</li>
         <li><strong>验证事实：</strong>离线回归 81 passed / 0 failed（原 73 项中仅更新 2 条被新需求替代的期望，并新增 8 项 R12 时间/排序/文案/接线测试）。Release 构建 0 errors / 112 warnings；沿用 release.keystore 正式签名，apksigner v2/v3 通过，aapt2 为 versionCode 23 / versionName 1.0.21，证书与前正式版一致。1.0.20 的悬赏边界与返回但过期时间等修复继续保留。</li>
+        <li><strong>正式发布回验：</strong>GitHub Release <span class="mono">id 497334596</span> 已公开，非草稿、非预发行；唯一 APK 资产 <span class="mono">id 940681323</span>，state <span class="mono">uploaded</span>，18,040,820 字节，GitHub API digest 与上方 SHA-256 一致。回下载的资产与本地归档、Signed 输出逐字节一致，回下载包重跑 apksigner：v2/v3 通过，同正式证书。</li>
         <li><strong>证据边界：</strong>测试为注入时钟与代表性文案的离线回归，不登录、不访问真实账号、不代表真机像素/帧率实测。完整前后对照与接线见 <a href="https://github.com/Read-More-Books/CheckinHub/blob/main/docs/ux-copy-audit-1.0.21.md">1.0.21 用户文案审计</a> 与 <a href="https://github.com/Read-More-Books/CheckinHub/blob/main/docs/release-notes-1.0.21.md">1.0.21 发布说明</a>；同签名升级与旧版保留不变。</li>
       </ul>
     </div>

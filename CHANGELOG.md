@@ -9,6 +9,7 @@
 - **短时间**：新增 `UserTime`。设备本地时区，今日仅 `HH:mm`，明日 `明日 HH:mm`，昨日 `昨日 HH:mm`，同年其他日期 `M月D日 HH:mm`，仅跨年保留年份；不硬给纯日期补00:00。活动到期标签、卡池时刻、战绩截止、最近签到等统一；用户状态去秒但内部日志仍毫秒。
 - **验证**：`Round5UXTests.cs` 新增 8 项注入时钟/代表文案/排序/接线回归；旧73项中仅更新2条与新需求冲突的旧期望，其余保留。`dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release --nologo` 退出0，**RESULT passed=81 failed=0**；Release build退出0，**0 errors / 112 warnings**（增量构建，非clean）。归档 `dist/android/CheckinHub-1.0.21.apk` 18,040,820 bytes，SHA-256 `6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`，与 Signed 输出同哈希；aapt2 code23/name1.0.21/min24/target36，apksigner v2/v3 true、同正式证书。公开发布与回验补记见 [1.0.21 发布说明](docs/release-notes-1.0.21.md)。
 - **边界**：未真机/模拟器实测新文案渲染、未用真实账号；本次集中在 Android 呈现层，旧版本发布保留。详细证据与限制见发布说明，不把离线断言称实机验收。
+- **正式发布回验（2026-12-25）**：发布提交 `c2de38f2b7e0137969ee40da916a39950f161799` 已推 `origin/main`；annotated tag `v1.0.21` 对象 `888c474c4145fd52b8cfedb5b1fcf96424415f90` 解引用到该提交。公开 Release id **497334596** 非草稿、非预发行，`/releases/latest` 返回同一 id/tag；唯一资产 id **940681323**，名称 `CheckinHub-1.0.21.apk`，state `uploaded`，18,040,820 bytes，API digest `sha256:6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`。回下载 Release 资产的 SHA-256 与 API digest、本地归档及 Signed 输出一致，`cmp` 均退出0；对回下载包重跑 aapt2 得 code23/name1.0.21/min24/target及compile36、arm64-v8a/x86_64，apksigner 退出0：Verifies、v2/v3 true、同正式证书 `7f9e5d08…f0d4`。回验记录为发布后文档补丁，不移动 tag、不换包；未上真机、未用真实账号。
 
 ## 1.0.20（versionCode 22）— 正式发布 · 集成边界修复
 

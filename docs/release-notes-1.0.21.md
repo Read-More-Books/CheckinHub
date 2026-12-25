@@ -64,3 +64,15 @@
 - 没有真机/模拟器上的实际渲染截图、字体截断、点击命中、帧率或功耗测试；不能用离线字符串断言声称真机视觉已验收。新文案整体更短、时间为固定格式，但仍建议用户在真机实际查看。
 - 未登录真实游戏账号或访问实时认证接口；文案回归使用与适配器当前输出一致的具代表原始字符串及公开结构，无真实账号隐私数据。真实线上若返回全新的未知格式，保守兜底会显示“暂无法确认/请稍后刷新”，必要时在后续版本补规则，而不是泄漏原始字段。
 - 未测试应用内下载安装全链路、OEM 主题或不同系统语言/12小时制；本次显示统一24小时制HH:mm。未反汇编 AOT 证明每条新分支，仅源码构建、离线测试、签名包元数据与后续公开回验可核。
+
+## 正式发布与回验
+
+以下为 2026-12-25 完成发布后的实际核验。发布的 APK 就是上文同一归档，没有为发布重新构建、修改或换包。
+
+- **源码提交与 annotated tag**：正式源码提交 `c2de38f2b7e0137969ee40da916a39950f161799`（`feat(android): humanize daily info and move upcoming items last`）已推送 `origin/main`；annotated tag `v1.0.21` 的对象为 `888c474c4145fd52b8cfedb5b1fcf96424415f90`，解引用到上述提交。`git ls-remote origin refs/heads/main refs/tags/v1.0.21 refs/tags/v1.0.21^{}` 回读的 main 与 tag 目标均为 `c2de38f2b7e0137969ee40da916a39950f161799`，tag 对象为 `888c474c4145fd52b8cfedb5b1fcf96424415f90`。未移动旧 tag、未强推。
+- **GitHub Release**：REST API `/repos/Read-More-Books/CheckinHub/releases/latest` 实际返回 numeric id **497334596**、node id `RE_kwDOWTPAn84dpLlE`、tag `v1.0.21`、名称 `CheckinHub v1.0.21 — 清爽提示 · 预告后置 · 自然时间`，`draft=false`、`prerelease=false`、`target_commitish=main`、`published_at=2026-12-25T13:07:50Z`；仅一个资产。[公开 Release 页面](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.0.21)。
+- **已上传的公开资产**：asset id **940681323**（node id `RA_kwDOWTPAn844Eahr`），名称 `CheckinHub-1.0.21.apk`，`state=uploaded`，Content-Type `application/vnd.android.package-archive`，**18,040,820 bytes**，API digest **`sha256:6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`**。下载 URL：https://github.com/Read-More-Books/CheckinHub/releases/download/v1.0.21/CheckinHub-1.0.21.apk 。
+- **回下载、逐字节与哈希**：通过已登录的 GitHub CLI 按 Range 分片读取 GitHub 实际提供的 Release 资产并保存为本地回下载文件；这与 REST API 返回的 `size=18040820`、`digest=sha256:6915…475b` 一致。回下载文件实测 SHA-256 为 `6915f1a05e89f18f33730d031c120e2ae1482ab07aa353dd6dc1afe75c7a475b`，与 `dist/android/CheckinHub-1.0.21.apk` 和 `src/CheckinHub.Android/bin/Release/net10.0-android/com.checkinhub.app-Signed.apk` 分别 `cmp` 均为退出 0。此次下载走 GitHub API 认证传输，不声称完成了无认证 `curl` 的全量下载。
+- **对回下载 APK 独立重跑验包工具**：`aapt2 dump badging` 显示 `com.checkinhub.app`、versionCode **23**、versionName **1.0.21**、minSdkVersion **24**、targetSdkVersion 36，native-code `arm64-v8a`、`x86_64`。`apksigner verify --verbose --print-certs` 退出 **0**：`Verifies`，v2 scheme true、v3 scheme true（v1/v3.1/v4 false），单一签名者 `CN=CheckinHub, O=Read-More-Books, C=CN`，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`，与旧正式包一致。
+- **文档与资产的关系**：本回验记录与索引中的版本元数据是发布后的文档补丁，不修改产品源码、不重签或替换资产、不移动 `v1.0.21`（仍解引用到 `c2de38f`）。托管 Release 正文同步包含本记录；之后仅提交文档，资产保持同一 id/size/digest。
+- **仍属未验证**：上述仅证明发布元数据、下载内容完整性、包身份与签名；没有因此完成真机/模拟器渲染、真实游戏账号在线或应用内安装更新测试。
