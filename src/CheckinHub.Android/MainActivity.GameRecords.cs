@@ -1,4 +1,4 @@
-﻿using Android.Graphics;
+using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -60,7 +60,7 @@ public partial class MainActivity
         var token = _battleCts.Token;
         var generation = ++_battleGeneration;
         if (!silent)
-            SetStatus("正在读取深渊与战绩…");
+            SetStatus("正在获取深渊与战绩…");
         SyncAuroraState();
         UpdateStatusBar();
         if (!skipInitialRender && ShouldRenderDataPanels())
@@ -69,7 +69,7 @@ public partial class MainActivity
         {
             if (IsDestroyed || generation != _battleGeneration || !_battleLoading)
                 return;
-            _networkSlowNotice = "网络较慢，仍在读取深渊与战绩…";
+            _networkSlowNotice = "网络较慢，仍在获取深渊与战绩…";
             UpdateSlowStrip();
         }, 2000);
 
@@ -98,8 +98,8 @@ public partial class MainActivity
             {
                 var usable = _battleSnapshots.Count(s => s.HasAnyData);
                 SetStatus(usable > 0
-                    ? $"战绩已更新：{usable} 个角色 · {DateTime.Now:HH:mm:ss}"
-                    : "未读取到可用战绩数据");
+                    ? $"战绩已更新：{usable} 个角色 · {DateTime.Now:HH:mm}"
+                    : "暂时无法获取战绩数据");
             }
         }
         catch (OperationCanceledException)
@@ -109,7 +109,7 @@ public partial class MainActivity
         catch (Exception ex)
         {
             if (generation == _battleGeneration && !silent)
-                SetStatus("读取战绩失败：" + ex.Message);
+                SetStatus(UserCopy.Error(ex.Message));
         }
         finally
         {
@@ -171,8 +171,8 @@ public partial class MainActivity
         if (snapshots.Count == 0)
         {
             body.AddView(_battleLoading
-                ? BuildInfoLoadingRow("正在读取深渊 / 终局战绩…")
-                : BuildInfoNoticeRow("暂未读取到深渊 / 战绩数据（可能读取超时或当前游戏暂无战绩），可点击重试", showRetry: true));
+                ? BuildInfoLoadingRow("正在获取深渊与终局战绩…")
+                : BuildInfoNoticeRow("暂时无法获取战绩，可能尚未参与或网络较慢，可点击重试", showRetry: true));
             return panel;
         }
 
@@ -220,7 +220,7 @@ public partial class MainActivity
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
-            var error = UiKit.Text(this, snapshot.Error, 10.5f, Palette.Danger);
+            var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.4f);
             error.SetPadding(UiKit.Dp(35), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
             section.AddView(error);
@@ -229,7 +229,7 @@ public partial class MainActivity
 
         if (!string.IsNullOrWhiteSpace(snapshot.Error) && snapshot.State == InfoState.Partial)
         {
-            var warn = UiKit.Text(this, snapshot.Error, 10f, Palette.Warning);
+            var warn = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10f, Palette.Warning);
             warn.SetPadding(UiKit.Dp(35), UiKit.Dp(1), UiKit.Dp(12), UiKit.Dp(3));
             warn.SetLineSpacing(0, 1.3f);
             section.AddView(warn);
@@ -310,8 +310,9 @@ public partial class MainActivity
             }
 
             var detailParts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(mode.Detail))
-                detailParts.Add(mode.Detail);
+            var modeDetail = UserCopy.ProgressDetail(mode.Detail, now);
+            if (!string.IsNullOrWhiteSpace(modeDetail))
+                detailParts.Add(modeDetail);
             if (mode.EndTimestamp > 0)
             {
                 var deadline = ActivityExpiry.Evaluate(mode.EndTimestamp, now);

@@ -76,7 +76,7 @@ public partial class MainActivity
         var token = _infoCts.Token;
         var generation = ++_infoGeneration;
         if (!silent)
-            SetStatus("正在读取游戏内资源与活动…");
+            SetStatus("正在获取游戏内资源与活动…");
         SyncAuroraState();
         UpdateStatusBar();
         if (ShouldRenderDataPanels())
@@ -86,7 +86,7 @@ public partial class MainActivity
         {
             if (IsDestroyed || generation != _infoGeneration || !_infoLoading)
                 return;
-            _networkSlowNotice = "网络较慢，仍在读取资源与活动…";
+            _networkSlowNotice = "网络较慢，仍在获取资源与活动…";
             UpdateSlowStrip();
         }, 2000);
 
@@ -115,8 +115,8 @@ public partial class MainActivity
             var usable = _infoSnapshots.Count(s => s.HasData);
             if (!silent)
                 SetStatus(usable > 0
-                    ? $"资源与活动已更新：{usable} 个角色 · {DateTime.Now:HH:mm:ss}"
-                    : "未读取到游戏内资源与活动");
+                    ? $"资源与活动已更新：{usable} 个角色 · {DateTime.Now:HH:mm}"
+                    : "暂时无法获取游戏内资源与活动");
         }
         catch (OperationCanceledException)
         {
@@ -125,7 +125,7 @@ public partial class MainActivity
         catch (Exception ex)
         {
             if (generation == _infoGeneration && !silent)
-                SetStatus("读取游戏内资源失败：" + ex.Message);
+                SetStatus(UserCopy.Error(ex.Message));
         }
         finally
         {
@@ -221,7 +221,7 @@ public partial class MainActivity
             {
                 body.AddView(BuildInfoLoadingRow(_validating && !_infoLoading
                     ? "正在校验登录状态，完成后读取各游戏体力和资源…"
-                    : "正在读取各游戏体力和资源…"));
+                    : "正在获取各游戏体力和资源…"));
             }
             else if (scopeSnapshots.Count > 0 && scopeSnapshots.All(s => s.Community == Community.Netease))
             {
@@ -234,11 +234,11 @@ public partial class MainActivity
             else if (allSnapshots.Any(s => !string.IsNullOrWhiteSpace(s.Error)))
             {
                 var firstError = allSnapshots.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Error))!;
-                body.AddView(BuildInfoNoticeRow($"读取实时资源失败：{firstError.Error}", showRetry: true));
+                body.AddView(BuildInfoNoticeRow(UserCopy.Error(firstError.Error), showRetry: true));
             }
             else
             {
-                body.AddView(BuildInfoNoticeRow("暂未读取到实时资源数据（可能登录态校验超时或接口未返回），可点击重试", showRetry: true));
+                body.AddView(BuildInfoNoticeRow("暂时无法获取实时资源，请稍后重试", showRetry: true));
             }
         }
 
@@ -254,7 +254,7 @@ public partial class MainActivity
         label.SetLineSpacing(0, 1.35f);
         row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (showRetry)
-            row.AddView(BuildInfoRetryButton("正在重新读取游戏内资源与活动数据…", () => LoadGameInfoAsync(force: true), 90));
+            row.AddView(BuildInfoRetryButton("正在重新获取资源与活动数据…", () => LoadGameInfoAsync(force: true), 90));
         // ER01：错误/空数据行 140ms 淡入；低端机 100ms alpha；关闭瞬时。
         AnimatorUtil.FadeIn(row, 140, 0f, 100);
         return row;
@@ -361,6 +361,7 @@ public partial class MainActivity
     {
         var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
         card.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
+        var now = DateTimeOffset.Now;
 
         var primary = snapshot.Resources.FirstOrDefault(r => r.IsPrimary) ?? snapshot.Resources[0];
         var full = primary.Current.HasValue && primary.Max.HasValue && primary.Max.Value > 0
@@ -411,13 +412,14 @@ public partial class MainActivity
 
         var detailParts = new List<string>();
         if (!primary.Current.HasValue || !primary.Max.HasValue)
-            detailParts.Add("未读取到当前数值");
+            detailParts.Add("当前数值暂缺");
         else if (primary.RecoverSeconds > 0)
             detailParts.Add($"约 {InfoText.Duration(primary.RecoverSeconds)}后回满");
         else if (full)
             detailParts.Add("已回满");
-        if (!string.IsNullOrWhiteSpace(primary.Detail))
-            detailParts.Add(primary.Detail);
+        var primaryDetail = UserCopy.ResourceDetail(primary.Detail, now);
+        if (!string.IsNullOrWhiteSpace(primaryDetail))
+            detailParts.Add(primaryDetail);
         if (detailParts.Count > 0)
         {
             var detail = UiKit.Text(this, string.Join(" · ", detailParts), 10.5f, full ? Palette.Warning : Palette.Text2);
@@ -435,8 +437,9 @@ public partial class MainActivity
             foreach (var extra in snapshot.Resources.Skip(1))
             {
                 var text = $"{extra.Label} {ResourceValueText(extra)}";
-                if (!string.IsNullOrWhiteSpace(extra.Detail))
-                    text += " · " + extra.Detail;
+                var extraDetail = UserCopy.ResourceDetail(extra.Detail, now);
+                if (!string.IsNullOrWhiteSpace(extraDetail))
+                    text += " · " + extraDetail;
                 else if (extra.RecoverSeconds > 0)
                     text += $" · 约 {InfoText.Duration(extra.RecoverSeconds)}后回满";
                 var chip = UiKit.Text(this, text, 10f, Palette.Text2);
@@ -456,7 +459,7 @@ public partial class MainActivity
 
         if (!string.IsNullOrWhiteSpace(snapshot.Error))
         {
-            var error = UiKit.Text(this, snapshot.Error, 10.5f, Palette.Danger);
+            var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.35f);
             error.SetPadding(0, UiKit.Dp(6), 0, 0);
             card.AddView(error);
@@ -511,7 +514,7 @@ public partial class MainActivity
         top.AddView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         top.AddView(BuildInfoRetryButton(
-            $"正在重新读取 {snapshot.Community.DisplayName()}（{snapshot.Game}）数据…",
+            $"正在重新获取 {snapshot.Game} 数据…",
             () => LoadGameInfoAsync(force: true), 78));
         row.AddView(top);
 
@@ -523,7 +526,7 @@ public partial class MainActivity
             row.AddView(subLine);
         }
 
-        var error = UiKit.Text(this, snapshot.Error, 11f, Palette.Danger);
+        var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 11f, Palette.Danger);
         error.SetLineSpacing(0, 1.4f);
         error.SetPadding(UiKit.Dp(24), UiKit.Dp(5), 0, 0);
         row.AddView(error);
@@ -567,7 +570,7 @@ public partial class MainActivity
             var hiddenUnopened = !_showUnopenedActivities && snapshots.Any(s => s.Activities.Concat(s.Events).Any(x => IsPlain(x) && !IsShown(x, unixNow)));
             var hasBanners = snapshots.Any(s => s.Activities.Concat(s.Events).Any(BannerCatalog.IsBanner));
             var deadlines = allStats
-                .Where(s => s.EndTimestamp > 0 && !ProgressStatusPresenter.IsFinished(s))
+                .Where(s => s.EndTimestamp > 0 && !ProgressStatusPresenter.IsFinished(s) && !ProgressVisibility.IsUnopened(s, unixNow))
                 .Select(s => ActivityExpiry.Evaluate(s, now))
                 .ToList();
             var soonCount = deadlines.Count(d => d.IsSoon);
@@ -585,7 +588,7 @@ public partial class MainActivity
                 {
                     body.AddView(BuildInfoLoadingRow(_validating && !_infoLoading
                         ? "正在校验登录状态，完成后读取各游戏日常与活动…"
-                        : "正在读取各游戏日常与活动…"));
+                        : "正在获取各游戏日常与活动…"));
                 }
                 else if (scopeSnapshots.Count > 0 && snapshots.Count == 0)
                 {
@@ -601,7 +604,7 @@ public partial class MainActivity
                 }
                 else
                 {
-                    body.AddView(BuildInfoNoticeRow("暂未读取到日常 / 活动数据（可能登录态校验超时或接口未返回），可点击重试", showRetry: true));
+                    body.AddView(BuildInfoNoticeRow("暂时无法获取日常与活动，请稍后重试", showRetry: true));
                 }
                 return;
             }
@@ -698,7 +701,7 @@ public partial class MainActivity
                     : gameFilter.Length > 0 ? "当前游戏筛选下没有活动"
                     : hasBanners && !soonOnly && gameFilter.Length == 0 ? "当前没有日常或活动；限时卡池已单列在「卡池」区"
                     : hiddenUnopened ? "已隐藏尚未开放的活动，可在「设置 → 显示未开放活动」重新开启"
-                    : "暂未读取到日常 / 活动数据，可点击重试",
+                    : "暂时无法获取日常与活动，请稍后重试",
                     showRetry: !soonOnly && gameFilter.Length == 0 && !hiddenUnopened));
             // NV03 筛选/数据切换：列表容器 110ms 淡入（不做重排补间、不做逐项移动）。
             AnimatorUtil.FadeIn(body, 110, 0f, 100);
@@ -718,8 +721,8 @@ public partial class MainActivity
     private bool HasSoonActivity(GameInfoSnapshot snapshot, DateTimeOffset now)
     {
         var unixNow = now.ToUnixTimeSeconds();
-        return snapshot.Activities.Any(a => !BannerCatalog.IsBanner(a) && ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon)
-            || snapshot.Events.Any(e => !BannerCatalog.IsBanner(e) && ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow) && !ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon);
+        return snapshot.Activities.Any(a => !BannerCatalog.IsBanner(a) && ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow) && !ProgressVisibility.IsUnopened(a, unixNow) && !ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon)
+            || snapshot.Events.Any(e => !BannerCatalog.IsBanner(e) && ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow) && !ProgressVisibility.IsUnopened(e, unixNow) && !ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon);
     }
 
     private View BuildActivitySection(GameInfoSnapshot snapshot, bool soonOnly)
@@ -754,31 +757,17 @@ public partial class MainActivity
         }
 
         var unixNow = now.ToUnixTimeSeconds();
-        var activities = snapshot.Activities
+        var activities = ProgressOrdering.OrderActivities(snapshot.Activities
             .Where(a => !BannerCatalog.IsBanner(a))
             .Where(a => ProgressVisibility.Accepts(a, _showUnopenedActivities, unixNow))
-            .Where(a => !soonOnly || (!ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon))
-            .OrderBy(a => ActivityExpiry.IsActivityLike(a) ? 1 : 0)
-            .ThenBy(a => ActivityExpiry.SortRank(ActivityExpiry.Evaluate(a, now).Urgency))
-            .ToList();
+            .Where(a => !soonOnly || (!ProgressVisibility.IsUnopened(a, unixNow) && !ProgressStatusPresenter.IsFinished(a) && ActivityExpiry.Evaluate(a, now).IsSoon)), now);
         foreach (var activity in activities)
             section.AddView(BuildProgressRow(activity, isEvent: false));
 
-        var events = snapshot.Events
+        var events = ProgressOrdering.OrderEvents(snapshot.Events
             .Where(e => !BannerCatalog.IsBanner(e))
             .Where(e => ProgressVisibility.Accepts(e, _showUnopenedActivities, unixNow))
-            .Where(e => !soonOnly || (!ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon))
-            .OrderBy(e =>
-            {
-                var d = ActivityExpiry.Evaluate(e, now);
-                return ActivityExpiry.SortRank(d.Urgency);
-            })
-            .ThenBy(e =>
-            {
-                var d = ActivityExpiry.Evaluate(e, now);
-                return d.Urgency == ActivityUrgency.Unknown ? 0 : d.RemainingSeconds;
-            })
-            .ToList();
+            .Where(e => !soonOnly || (!ProgressVisibility.IsUnopened(e, unixNow) && !ProgressStatusPresenter.IsFinished(e) && ActivityExpiry.Evaluate(e, now).IsSoon)), now);
         if (events.Count > 0)
         {
             var eventHead = UiKit.Text(this, "限时活动", 10f, Palette.Text2, bold: true);
@@ -901,12 +890,12 @@ public partial class MainActivity
             detailParts.Add(part);
         }
 
-        AddDetailPart(stat.Detail);
+        AddDetailPart(UserCopy.ProgressDetail(stat, nowOffset));
         AddDetailPart(presentation.DetailSuffix);
         if (startsFuture)
         {
             if (stat.StartTimestamp > 0)
-                AddDetailPart("开放 " + InfoText.StartDisplayTime(stat.StartTimestamp));
+                AddDetailPart("开放 " + UserTime.Format(stat.StartTimestamp, nowOffset));
         }
         else if (isEvent && stat.EndTimestamp > 0)
         {

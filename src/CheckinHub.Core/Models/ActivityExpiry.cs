@@ -39,20 +39,17 @@ public static class ActivityExpiry
             return new ActivityDeadline(ActivityUrgency.Expired, remaining, "已结束");
 
         var endLocal = DateTimeOffset.FromUnixTimeSeconds(endTimestamp).ToLocalTime();
+        var naturalEnd = UserTime.Format(endTimestamp, now) + " 结束";
         if (endLocal.Date == now.ToLocalTime().Date)
-            return new ActivityDeadline(ActivityUrgency.Today, remaining, "今天结束");
+            return new ActivityDeadline(ActivityUrgency.Today, remaining, naturalEnd);
 
         if (remaining <= OneDaySeconds)
-            return new ActivityDeadline(ActivityUrgency.WithinOneDay, remaining, "剩余不足 1 天");
+            return new ActivityDeadline(ActivityUrgency.WithinOneDay, remaining, naturalEnd);
 
         if (remaining <= ThreeDaySeconds)
-        {
-            var days = (int)Math.Ceiling(remaining / (double)OneDaySeconds);
-            return new ActivityDeadline(ActivityUrgency.Soon, remaining, $"剩余 {Math.Max(1, days)} 天");
-        }
+            return new ActivityDeadline(ActivityUrgency.Soon, remaining, naturalEnd);
 
-        var normalDays = (int)Math.Ceiling(remaining / (double)OneDaySeconds);
-        return new ActivityDeadline(ActivityUrgency.Normal, remaining, $"剩余 {Math.Max(4, normalDays)} 天");
+        return new ActivityDeadline(ActivityUrgency.Normal, remaining, naturalEnd);
     }
 
     /// <summary>总览活动区排序：今天 → 1 天内 → 3 天内 → 普通 → 无结束时间 → 已结束。</summary>

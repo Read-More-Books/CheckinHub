@@ -1,4 +1,4 @@
-﻿using Android.Content;
+using Android.Content;
 using Android.Graphics;
 using Android.Text;
 using Android.Views;
@@ -158,7 +158,7 @@ public partial class MainActivity
         var nameView = Hierarchy.Truncate(UiKit.Text(this, AccountName(account), 14f, Palette.Text, bold: true));
         info.AddView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        var identity = string.IsNullOrWhiteSpace(account.Identity) ? "未读取到账号 UID" : account.Identity.Trim();
+        var identity = string.IsNullOrWhiteSpace(account.Identity) ? "账号 UID 暂缺" : account.Identity.Trim();
         var uidLine = BuildUidCopyLine(
             string.IsNullOrWhiteSpace(account.Identity) ? identity : "UID " + identity,
             account.Identity, "账号", 11f);
@@ -192,7 +192,7 @@ public partial class MainActivity
         else
         {
             var time = account.LastCheckinAt.HasValue
-                ? account.LastCheckinAt.Value.LocalDateTime.ToString("MM-dd HH:mm")
+                ? UserTime.Format(account.LastCheckinAt.Value, DateTimeOffset.Now)
                 : "—";
             var timeView = UiKit.Text(this, time, 9.5f, Palette.Text3, mono: true);
             timeView.SetPadding(0, UiKit.Dp(3), 0, 0);
@@ -528,7 +528,7 @@ public partial class MainActivity
         else
         {
             var error = account.MetaValue("roleError");
-            body = string.IsNullOrWhiteSpace(error) ? "未读取到角色" : "角色查询失败：" + error;
+            body = string.IsNullOrWhiteSpace(error) ? "暂未获取到角色" : "角色查询失败：" + error;
         }
 
         return showCommunity ? $"{account.Community.DisplayName()} · {body}" : body;
@@ -703,7 +703,7 @@ public partial class MainActivity
     {
         if (account.Roles.Count == 0)
         {
-            ShowToast("该账号还没有读取到游戏角色，请先刷新登录状态");
+            ShowToast("尚未获取到游戏角色，请先刷新登录状态");
             return;
         }
 

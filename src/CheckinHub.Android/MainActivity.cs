@@ -345,7 +345,7 @@ public partial class MainActivity : Activity
         {
             if (AutoRefreshOnOpenEnabled())
                 await LoadGameInfoAsync(force: false, silent: true);
-            SetStatus($"今日签到已完成（{_profile.Accounts.Count} 个账号）· 已跳过 · {DateTime.Now:HH:mm:ss}");
+            SetStatus($"今日签到已完成（{_profile.Accounts.Count} 个账号）· 已跳过 · {DateTime.Now:HH:mm}");
             UpdateStatusBar();
             RenderPage();
             return;
@@ -378,7 +378,7 @@ public partial class MainActivity : Activity
                 await RunCheckinAsync(due, "启动自动签到", null);
             else
             {
-                SetStatus($"今日签到已完成 · {DateTime.Now:HH:mm:ss}");
+                SetStatus($"今日签到已完成 · {DateTime.Now:HH:mm}");
                 UpdateStatusBar();
                 RenderPage();
             }

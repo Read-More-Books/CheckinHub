@@ -375,7 +375,7 @@ public partial class MainActivity
             _sessionState.TryGetValue(a.Id, out var s) && s.Phase == SessionPhase.LoggedIn);
         SetStatus($"登录态校验完成：{valid}/{list.Count} 个账号在线"
                   + (failed.Count > 0 ? $" · 失败 {failed.Count} 个" : string.Empty)
-                  + $" · {DateTime.Now:HH:mm:ss}");
+                  + $" · {DateTime.Now:HH:mm}");
         UpdateStatusBar();
         RenderPage();
     }
@@ -553,7 +553,7 @@ public partial class MainActivity
         _validationDetail = string.Empty;
         _lastValidationAt = DateTimeOffset.Now;
         _store.Save(_profile);
-        SetStatus($"登录态校验完成：{AccountName(account)} · {DateTime.Now:HH:mm:ss}");
+        SetStatus($"登录态校验完成：{AccountName(account)} · {DateTime.Now:HH:mm}");
         UpdateStatusBar();
         RenderPage();
     }
@@ -805,11 +805,11 @@ public partial class MainActivity
         if (stopped)
             SetStatus($"已停止 · 保留已完成 {run.Outcomes.Count} 个结果");
         else if (run.Outcomes.Count == 0)
-            SetStatus($"签到结束（{scope}）：没有产生结果 · {DateTime.Now:HH:mm:ss}");
+            SetStatus($"签到结束（{scope}）：没有产生结果 · {DateTime.Now:HH:mm}");
         else if (failedCount > 0)
-            SetStatus($"签到完成（{scope}）：{run.Outcomes.Count} 项结果 · {failedCount} 个失败项需处理 · {DateTime.Now:HH:mm:ss}");
+            SetStatus($"签到完成（{scope}）：{run.Outcomes.Count} 项结果 · {failedCount} 个失败项需处理 · {DateTime.Now:HH:mm}");
         else
-            SetStatus($"签到完成（{scope}）：{successAccounts}/{accounts.Count} 个账号全部成功 · {DateTime.Now:HH:mm:ss}");
+            SetStatus($"签到完成（{scope}）：{successAccounts}/{accounts.Count} 个账号全部成功 · {DateTime.Now:HH:mm}");
         UpdateStatusBar();
         _animateResults = false;
         RenderPage();
@@ -1162,7 +1162,7 @@ public partial class MainActivity
         state.SetPadding(UiKit.Dp(4), 0, UiKit.Dp(8), 0);
         top.AddView(state);
         top.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        var time = UiKit.Text(this, outcome.Time.LocalDateTime.ToString("HH:mm:ss"), 10f, Palette.Text3, mono: true);
+        var time = UiKit.Text(this, UserTime.Format(outcome.Time, DateTimeOffset.Now), 10f, Palette.Text3, mono: true);
         top.AddView(time);
         row.AddView(top);
 

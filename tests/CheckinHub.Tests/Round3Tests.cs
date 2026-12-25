@@ -121,7 +121,7 @@ internal static class Round3Tests
             Equal(2, BannerCatalog.Partition(sameLabelDifferentTypeButSameKeySeparator, Now).Banners.Count, "fields cannot collide across separators");
         });
 
-        Program.Run("banner: priority is open → upcoming → unknown → ended; ties sort by the relevant edge", () =>
+        Program.Run("banner: order is open → unknown → ended → upcoming last; stable ties and role transitions", () =>
         {
             var openLate = Banner("open-late", BannerPoolType.Character, Now - 10, Now + 500);
             var openSoon = Banner("open-soon", BannerPoolType.Weapon, Now - 10, Now + 50);
@@ -134,7 +134,7 @@ internal static class Round3Tests
             var endedRecent = Banner("ended-recent", BannerPoolType.Character, Now - 100, Now - 1);
             var endedNow = Banner("ended-now", BannerPoolType.Character, Now - 99, Now);
             var ordered = BannerCatalog.Partition(new[] { endedOld, upcomingLate, unknownB, openLate, endedNow, unknownA, upcomingSoon, openNoEnd, endedRecent, openSoon }, Now).Banners.Select(x => x.Label).ToArray();
-            var expected = new[] { "open-soon", "open-late", "open-no-end", "up-soon", "up-late", "unknown-b", "unknown-a", "ended-now", "ended-recent", "ended-old" };
+            var expected = new[] { "open-soon", "open-late", "open-no-end", "unknown-b", "unknown-a", "ended-now", "ended-recent", "ended-old", "up-soon", "up-late" };
             Equal(string.Join(",", expected), string.Join(",", ordered), "phase rank and time ordering");
             var atBoundary = BannerCatalog.Partition(new[] { upcomingSoon, openLate, endedRecent }, upcomingSoon.StartTimestamp).Banners;
             Check(atBoundary.Any(x => x.Label == "up-soon" && BannerCatalog.Describe(x, upcomingSoon.StartTimestamp).Phase == BannerPhase.Open), "clock rollover reclassifies same stat without rebuilding data");

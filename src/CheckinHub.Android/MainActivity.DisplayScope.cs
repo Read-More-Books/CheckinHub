@@ -108,7 +108,7 @@ public partial class MainActivity
         var roles = _profile.Accounts.SelectMany(a => a.Roles).ToList();
         if (roles.Count == 0)
         {
-            ShowToast("还没有读取到游戏角色，请先刷新登录状态");
+            ShowToast("尚未获取到游戏角色，请先刷新登录状态");
             return;
         }
 

@@ -17,28 +17,34 @@ public partial class MainActivity
         => ActivityGameKey(snapshot) + "\u001f" + stat.Label + "\u001f" + (int)stat.BannerType
            + "\u001f" + stat.StartTimestamp + "\u001f" + stat.EndTimestamp;
 
-    private static string BannerClock(long unixSeconds)
-        => DateTimeOffset.FromUnixTimeSeconds(unixSeconds).ToLocalTime().ToString("MM月dd日 HH:mm");
-
-    private static string BannerTimeLine(ProgressStat stat, BannerTiming timing, long nowUnix)
+    private static string BannerTimeLine(ProgressStat stat, BannerTiming timing, DateTimeOffset now)
     {
         var start = stat.StartTimestamp;
         var end = stat.EndTimestamp;
+        var nowUnix = now.ToUnixTimeSeconds();
         switch (timing.Phase)
         {
             case BannerPhase.Open:
                 if (end > 0)
                 {
                     var remaining = end - nowUnix;
-                    return "至 " + BannerClock(end) + (remaining > 0 ? "  ·  剩余 " + InfoText.Duration(remaining) : string.Empty);
+                    return "至 " + UserTime.Format(end, now) + (remaining > 0 ? " · 剩余 " + InfoText.Duration(remaining) : string.Empty);
                 }
-                return start > 0 ? "自 " + BannerClock(start) + " 起" : "结束时间待确认";
+                return start > 0 ? UserTime.Format(start, now) + " 起" : "结束时间待确认";
             case BannerPhase.Upcoming:
                 if (start > 0)
-                    return BannerClock(start) + " 开放" + (end > 0 ? "  ·  " + BannerClock(end) + " 结束" : string.Empty);
+                {
+                    var opens = UserTime.Format(start, now);
+                    if (end <= 0) return opens + " 开放";
+                    var closes = UserTime.Format(end, now);
+                    var openDay = opens.LastIndexOf(' ') is var gap && gap > 0 ? opens[..gap] : string.Empty;
+                    var closeDay = closes.LastIndexOf(' ') is var closeGap && closeGap > 0 ? closes[..closeGap] : string.Empty;
+                    if (openDay.Length > 0 && openDay == closeDay) closes = closes[(closeGap + 1)..];
+                    return opens + " 开放 · " + closes + " 结束";
+                }
                 return "开放时间待定";
             case BannerPhase.Ended:
-                return "结束于 " + BannerClock(end);
+                return "结束于 " + UserTime.Format(end, now);
             default:
                 return "起止时间待确认";
         }
@@ -52,7 +58,7 @@ public partial class MainActivity
         _ => Palette.Text2,
     };
 
-    private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, long nowUnix)
+    private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now)
     {
         var tone = BannerTone(timing.Phase);
         var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -91,7 +97,7 @@ public partial class MainActivity
             content.AddView(title);
         }
 
-        var clock = UiKit.Text(this, BannerTimeLine(stat, timing, nowUnix), 10.5f, Palette.Text2);
+        var clock = UiKit.Text(this, BannerTimeLine(stat, timing, now), 10.5f, Palette.Text2);
         clock.SetPadding(0, UiKit.Dp(5), 0, 0);
         content.AddView(clock);
         return card;
@@ -177,7 +183,7 @@ public partial class MainActivity
                     .Where(s => !community.HasValue || s.Community == community.Value)
                     .ToList();
                 if (_infoLoading || _validating)
-                    body.AddView(BuildInfoLoadingRow("正在读取限时卡池…"));
+                    body.AddView(BuildInfoLoadingRow("正在加载卡池…"));
                 else if (scopeSnapshots.Count > 0 && snapshots.Count == 0)
                     body.AddView(BuildInfoNoticeRow("当前没有勾选任何游戏，调整上方「选择显示游戏」后可显示对应卡池", showRetry: false));
                 else if (hiddenUnopened && !_showUnopenedActivities)
@@ -190,9 +196,14 @@ public partial class MainActivity
                 return;
             }
 
+            // 先完成全局后置再分组：某款游戏只有预告时，也不能排到其他游戏正在开放的卡池前面。
+            var orderedRows = rows
+                .OrderBy(r => BannerCatalog.Describe(r.Banner, now).Phase == BannerPhase.Upcoming ? 1 : 0)
+                .ToList();
             var index = 0;
             var firstGroup = true;
-            foreach (var group in rows.GroupBy(r => ActivityGameKey(r.Snapshot)))
+            var renderedGames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in orderedRows.GroupBy(r => ActivityGameKey(r.Snapshot)))
             {
                 var first = group.First().Snapshot;
                 var section = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -211,13 +222,15 @@ public partial class MainActivity
                 head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(6));
                 var gameIcon = new GameIconView(this, GameCatalog.IconKeyFor(first.Game, first.GameKey), 17);
                 head.AddView(gameIcon, new LinearLayout.LayoutParams(UiKit.Dp(17), UiKit.Dp(17)) { RightMargin = UiKit.Dp(6) });
-                head.AddView(UiKit.Text(this, first.Game, 12f, Palette.Text, bold: true));
+                var gameKey = ActivityGameKey(first);
+                var repeatedGame = !renderedGames.Add(gameKey);
+                head.AddView(UiKit.Text(this, repeatedGame ? first.Game + " · 即将开始" : first.Game, 12f, Palette.Text, bold: true));
                 section.AddView(head);
 
                 foreach (var (snapshot, banner) in group)
                 {
                     var timing = BannerCatalog.Describe(banner, now);
-                    var card = BuildBannerCard(banner, timing, unixNow);
+                    var card = BuildBannerCard(banner, timing, now);
                     var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
                     lp.SetMargins(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(4));
                     section.AddView(card, lp);

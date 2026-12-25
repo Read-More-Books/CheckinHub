@@ -382,7 +382,7 @@ public partial class MainActivity
             SetSession(target.Id, SessionPhase.LoggedIn, "已登录");
             _lastValidationAt = DateTimeOffset.Now;
             _store.Save(_profile);
-            SetStatus($"账号已保存：{AccountName(target)}（已登录）· {DateTime.Now:HH:mm:ss}");
+            SetStatus($"账号已保存：{AccountName(target)}（已登录）· {DateTime.Now:HH:mm}");
             UpdateStatusBar();
             RenderPage();
             ShowToast(existing != null ? "已更新已有账号凭据" : "账号已添加");
@@ -403,7 +403,7 @@ public partial class MainActivity
         _validating = false;
         _lastValidationAt = DateTimeOffset.Now;
         _store.Save(_profile);
-        SetStatus($"账号已保存：{AccountName(target)}（{GetSession(target).Text}）· {DateTime.Now:HH:mm:ss}");
+        SetStatus($"账号已保存：{AccountName(target)}（{GetSession(target).Text}）· {DateTime.Now:HH:mm}");
         UpdateStatusBar();
         RenderPage();
         ShowToast(existing != null ? "已更新已有账号凭据" : "账号已添加");

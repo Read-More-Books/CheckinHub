@@ -77,7 +77,7 @@ internal static class Round2Tests
             Check(whole.ToString() != split.ToString(), "moving delimiters across item boundary cannot collide");
         });
 
-        Program.Run("visibility: activity reminder candidates honor persisted switch without changing expiry or stamina", () =>
+        Program.Run("visibility: activity reminder candidates honor persisted switch and never warn on unopened future items", () =>
         {
             const long now = 1_800_000_000;
             Equal("show_unopened_activities", ProgressVisibility.PreferenceKey, "shared preference key");
@@ -88,10 +88,11 @@ internal static class Round2Tests
             var claimed = new ProgressStat { EndTimestamp = now + 60, Kind = ProgressKind.Reward, Reward = RewardClaim.Claimed, Completed = true, Claimed = true };
             var finished = new ProgressStat { EndTimestamp = now + 60, Kind = ProgressKind.Finished, Completed = true };
             var noEnd = new ProgressStat { StartTimestamp = now - 60 };
-            Check(ProgressVisibility.ShouldEvaluateActivityExpiry(future, true, now), "default show keeps future candidate");
+            Check(!ProgressVisibility.ShouldEvaluateActivityExpiry(future, true, now), "future item is never an ending-soon reminder even when shown");
             Check(!ProgressVisibility.ShouldEvaluateActivityExpiry(future, false, now), "hide removes future candidate");
             Check(!ProgressVisibility.ShouldEvaluateActivityExpiry(flagged, false, now), "hide removes explicit unopened");
             Check(ProgressVisibility.ShouldEvaluateActivityExpiry(ongoing, false, now), "ongoing retained when hiding");
+            Check(!ProgressVisibility.ShouldEvaluateActivityExpiry(flagged, true, now), "explicit unopened item is never an ending-soon reminder");
             Check(ProgressVisibility.ShouldEvaluateActivityExpiry(expired, false, now), "expired retained for existing expiry logic");
             Check(ProgressVisibility.ShouldEvaluateActivityExpiry(ongoing, true, now + 600), "already-started item remains candidate until expiry logic runs");
             foreach (var item in new[] { claimed, finished, noEnd })

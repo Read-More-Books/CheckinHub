@@ -85,33 +85,33 @@ public static class BannerCatalog
             if (seen.Add(key))
                 banners.Add(stat);
         }
-        banners.Sort((a, b) => CompareBanners(a, b, now));
-        return new ProgressPartition(activities, banners);
+        // LINQ OrderBy 是稳定排序：未知/缺失时间的卡池不靠猜测改变相对次序。
+        var ordered = banners
+            .Select((banner, index) => (Banner: banner, Index: index))
+            .OrderBy(item => Rank(Describe(item.Banner, now).Phase))
+            .ThenBy(item =>
+            {
+                var phase = Describe(item.Banner, now).Phase;
+                if (phase == BannerPhase.Ended)
+                    return -item.Banner.EndTimestamp;
+                return phase == BannerPhase.Upcoming
+                    ? SafeTime(item.Banner.StartTimestamp)
+                    : SafeTime(item.Banner.EndTimestamp);
+            })
+            .ThenBy(item => item.Index)
+            .Select(item => item.Banner)
+            .ToList();
+        return new ProgressPartition(activities, ordered);
     }
 
+    // R12：即将开始的卡池统一后置；其余保持既有业务优先级与时间边界。
     private static int Rank(BannerPhase phase) => phase switch
     {
         BannerPhase.Open => 0,
-        BannerPhase.Upcoming => 1,
-        BannerPhase.Unknown => 2,
+        BannerPhase.Unknown => 1,
+        BannerPhase.Ended => 2,
         _ => 3,
     };
-
-    private static int CompareBanners(ProgressStat a, ProgressStat b, DateTimeOffset now)
-    {
-        var pa = Describe(a, now).Phase;
-        var pb = Describe(b, now).Phase;
-        var rank = Rank(pa).CompareTo(Rank(pb));
-        if (rank != 0)
-            return rank;
-        // 开放中的先看最早结束；即将开始的先看最早开始；已结束的最近结束在前。
-        var ta = pa == BannerPhase.Upcoming ? a.StartTimestamp : a.EndTimestamp;
-        var tb = pb == BannerPhase.Upcoming ? b.StartTimestamp : b.EndTimestamp;
-        var time = pa == BannerPhase.Ended ? tb.CompareTo(ta) : SafeTime(ta).CompareTo(SafeTime(tb));
-        if (time != 0)
-            return time;
-        return 0;
-    }
 
     private static long SafeTime(long t) => t > 0 ? t : long.MaxValue;
 }

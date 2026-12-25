@@ -25,11 +25,12 @@ public static class ProgressVisibility
         => stats.Any(stat => Accepts(stat, showUnopened, nowUnix));
 
     /// <summary>
-    /// Candidate prefilter for activity-ending reminders. Does not decide urgency or reclassify expired items:
-    /// ActivityExpiry still owns date tiers, and stamina reminders never use this rule.
+    /// Candidate prefilter for activity-ending reminders. 尚未开始的活动不该提醒「即将结束」：
+    /// 即使设置选择显示未开放内容，也不把未来项送入到期提醒；ActivityExpiry 仍负责已开始项目的日期档位。
     /// </summary>
     public static bool ShouldEvaluateActivityExpiry(ProgressStat stat, bool showUnopened, long nowUnix)
         => stat.EndTimestamp > 0
            && !ProgressStatusPresenter.IsFinished(stat)
+           && !IsUnopened(stat, nowUnix)
            && Accepts(stat, showUnopened, nowUnix);
 }
