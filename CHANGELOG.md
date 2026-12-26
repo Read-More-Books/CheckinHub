@@ -12,6 +12,7 @@
 - **验证**：`Round7SafetyTests.cs` 新增 10 组，`dotnet run --project tests/CheckinHub.Tests/CheckinHub.Tests.csproj -c Release --nologo` 退出 0，**RESULT passed=97 failed=0**（原 87 项保留）。Release 增量构建退出 0，**0 errors / 112 warnings**，约 1:16.87。归档 `dist/android/CheckinHub-1.0.23.apk` 与 Signed 输出相同：**18,160,173 bytes**，SHA-256 `46ed38d6134cebcc19d113960d3da72e6da5757806196522d4706722763e1376`；aapt2 versionCode25/name1.0.23/min24/target&compile36/arm64-v8a+x86_64；apksigner 退出0，v2/v3 true，同正式证书 `7f9e5d08…f0d4`。
 - **边界**：数字真值由离线反射探针验证；未连接真机/模拟器，未用真实账号发签到请求、未实测本版截图或厂商 ROM，不能保证服务端不再要求验证；不承诺绕过官方风控。详见发布说明。
 
+- **正式发布回验（2026-12-26）**：源码 `7228d5a1534976ea39c6a7a428af85e76eae56ca` 已推 main；annotated tag `v1.0.23` 对象 `f7012fa00db139f59877770fc3f71953b90f6083` 指向该提交。公开 Release id **498155741**（非 draft/pre，published_at `2026-12-26T07:28:44Z`，`/latest` 同 id/tag），唯一 APK asset id **945100615**、state `uploaded`、18,160,173 字节、API digest 与回下载实测及归档 SHA-256 均为 `46ed38d6134cebcc19d113960d3da72e6da5757806196522d4706722763e1376`。回下载包与归档/Signed 两次 `cmp` 相同；回下载包重跑 aapt2（versionCode25 / 1.0.23 / min24 / target&compile36 / arm64-v8a+x86_64）与 apksigner（退出0、v2/v3 true、同正式证书）通过。
 ## 1.0.22（versionCode 24）— 双签落印加载动效、折叠聚合、用户化到期摘要与信息分层
 
 **把重复的收起来，把重要的放大，把「系统在说什么」变成「用户现在需要知道什么」。** 设计、示例和验证边界见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)。保留 1.0.21 的自然时间/提示降噪/预告后置、1.0.20 的边界修复、1.0.19 的真实解析与 1.0.18 的卡池分区、Motion v3；不改适配器原始状态与诊断日志。
