@@ -165,7 +165,15 @@ public partial class MainActivity
         {
             body.AddView(_battleLoading
                 ? BuildInfoLoadingRow("正在获取深渊与终局战绩…")
-                : BuildInfoNoticeRow("暂时无法获取战绩，可能尚未参与或网络较慢，可点击重试", showRetry: true));
+                : BuildInfoNoticeRow(
+                    _battleLoadedAt.HasValue
+                        ? "本次没有读到可显示的战绩，可稍后重试"
+                        : "尚未读取深渊与终局战绩，点击重试开始读取（也可点右上角刷新）",
+                    showRetry: true,
+                    // v3.2 起战绩只由手动刷新读取；空状态里的“重试”必须调用战绩加载器，不能走资源的默认回调。
+                    retryAction: () => LoadBattleRecordsAsync(force: true),
+                    retryStatus: "正在获取深渊与战绩…",
+                    retryAlreadyRunning: () => _battleLoading));
             return panel;
         }
 

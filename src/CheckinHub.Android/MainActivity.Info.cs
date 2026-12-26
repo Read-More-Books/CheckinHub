@@ -279,7 +279,8 @@ public partial class MainActivity
         return panel;
     }
 
-    private View BuildInfoNoticeRow(string text, bool showRetry)
+    private View BuildInfoNoticeRow(string text, bool showRetry, Func<Task>? retryAction = null,
+        string retryStatus = "正在重新获取资源与活动数据…", int retryMinWidthDp = 90, Func<bool>? retryAlreadyRunning = null)
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
@@ -288,7 +289,11 @@ public partial class MainActivity
         label.SetLineSpacing(0, 1.35f);
         row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (showRetry)
-            row.AddView(BuildInfoRetryButton("正在重新获取资源与活动数据…", () => LoadGameInfoAsync(force: true), 90));
+        {
+            // 空/失败提示行的重试必须执行对应面板的读取；资源、活动与战绩不能共用写死的资源回调。
+            retryAction ??= () => LoadGameInfoAsync(force: true);
+            row.AddView(BuildInfoRetryButton(retryStatus, retryAction, retryMinWidthDp, retryAlreadyRunning));
+        }
         // ER01：错误/空数据行 140ms 淡入；低端机 100ms alpha；关闭瞬时。
         AnimatorUtil.FadeIn(row, 140, 0f, 100);
         return row;
@@ -310,13 +315,13 @@ public partial class MainActivity
     }
 
     /// <summary>RF05 重试按钮：原位换文案 + 14dp spinner，不改变宽度；低端/关闭静态 spinner / 瞬时换文案。</summary>
-    private AuroraButton BuildInfoRetryButton(string statusText, Func<Task> action, int minWidthDp)
+    private AuroraButton BuildInfoRetryButton(string statusText, Func<Task> action, int minWidthDp, Func<bool>? alreadyRunning = null)
     {
         var retry = new AuroraButton(this, "重试", Resource.Drawable.ic_refresh, ButtonKind.Ghost, small: true);
         retry.SetMinimumWidth(UiKit.Dp(minWidthDp));
         retry.Click += async (_, _) =>
         {
-            if (_infoLoading)
+            if (alreadyRunning?.Invoke() ?? _infoLoading)
                 return;
             if (IsBusy)
             {

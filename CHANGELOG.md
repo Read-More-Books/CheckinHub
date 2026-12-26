@@ -1,6 +1,15 @@
 # CHANGELOG
 
+## 3.2.01（versionCode 37）— 修复战绩空态“重试”没有读取战绩
+
+**版本判定：小改／修订，v3.2 → v3.2.01（+0.01），versionCode 固定 36→37。** 这是 v3.2 引入的局部接线回归，只影响无战绩快照时的空态重试入口，不新增能力、不改协议或界面体系，取两位修订号。详见 [3.2.01 发布说明](docs/release-notes-3.2.01.md)。
+
+- **症状与根因**：v3.2 改为不再启动／切页自动读战绩，升级后首次进入「深渊与战绩」只有空态。空态行虽有“重试”，但共用的 `BuildInfoNoticeRow` 写死了资源回调 `LoadGameInfoAsync`；点击它只会刷新实时资源，不会调用 `LoadBattleRecordsAsync`，因此深渊与其它终局战绩一直读取不到。这是本机 UI 接线错误，不是米游社战绩接口或解析改动。
+- **修复**：`BuildInfoNoticeRow` / `BuildInfoRetryButton` 支持可选的对应动作、进行中文案与在途判断，默认仍是资源刷新；资源／活动调用保持原行为。战绩空态显式调用 `LoadBattleRecordsAsync(force: true)`，显示「正在获取深渊与战绩…」，以 `_battleLoading` 防重复；页头刷新与失败快照重试仍是原来的战绩加载器。没有恢复任何自动战绩刷新或绕过冷却、验证保护。
+- **测试与产物**：离线 **175 passed / 0 failed**；新增／更新断言确认战绩加载器三处手动入口、空态自定义回调和资源默认回调。Release **0 errors / 128 warnings**；APK `CheckinHub-3.2.01.apk` **22,733,533 bytes**，SHA-256 `07272622443634b8c0696b149baa3b72341cba6d05733c47067aecfcd8379477`；更新清单 **225 bytes**，SHA-256 `95423b1cf84d56a64c26df1ce4de750ec658f25709044897b4dbc26ba0e75f83`，绑定版本3.2.01 / tag v3.2.01 / versionCode37。apksigner v2/v3 true、同正式证书，zipalign与aapt2通过，zip800项CRC无坏、519 WebP保留。**无真机／模拟器：未在设备上实际点按该空态按钮，修复由源码路径和离线接线断言确认，最终需覆盖安装后验收。**
+
 ## 3.2（versionCode 36）— 刷新有边界：默认可选、按账号冷却、独立缓存与安全重签
+
 
 **版本判定：中改／功能迭代，v3.1 → v3.2（次版本 +0.1），versionCode 固定 35→36。** 横跨提醒 Worker、资源／战绩缓存、登录校验、签到重试和 UI 文案的实质行为与兼容改进，不是局部修补，也未达到视觉体系或信息架构大改。详见 [3.2 发布说明](docs/release-notes-3.2.md)。
 
