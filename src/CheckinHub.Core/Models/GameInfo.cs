@@ -35,6 +35,19 @@ public sealed class ResourceStat
     public int RecoverSeconds { get; set; }
 }
 
+/// <summary>官方日历显式给出的当期 UP 角色 / 武器（只供展示与配色，不参与保底推断）。</summary>
+public sealed class BannerArtworkItem
+{
+    public string Name { get; set; } = string.Empty;
+
+    public string IconUrl { get; set; } = string.Empty;
+
+    public int Rarity { get; set; }
+
+    /// <summary>Character 表示角色，Weapon 表示武器类；来自官方分组，不从名字猜。</summary>
+    public BannerPoolType BannerType { get; set; } = BannerPoolType.Unspecified;
+}
+
 /// <summary>一项日常 / 周常 / 活动进度。</summary>
 public sealed class ProgressStat
 {
@@ -77,6 +90,9 @@ public sealed class ProgressStat
 
     /// <summary>官方活动图标地址（空表示平台未提供）。</summary>
     public string IconUrl { get; set; } = string.Empty;
+
+    /// <summary>一张卡同时展示的多个官方 UP 对象（原神武器池通常为 2 把五星）。旧来源为空时仍用 IconUrl。</summary>
+    public List<BannerArtworkItem> FeaturedArtworks { get; set; } = new();
 
     /// <summary>固定玩法本地官方图标键（接口未提供活动图时由界面映射到官方素材，空表示无官方图）。</summary>
     public string IconKey { get; set; } = string.Empty;

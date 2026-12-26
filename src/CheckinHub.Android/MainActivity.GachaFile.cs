@@ -59,7 +59,7 @@ public partial class MainActivity
             if (bytes.Length == 0)
             {
                 _gachaProgressText = string.Empty;
-                _gachaMessage = "所选文件是空的，没有导入任何记录。";
+                _gachaMessage = "文件为空，没有可导入的记录。";
                 _gachaMessageError = true;
                 return;
             }
@@ -68,7 +68,7 @@ public partial class MainActivity
             if (!parsed.Ok)
             {
                 _gachaProgressText = string.Empty;
-                _gachaMessage = parsed.Error + (parsed.SkippedRecords > 0 ? $"（另有 {parsed.SkippedRecords} 条缺必要字段或格式不合规）" : string.Empty);
+                _gachaMessage = parsed.Error + (parsed.SkippedRecords > 0 ? $"（跳过 {parsed.SkippedRecords} 条不完整记录）" : string.Empty);
                 _gachaMessageError = true;
                 return;
             }
@@ -76,17 +76,17 @@ public partial class MainActivity
             _gachaProgressText = string.Empty;
             if (outcomes.Count == 0)
             {
-                _gachaMessage = "文件里没有可合并的标准抽卡条目，本机原有记录未改动。";
+                _gachaMessage = "没有找到可导入的抽卡记录。";
                 _gachaMessageError = true;
                 return;
             }
             var sb = new StringBuilder();
-            sb.Append($"已从 {parsed.Format} 导入本机：");
+            sb.Append($"已导入 {parsed.Format}：");
             sb.Append(string.Join("；", outcomes.Select(o =>
-                $"{GachaGameCatalog.Get(o.GameKey)?.DisplayName ?? o.GameKey} UID {o.Uid} 新增 {o.AddedCount} 条，共 {o.TotalCount} 条")));
+                $"{GachaGameCatalog.Get(o.GameKey)?.DisplayName ?? o.GameKey} UID {o.Uid}：新增 {o.AddedCount}，共 {o.TotalCount}")));
             if (parsed.SkippedRecords > 0)
-                sb.Append($"。另有 {parsed.SkippedRecords} 条缺必要字段或格式不合规，已跳过");
-            sb.Append("。备份只代表文件所含内容；下次联网读取时仍会向官方全量核对补齐。");
+                sb.Append($"；跳过 {parsed.SkippedRecords} 条不完整记录");
+            sb.Append("。");
             _gachaMessage = sb.ToString();
             _gachaMessageError = false;
             if (!outcomes.Any(o => o.GameKey == _gachaGame))
@@ -95,12 +95,12 @@ public partial class MainActivity
             _gachaShowAllMonths = false;
             SetStatus($"已从本地备份导入 {outcomes.Sum(o => o.AddedCount)} 条新记录");
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
-            ShowToast("本地抽卡备份已导入，仅保存在本机");
+            ShowToast("已导入，记录仅保存在本机");
         }
         catch (Exception ex)
         {
             _gachaProgressText = string.Empty;
-            _gachaMessage = "读取所选文件失败：" + ex.Message + "。原有记录不受影响，请确认选择的是 UTF-8 的 UIGF / SRGF JSON。";
+            _gachaMessage = "读取文件失败：" + ex.Message;
             _gachaMessageError = true;
         }
         finally

@@ -1275,6 +1275,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             if (end <= 0) end = ReadLong(obj["end_ts"]);
             // 已明确结束的旧卡池不进当前卡池；不把结束未知当已结束。
             if (end > 0 && end <= now) continue;
+            // 官方日历的 avatars / weapon 是完整的当期列表（含低星陪跑）。先保留显式条目，
+            // 再只取最高稀有度作为 UP 主视觉：原神武器池由此拿到两把五星，而不是永远只显示第一把。
+            var featured = ReadGenshinFeaturedArtworks(obj, type);
             events.Add(new ProgressStat
             {
                 Label = name,
@@ -1285,9 +1288,59 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Detail = start > now ? "即将开始" : end > 0 || start > 0 ? "开放中" : "时间待确认",
                 StartTimestamp = start,
                 EndTimestamp = end,
-                IconUrl = FindCardPoolArtwork(obj),
+                IconUrl = featured.Count > 0 ? featured[0].IconUrl : FindCardPoolArtwork(obj),
+                FeaturedArtworks = featured,
             });
         }
+    }
+
+    private static List<BannerArtworkItem> ReadGenshinFeaturedArtworks(JsonObject obj, BannerPoolType type)
+    {
+        var all = new List<BannerArtworkItem>();
+        var groups = type switch
+        {
+            BannerPoolType.Character => new[] { "avatars" },
+            BannerPoolType.Weapon => new[] { "weapon" },
+            BannerPoolType.Chronicled => new[] { "avatars", "weapon" },
+            _ => Array.Empty<string>(),
+        };
+        foreach (var key in groups)
+        {
+            if (obj[key] is not JsonArray items) continue;
+            var itemType = key == "avatars" ? BannerPoolType.Character : BannerPoolType.Weapon;
+            foreach (var node in items)
+            {
+                if (node is not JsonObject item) continue;
+                var url = ReadCalendarArtworkUrl(item);
+                if (url.Length == 0 || all.Any(a => string.Equals(a.IconUrl, url, StringComparison.Ordinal))) continue;
+                var rarity = (int)Math.Clamp(ReadLong(item["rarity"]), 0, 5);
+                all.Add(new BannerArtworkItem
+                {
+                    Name = Str(item["name"]).Trim(),
+                    IconUrl = url,
+                    Rarity = rarity,
+                    BannerType = itemType,
+                });
+            }
+        }
+        if (all.Count == 0) return all;
+        var topRarity = all.Max(a => a.Rarity);
+        // 有星级字段时只展示最高稀有度 UP（4 星陪跑不占主视觉）；旧夹具或字段缺失时保留所有显式图。
+        return topRarity >= 5 ? all.Where(a => a.Rarity == topRarity).ToList() : all;
+    }
+
+    private static string ReadCalendarArtworkUrl(JsonObject item)
+    {
+        foreach (var field in new[]
+                 {
+                     "item_avatar_icon_path", "item_url", "icon_url", "icon", "image_url", "imageUrl",
+                     "item_pic_url", "itemPicUrl", "poster", "cover", "picUrl",
+                 })
+        {
+            var url = InfoText.NormalizeImageUrl(Str(item[field]));
+            if (url.Length > 0) return url;
+        }
+        return string.Empty;
     }
     private static string FindActivityImage(JsonNode? node)
     {

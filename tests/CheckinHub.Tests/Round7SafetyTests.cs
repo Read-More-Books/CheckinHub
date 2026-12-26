@@ -184,7 +184,8 @@ internal static class Round7SafetyTests
             Contains(shell, "if (!_profile.Settings.AutoStartDefaultsMigrated)", "profile migration is one-time");
             Contains(shell, "_profile.Settings.AutoCheckinOnStartup = false;\n            _profile.Settings.AutoStartDefaultsMigrated = true;", "old auto check-in turned off and marker saved");
             var pages = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Pages.cs"));
-            Equal(2, Regex.Matches(pages, "默认关闭。").Count, "both startup toggles explain default off");
+            Contains(pages, "AddSettingRow(signGroup, \"启动时自动签到\", \"每次打开应用时自动签到已选角色。\", autoSwitch);", "auto check-in row explains what the switch does");
+            Contains(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"启动时检查新版本。\", updateSwitch);", "update row explains what the switch does");
         });
 
         run("R14 dispatch regression: expanded children are populated before first click; note verification is visible beside calendar fallback", () =>
@@ -201,8 +202,8 @@ internal static class Round7SafetyTests
             var warning = info.IndexOf("section.AddView(BuildInfoPartialNotice(snapshot.Error));", section, StringComparison.Ordinal);
             var activities = info.IndexOf("ProgressOrdering.OrderActivities", section, StringComparison.Ordinal);
             Check(warning > section && activities > warning, "partial note error is rendered in the activity section even when calendar data exists");
-            Contains(info, "实时便笺未完整读取：", "warning names the failed realtime note");
-            Contains(info, "缺失不等于 0 或已完成。", "warning does not turn missing expeditions into zero/completed");
+            Contains(info, "部分实时数据未读到：", "warning names the failed realtime note");
+            Contains(info, "以下仅显示已读取内容。", "warning makes clear only successfully read data is shown");
         });
 
         run("R14 icons: every numeric identity icon in Android source is enlarged; none of the 16-20dp game icons remain", () =>

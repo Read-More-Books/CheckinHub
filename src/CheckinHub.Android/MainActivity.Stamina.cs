@@ -135,7 +135,7 @@ public partial class MainActivity
     {
         new AlertDialog.Builder(this)
             .SetTitle(title)
-            .SetMessage($"请手动前往：\n{path}\n\n不同品牌机型的设置入口名称可能略有不同。")
+            .SetMessage($"请手动前往：\n{path}")
             .SetPositiveButton("知道了", (_, _) => { })
             .Show();
     }
@@ -150,7 +150,7 @@ public partial class MainActivity
         var state = ReminderPrefs.GetPermState(this, ReminderPrefs.KeyPermNotificationState);
         if (state == 0)
         {
-            ShowPermissionExplain("开启通知", "用于体力回满和活动到期时提醒你，不用于其他内容。",
+            ShowPermissionExplain("开启通知", "用于提醒体力回满与活动到期。",
                 () =>
                 {
                     if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
@@ -422,7 +422,7 @@ public partial class MainActivity
         };
         advSave.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(58), UiKit.Dp(32)) { LeftMargin = UiKit.Dp(8) };
         advanceRow.AddView(advSave);
-        AddSettingContent(group, "提前提醒", "默认 30 分钟；精确闹钟不可用时由周期检查兜底。", advanceRow);
+        AddSettingContent(group, "提前提醒", "默认提前 30 分钟；系统可能稍有延迟。", advanceRow);
 
         // 夜间免打扰
         var quietSwitch = new ToggleSwitch(this);

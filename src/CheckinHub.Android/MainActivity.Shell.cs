@@ -935,11 +935,11 @@ public partial class MainActivity
         if (_page == AppPage.Records)
             return busyOrNotice ? ShortStatusText() : "最近 90 天 · 仅保存在本机";
         if (_page == AppPage.Settings)
-            return busyOrNotice ? ShortStatusText() : "签到、外观与更新";
+            return busyOrNotice ? ShortStatusText() : "签到、提醒、外观、更新与安全";
         if (_page == AppPage.Banners)
-            return _infoLoading ? "正在读取官方卡池…" : "独立卡池页 · 官方立绘优先 · 无图不冒充";
+            return _infoLoading ? "正在刷新卡池…" : "当前与即将开放";
         if (_page == AppPage.Gacha)
-            return _gachaFetching ? "正在读取官方抽卡记录…" : "登录读取 / 链接 / 文件导入 · 本机分析";
+            return _gachaFetching ? "正在读取抽卡记录…" : $"{GachaShortGameName(_gachaGame)} · 本机抽卡分析";
         if (_page == AppPage.Overview)
         {
             if (_profile.Accounts.Count == 0)

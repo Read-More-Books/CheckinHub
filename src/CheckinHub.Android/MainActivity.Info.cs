@@ -27,7 +27,7 @@ public partial class MainActivity
     private readonly HashSet<string> _expandedInfoGroups = new(StringComparer.Ordinal);
     private readonly HashSet<string> _expandedEndingSummaries = new(StringComparer.Ordinal);
 
-    /// <summary>总览、各社区页与独立卡池页都复用资源/活动/战绩数据；刷新完成后这些页面都需要重绘。</summary>
+    /// <summary>总览、各社区页与单独卡池页都复用资源/活动/战绩数据；刷新完成后这些页面都需要重绘。</summary>
     private bool ShouldRenderDataPanels() => _page == AppPage.Overview || _page == AppPage.Banners || _pageCommunity.HasValue;
 
     private bool _dataRenderPending;
@@ -273,7 +273,7 @@ public partial class MainActivity
         row.Background = UiKit.RoundRect(Palette.Alpha(Palette.Warning, 18/255f), 10);
         var icon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 16f, Palette.Warning);
         row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { TopMargin = UiKit.Dp(2), RightMargin = UiKit.Dp(8) });
-        var label = UiKit.Text(this, "实时便笺未完整读取：" + UserCopy.Error(rawError) + " 体力、探索派遣等实时项目本次暂缺；下面只展示已成功读取的内容，缺失不等于 0 或已完成。", 11.5f, Palette.Warning);
+        var label = UiKit.Text(this, "部分实时数据未读到：" + UserCopy.Error(rawError) + "。以下仅显示已读取内容。", 11.5f, Palette.Warning);
         label.SetLineSpacing(0, 1.4f);
         row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         return row;

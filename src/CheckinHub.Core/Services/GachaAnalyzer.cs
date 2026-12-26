@@ -85,6 +85,7 @@ public static class GachaAnalyzer
                         Time = record.Time,
                         PoolType = poolType,
                         PoolLabel = stats.Label,
+                        ItemType = record.ItemType,
                         Pity = pity,
                         IntervalComplete = intervalComplete,
                         IsFeatured = featured,

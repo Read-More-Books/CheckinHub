@@ -240,8 +240,8 @@ internal static class Round10ReleaseTests
             Contains(banner, "art.LoadStateChanged += loaded =>", "card listens for loaded/fallback");
             Contains(banner, "fallbackIcon.Visibility = loaded ? ViewStates.Gone : ViewStates.Visible", "opaque or transparent official art hides fallback game icon after load");
             Check(!banner.Contains("底层始终保留", StringComparison.Ordinal), "old permanent underlay removed");
-            Contains(banner, "图片未加载 · 暂以游戏图标代替", "failed remote art explains fallback");
-            Contains(banner, "暂无官方立绘 · 以游戏内卡池为准", "genuinely artless pool keeps honest note");
+            Contains(banner, "图片加载失败", "failed remote art has a concise status");
+            Contains(banner, "暂无图片", "genuinely artless pool keeps concise note");
             var art = Source("src/CheckinHub.Core/Models/OfficialBannerArt.cs");
             Contains(art, "if (hasCalendarCharacterBanners) continue;", "wiki never adds individual current pools after calendar gave any role banner");
             Contains(art, "if (string.IsNullOrWhiteSpace(banner.IconUrl)) banner.IconUrl = icon;", "missing-only fill preserves calendar's star-free art");
@@ -311,7 +311,7 @@ internal static class Round10ReleaseTests
             Contains(permissions, "android.settings.panel.action.WIFI", "Android 10+ direct Wi-Fi panel");
             Contains(permissions, "Settings.ActionWifiSettings!", "standard Wi-Fi settings fallback");
             Contains(permissions, "Settings.ActionWirelessSettings!", "wireless settings final fallback");
-            Contains(Source("src/CheckinHub.Android/MainActivity.Pages.cs"), "可前往系统 Wi-Fi 设置，也可选仅本次用流量", "setting row explains new recovery");
+            Contains(Source("src/CheckinHub.Android/MainActivity.Pages.cs"), "移动网络下先确认；可去连 Wi-Fi，或仅本次用流量。", "setting row explains new recovery in plain language");
         });
 
         run("R16 wiring: direct login reuses official App QR + stoken issuance only for supported games; tokens in memory, manual paths untouched", () =>
@@ -358,8 +358,9 @@ internal static class Round10ReleaseTests
             Contains(parser, "\"hkrpg\", \"hsr\"", "UIGF HSR section");
             Contains(parser, "\"nap\", \"zzz\"", "UIGF ZZZ section");
             var gana = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Contains(gana, "UIGF v4.x（原神 / 星铁 / 绝区零）或 SRGF v1.0（星铁）", "file formats explained on page");
-            Contains(gana, "鸣潮暂无通用互换格式", "Wuwa limitation stated");
+            Contains(gana, "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）", "file formats explained on page without version essays");
+            Check(!gana.Contains("鸣潮暂无通用互换格式", StringComparison.Ordinal), "Wuwa page no longer shows an irrelevant file-import disclaimer");
+            Contains(gana, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa always opens the link input; other games keep it secondary");
         });
     }
 }

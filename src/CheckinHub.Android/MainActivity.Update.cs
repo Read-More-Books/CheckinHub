@@ -374,8 +374,8 @@ public partial class MainActivity
         OpenModal(card =>
         {
             card.AddView(BuildModalHeader("需要 Wi-Fi 才能下载更新",
-                $"已开启「仅 Wi-Fi 下载」· 新版本 v{info.Version} 已检测到", iconRes: Resource.Drawable.ic_wifi, iconColor: Palette.Info));
-            var text = UiKit.Text(this, "当前没有连接 Wi-Fi。安装包尚未下载，也没有消耗移动流量。\n\n你可以连接 Wi-Fi 后回来重试，或者明确选择这一次使用移动网络下载。", 12.5f, Palette.Text2);
+                $"仅 Wi-Fi 下载已开启 · v{info.Version}", iconRes: Resource.Drawable.ic_wifi, iconColor: Palette.Info));
+            var text = UiKit.Text(this, "当前未连接 Wi-Fi，更新尚未下载。", 12.5f, Palette.Text2);
             text.SetLineSpacing(0f, 1.5f);
             card.AddView(text);
 
@@ -384,7 +384,7 @@ public partial class MainActivity
             {
                 CloseModal();
                 if (!ReminderPermissions.TryOpenWifiSettings(this))
-                    ShowToast("未能打开系统 Wi-Fi 设置，请从系统设置进入 WLAN 后重试");
+                    ShowToast("未能打开 Wi-Fi 设置，请从系统设置进入 WLAN");
             };
             card.AddView(goWifi, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(46)) { TopMargin = UiKit.Dp(16) });
 
@@ -400,7 +400,7 @@ public partial class MainActivity
             later.Click += (_, _) => CloseModal();
             card.AddView(later, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(4) });
 
-            var note = UiKit.Text(this, "「本次使用移动网络」只对这一次下载生效，不会关闭「仅 Wi-Fi 下载」设置。", 10f, Palette.Text4);
+            var note = UiKit.Text(this, "仅本次使用移动网络，不会关闭「仅 Wi-Fi 下载」设置。", 10f, Palette.Text4);
             note.SetLineSpacing(0f, 1.38f);
             note.SetPadding(0, UiKit.Dp(3), 0, 0);
             card.AddView(note);
@@ -414,7 +414,7 @@ public partial class MainActivity
         {
             _pendingInstallPath = apkPath;
             ShowMessageDialog("需要允许安装应用",
-                "请在系统设置中允许 CheckinHub 安装未知应用，返回应用后将继续安装。",
+                "请在系统设置中允许 CheckinHub 安装应用，返回后将继续安装。",
                 "去设置", () =>
                 {
                     try
@@ -480,7 +480,7 @@ public partial class MainActivity
     }
 
     private const string BrowserDownloadNotice =
-        "\n\n提示：浏览器下载的安装包不受应用内签名校验约束，请确认来源为 CheckinHub 官方 Gitee 发行版（GitHub Releases 为备用镜像）。";
+        "\n\n提示：请确认安装包来自 CheckinHub 的 Gitee 发行版（或 GitHub Releases）。";
 
     private void ShowMessageDialog(
         string title, string message, string? actionLabel = null, Action? onAction = null, string? browserUrl = null)

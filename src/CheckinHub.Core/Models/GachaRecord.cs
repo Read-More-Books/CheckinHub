@@ -197,6 +197,9 @@ public sealed class GachaFiveStarRecord
 
     public string PoolLabel { get; set; } = string.Empty;
 
+    /// <summary>官方记录中的物品类型（角色 / 武器 / 光锥 / 音擎等）；旧保存摘要重建时补齐，仅用于配色与类别图标。</summary>
+    public string ItemType { get; set; } = string.Empty;
+
     /// <summary>从上一可见五星之后到本次出金消耗的抽数；首条可见五星的 IntervalComplete=false。</summary>
     public int Pity { get; set; }
 

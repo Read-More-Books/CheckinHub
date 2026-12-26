@@ -1,5 +1,6 @@
 using System.Text;
 using Android.Graphics;
+using Android.Text;
 using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Ui;
@@ -60,6 +61,8 @@ public partial class MainActivity
 
     private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now, GameInfoSnapshot? snapshot = null)
     {
+        var featured = (stat.FeaturedArtworks ?? new()).Where(a => !string.IsNullOrWhiteSpace(a.IconUrl)).ToList();
+        if (featured.Count > 1) return BuildMultiFeaturedBannerCard(stat, timing, now, snapshot, featured);
         var tone = BannerTone(timing.Phase);
         var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(tone, 0.26f), 1);
@@ -106,7 +109,7 @@ public partial class MainActivity
         meta.LetterSpacing = 0.06f;
         content.AddView(meta);
 
-        var title = UiKit.Text(this, stat.Label, 16.5f, Palette.Text, bold: true);
+        var title = UiKit.Text(this, stat.Label, 16.5f, GachaKindTone(stat.BannerType), bold: true);
         title.SetLineSpacing(0f, 1.22f);
         title.SetPadding(0, UiKit.Dp(6), 0, 0);
         content.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -115,7 +118,7 @@ public partial class MainActivity
         clock.SetLineSpacing(0f, 1.32f);
         clock.SetPadding(0, UiKit.Dp(7), 0, 0);
         content.AddView(clock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        noArtNote = UiKit.Text(this, hasArtSource ? "图片未加载 · 暂以游戏图标代替" : "暂无官方立绘 · 以游戏内卡池为准", 9.5f, Palette.Text4);
+        noArtNote = UiKit.Text(this, hasArtSource ? "图片加载失败" : "暂无图片", 9.5f, Palette.Text4);
         noArtNote.SetLineSpacing(0f, 1.25f);
         noArtNote.SetPadding(0, UiKit.Dp(7), 0, 0);
         noArtNote.Visibility = hasArtSource ? ViewStates.Gone : ViewStates.Visible;
@@ -123,10 +126,69 @@ public partial class MainActivity
         return card;
     }
 
+    /// <summary>同一卡池的多个当期 UP（原神武器池通常两把五星）：等宽画框并排，各自独立加载，名称按角色冷蓝 / 武器暖金区分。</summary>
+    private LinearLayout BuildMultiFeaturedBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now, GameInfoSnapshot? snapshot, List<BannerArtworkItem> featured)
+    {
+        var statusTone = BannerTone(timing.Phase);
+        var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(statusTone, 0.26f), 1);
+        card.SetPadding(UiKit.Dp(12), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(12));
+
+        var meta = UiKit.Text(this, timing.TypeLabel + "  ·  " + timing.StatusLabel + "  ·  " + BannerTimeLine(stat, timing, now), 10.5f, statusTone, bold: true);
+        meta.SetLineSpacing(0f, 1.3f);
+        card.AddView(meta, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var titleTone = GachaKindTone(stat.BannerType);
+        var title = UiKit.Text(this, stat.Label, 16.5f, titleTone, bold: true);
+        title.SetLineSpacing(0f, 1.22f);
+        title.SetPadding(0, UiKit.Dp(5), 0, 0);
+        card.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        var gallery = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        gallery.SetPadding(0, UiKit.Dp(11), 0, 0);
+        foreach (var item in featured)
+        {
+            var kind = item.BannerType != BannerPoolType.Unspecified ? item.BannerType : stat.BannerType;
+            var itemTone = GachaKindTone(kind);
+            if (kind == BannerPoolType.Unspecified) itemTone = Palette.Text2;
+            var tile = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            var artFrame = new FrameLayout(this);
+            artFrame.Background = UiKit.RoundRect(Palette.Alpha(itemTone, 0.12f), 14, Palette.Alpha(itemTone, 0.22f), 1);
+            GameIconView? fallback = null;
+            if (snapshot != null)
+            {
+                fallback = new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 64);
+                artFrame.AddView(fallback, new FrameLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(64)) { Gravity = GravityFlags.Center });
+            }
+            var art = new ActivityIconView(this, item.IconUrl.Trim(), 140) { FillBounds = true };
+            var tileFallback = fallback;
+            art.LoadStateChanged += loaded =>
+            {
+                if (tileFallback != null) tileFallback.Visibility = loaded ? ViewStates.Gone : ViewStates.Visible;
+            };
+            artFrame.AddView(art, new FrameLayout.LayoutParams(UiKit.Dp(136), UiKit.Dp(132)));
+            if (art.HasBitmap && tileFallback != null) tileFallback.Visibility = ViewStates.Gone;
+            tile.AddView(artFrame, new LinearLayout.LayoutParams(UiKit.Dp(136), UiKit.Dp(132)));
+
+            var itemKind = kind == BannerPoolType.Character ? BannerPoolType.Character : GachaIsWeaponKind(kind) ? BannerPoolType.Weapon : BannerPoolType.Unspecified;
+            var nameTone = itemKind == BannerPoolType.Unspecified ? Palette.Text2 : GachaKindTone(itemKind);
+            var label = UiKit.Text(this, string.IsNullOrWhiteSpace(item.Name) ? (itemKind == BannerPoolType.Character ? "UP 角色" : "UP 武器") : item.Name, 12f, nameTone, bold: true);
+            label.Gravity = GravityFlags.CenterHorizontal;
+            label.SetMaxLines(1);
+            label.Ellipsize = TextUtils.TruncateAt.End;
+            label.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
+            tile.AddView(label, new LinearLayout.LayoutParams(UiKit.Dp(136), ViewGroup.LayoutParams.WrapContent));
+            gallery.AddView(tile, new LinearLayout.LayoutParams(UiKit.Dp(136), ViewGroup.LayoutParams.WrapContent) { RightMargin = UiKit.Dp(8) });
+        }
+        var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
+        scroll.AddView(gallery, new HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+        card.AddView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        return card;
+    }
+
     /// <summary>独立「卡池」侧栏页：从总览/社区页移出，打开即可专门浏览当前与即将开放的卡池。</summary>
     private void BuildBannersPage(LinearLayout content)
     {
-        var header = BuildPageHeader("官方卡池", "角色、光锥、武器与音擎 · 优先使用不带星级角标的官方日历立绘", null);
+        var header = BuildPageHeader("卡池", "当前与即将开放", null);
         if (header != null)
         {
             content.AddView(header);
@@ -138,15 +200,15 @@ public partial class MainActivity
             var empty = UiKit.GlassPanel(this);
             empty.SetPadding(UiKit.Dp(18), UiKit.Dp(24), UiKit.Dp(18), UiKit.Dp(24));
             empty.AddView(UiKit.Icon(this, Resource.Drawable.ic_banner, 40, Palette.Accent), new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { Gravity = GravityFlags.CenterHorizontal });
-            var title = UiKit.Text(this, "添加并登录社区账号后查看卡池", 15f, Palette.Text, bold: true);
+            var title = UiKit.Text(this, "添加账号后查看卡池", 15f, Palette.Text, bold: true);
             title.Gravity = GravityFlags.CenterHorizontal;
             title.SetPadding(0, UiKit.Dp(12), 0, 0);
-            empty.AddView(title);
-            var desc = UiKit.Text(this, "卡池成员来自已读取的官方账号数据；本页只展示，不读取也不保存任何游戏密码。", 11.5f, Palette.Text2);
+            empty.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            var desc = UiKit.Text(this, "登录社区账号即可同步角色与当前卡池。", 11.5f, Palette.Text2);
             desc.SetLineSpacing(0f, 1.45f);
             desc.Gravity = GravityFlags.CenterHorizontal;
             desc.SetPadding(0, UiKit.Dp(7), 0, 0);
-            empty.AddView(desc);
+            empty.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
             AddWithTopMargin(content, empty, 12);
             return;
         }
@@ -156,7 +218,7 @@ public partial class MainActivity
             AddWithTopMargin(content, panel, 12);
     }
 
-    // 独立卡池页的「卡池」面板。过滤只应用全局「显示未开放活动」。
+    // 卡池页的「卡池」面板。过滤只应用全局「显示未开放活动」。
     private View? BuildBannerPanel(Community? community = null, string? collapseKey = null)
     {
         var scopeAccounts = _profile.Accounts
@@ -237,13 +299,13 @@ public partial class MainActivity
                 if (_infoLoading || _validating)
                     body.AddView(BuildInfoLoadingRow("正在加载卡池…"));
                 else if (scopeSnapshots.Count > 0 && snapshots.Count == 0)
-                    body.AddView(BuildInfoNoticeRow("当前没有勾选任何游戏，调整上方「选择显示游戏」后可显示对应卡池", showRetry: false));
+                    body.AddView(BuildInfoNoticeRow("先在「选择显示游戏」勾选要看的游戏", showRetry: false));
                 else if (hiddenUnopened && !_showUnopenedActivities)
-                    body.AddView(BuildInfoNoticeRow("已隐藏尚未开放的卡池，可在「设置 → 显示未开放活动」重新开启", showRetry: false));
+                    body.AddView(BuildInfoNoticeRow("已隐藏未开放卡池，可在设置中开启「显示未开放活动」", showRetry: false));
                 else if (rawAny && !_showUnopenedActivities)
-                    body.AddView(BuildInfoNoticeRow("已隐藏尚未开放的卡池，可在「设置 → 显示未开放活动」重新开启", showRetry: false));
+                    body.AddView(BuildInfoNoticeRow("已隐藏未开放卡池，可在设置中开启「显示未开放活动」", showRetry: false));
                 else
-                    body.AddView(BuildInfoNoticeRow("当前所选游戏暂未提供可展示的卡池信息", showRetry: false));
+                    body.AddView(BuildInfoNoticeRow("暂未获取到卡池信息", showRetry: false));
                 AnimatorUtil.FadeIn(body, 110, 0f, 100);
                 return;
             }

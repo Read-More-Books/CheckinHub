@@ -247,7 +247,7 @@ public partial class MainActivity
     private async Task<RefreshOutcome> RefreshFromPullAsync()
     {
         if (_page == AppPage.Gacha)
-            return new RefreshOutcome(true, true, "抽卡记录保存在本机，通过「读取到本机」用新链接增量更新");
+            return new RefreshOutcome(true, true, "抽卡记录仅保存在本机，请在对应游戏页读取新记录。");
         var outcome = await PerformRefreshAsync();
         UpdateRefreshErrorBar(outcome);
         return outcome;
@@ -576,7 +576,7 @@ public partial class MainActivity
         if (community == Community.Netease)
         {
             var banner = BuildInfoBanner(
-                "网易大神网页端不支持查询游戏角色。签到包含大神 VIP 通宝与阴阳师福利；请先在网易大神中绑定阴阳师角色。");
+                "网易大神仅支持福利任务，请先在网易大神中绑定阴阳师角色。");
             AddWithTopMargin(content, banner, 10);
             if (_entranceAnimate)
                 UiKit.StaggerIn(banner, staggerIndex++, true);
@@ -695,7 +695,7 @@ public partial class MainActivity
         switch (community)
         {
             case Community.MiHoYo:
-                desc = "用手机号 + 验证码登录米游社，也可导入 Token 或扫码登录。";
+                desc = "手机号登录，也支持 Token 或扫码。";
                 methods = new[]
                 {
                     ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
@@ -704,7 +704,7 @@ public partial class MainActivity
                 };
                 break;
             case Community.Kuro:
-                desc = "用手机号 + 验证码登录，同机即可完成。";
+                desc = "手机号验证码登录。";
                 methods = new[]
                 {
                     ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
@@ -712,7 +712,7 @@ public partial class MainActivity
                 };
                 break;
             case Community.Skland:
-                desc = "用手机号 + 验证码登录，同机即可完成。";
+                desc = "手机号验证码登录。";
                 methods = new[]
                 {
                     ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
@@ -721,7 +721,7 @@ public partial class MainActivity
                 };
                 break;
             default:
-                desc = "用手机号或邮箱 + 验证码登录；如官方接口受限，可手动导入凭据或扫码登录。";
+                desc = "手机号或邮箱登录，也支持导入凭据或扫码。";
                 methods = new[]
                 {
                     ("手机号 / 邮箱登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
@@ -779,7 +779,7 @@ public partial class MainActivity
             }),
             BuildHeaderButton("导出", Resource.Drawable.ic_copy, ButtonKind.Secondary, true, ExportHistory),
         };
-        var header = BuildPageHeader("签到记录", "最近 90 天 · 仅保存在本机 · 支持按状态筛选", null, actions.ToArray());
+        var header = BuildPageHeader("签到记录", "最近 90 天 · 保存在本机", null, actions.ToArray());
         if (header != null)
         {
             content.AddView(header);
@@ -822,7 +822,7 @@ public partial class MainActivity
             var empty = UiKit.GlassPanel(this);
             empty.AddView(BuildEmptyState(Resource.Drawable.ic_history, Palette.Text4,
                 _recordFilterFailed ? "没有未完成记录" : "还没有签到记录",
-                _recordFilterFailed ? "最近 90 天的签到运行里没有未完成项。" : "完成一次签到后，结果会保存在这里。", 180));
+                _recordFilterFailed ? "最近 90 天没有未完成项。" : "完成一次签到后，结果会显示在这里。", 180));
             AddWithTopMargin(content, empty, 12);
             return;
         }
@@ -1044,7 +1044,8 @@ public partial class MainActivity
     private void BuildSettingsPage(LinearLayout content)
     {
         var versionName = CurrentVersionName();
-        var header = BuildPageHeader("设置", "签到、外观与更新", null);
+        var header = BuildPageHeader("设置", "签到、提醒、外观、更新与安全", null);
+        var settingsNavIndex = header != null ? 1 : 0;
         if (header != null)
         {
             content.AddView(header);
@@ -1064,7 +1065,7 @@ public partial class MainActivity
             SetStatus($"启动时自动签到已{(_profile.Settings.AutoCheckinOnStartup ? "开启" : "关闭")}");
             UpdateStatusBar();
         };
-        AddSettingRow(signGroup, "启动时自动签到", "默认关闭。开启后，每次打开应用会自动签到已选角色。", autoSwitch);
+        AddSettingRow(signGroup, "启动时自动签到", "每次打开应用时自动签到已选角色。", autoSwitch);
         AddSettingRow(signGroup, "启动时校验登录状态", "打开应用时刷新登录状态。", BuildBadge("始终开启", true));
         var noticeSwitch = new ToggleSwitch(this);
         noticeSwitch.SetMotion(_motionEnabled);
@@ -1089,7 +1090,7 @@ public partial class MainActivity
             UpdateStatusBar();
             RenderPage();
         };
-        AddSettingRow(signGroup, "显示未开放活动", "开启时照常展示尚未开始的活动；关闭后概览、社区和即将结束列表均隐藏未开放项，进行中、已结束及其他日常不受影响。", unopenedSwitch);
+        AddSettingRow(signGroup, "显示未开放活动", "在概览、社区与即将结束列表中显示尚未开始的活动。", unopenedSwitch);
         AddWithTopMargin(content, signGroup, 12);
 
         // 刷新与提醒
@@ -1111,7 +1112,7 @@ public partial class MainActivity
             _settingsDirty = true;
             RenderPage();
         };
-        AddSettingRow(lookGroup, "界面动效", "开启入场、按压与状态过渡；系统减少动态时保留短透明度，低端机停用装饰动画。关闭后全部即时切换。", motionSwitch);
+        AddSettingRow(lookGroup, "界面动效", "开启入场、按压与过渡动画；关闭后即时切换。", motionSwitch);
         var hapticSwitch = new ToggleSwitch(this);
         hapticSwitch.SetMotion(_motionEnabled);
         hapticSwitch.SetOn(_hapticsEnabled);
@@ -1129,7 +1130,7 @@ public partial class MainActivity
         var themeRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
         themeRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
         themeRow.AddView(UiKit.Text(this, "主题", 14f, Palette.Text, bold: true));
-        var themeDesc = UiKit.Text(this, "首次安装默认浅色「晨光纸」；可手动切换深色「极光墨」，或跟随系统。", 12f, Palette.Text3);
+        var themeDesc = UiKit.Text(this, "默认浅色「晨光纸」，可切换深色「极光墨」或跟随系统。", 12f, Palette.Text3);
         themeDesc.SetLineSpacing(0, 1.45f);
         themeDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(10));
         themeRow.AddView(themeDesc);
@@ -1140,7 +1141,7 @@ public partial class MainActivity
         var roleLayoutRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
         roleLayoutRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
         roleLayoutRow.AddView(UiKit.Text(this, "角色信息排版", 14f, Palette.Text, bold: true));
-        var roleDesc = UiKit.Text(this, "选择账号下角色信息显示为三行或两行。", 12f, Palette.Text3);
+        var roleDesc = UiKit.Text(this, "角色信息显示为三行或两行。", 12f, Palette.Text3);
         roleDesc.SetLineSpacing(0, 1.45f);
         roleDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(10));
         roleLayoutRow.AddView(roleDesc);
@@ -1168,7 +1169,7 @@ public partial class MainActivity
             SetStatus($"自动检查更新已{(_autoUpdateEnabled ? "开启" : "关闭")}");
             UpdateStatusBar();
         };
-        AddSettingRow(updateGroup, "自动检查更新", "默认关闭。开启后，启动时检查新版本。", updateSwitch);
+        AddSettingRow(updateGroup, "自动检查更新", "启动时检查新版本。", updateSwitch);
         var wifiSwitch = new ToggleSwitch(this);
         wifiSwitch.SetMotion(_motionEnabled);
         wifiSwitch.SetOn(ReminderPrefs.UpdateWifiOnly(this));
@@ -1177,7 +1178,7 @@ public partial class MainActivity
             ReminderPrefs.SaveBool(this, ReminderPrefs.KeyUpdateWifiOnly, wifiSwitch.IsOn);
             SetStatus($"仅 Wi-Fi 下载更新已{(wifiSwitch.IsOn ? "开启" : "关闭")}");
         };
-        AddSettingRow(updateGroup, "仅 Wi-Fi 下载", "移动网络下先拦截；可前往系统 Wi-Fi 设置，也可选仅本次用流量。", wifiSwitch);
+        AddSettingRow(updateGroup, "仅 Wi-Fi 下载", "移动网络下先确认；可去连 Wi-Fi，或仅本次用流量。", wifiSwitch);
         var checkButton = new AuroraButton(this, "检查更新", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
         _manualUpdateButton = checkButton;
         checkButton.Click += (_, _) => _ = CheckForUpdatesAsync(manual: true);
@@ -1219,7 +1220,7 @@ public partial class MainActivity
         diagRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
         diagRow.AddView(UiKit.Text(this, "诊断日志", 14f, Palette.Text, bold: true));
         var diagDesc = UiKit.Text(this,
-            "记录崩溃堆栈、主线程卡顿与关键操作耗时，仅保存在本机。反馈问题时请复制或导出后发回。",
+            "记录崩溃、卡顿和关键操作耗时，仅保存在本机。",
             12f, Palette.Text3);
         diagDesc.SetLineSpacing(0, 1.45f);
         diagDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(8));
@@ -1244,6 +1245,16 @@ public partial class MainActivity
         AddWithTopMargin(content, dataGroup, 12);
         if (_entranceAnimate)
             UiKit.StaggerIn(dataGroup, 3, true);
+
+        var settingsNav = BuildSettingsQuickNav(
+            ("签到", Resource.Drawable.ic_checkin, signGroup),
+            ("刷新", Resource.Drawable.ic_refresh, refreshGroup),
+            ("提醒", Resource.Drawable.ic_alarm, reminderGroup),
+            ("外观", Resource.Drawable.ic_moon, lookGroup),
+            ("更新", Resource.Drawable.ic_download, updateGroup),
+            ("数据", Resource.Drawable.ic_lock, dataGroup));
+        content.AddView(settingsNav, Math.Min(settingsNavIndex, content.ChildCount),
+            new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(1) });
 
         var footer = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         footer.SetGravity(GravityFlags.CenterHorizontal);
