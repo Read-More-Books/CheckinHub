@@ -230,7 +230,7 @@ public partial class MainActivity
         });
     }
 
-    private async Task DownloadAndInstallAsync(UpdateInfo info)
+    private async Task DownloadAndInstallAsync(UpdateInfo info, bool allowMobileDataThisTime = false)
     {
         if (info.Apk == null)
         {
@@ -239,9 +239,9 @@ public partial class MainActivity
                 browserUrl: info.ReleaseUrl);
             return;
         }
-        if (ReminderPrefs.UpdateWifiOnly(this) && !ReminderPermissions.IsWifiConnected(this))
+        if (!allowMobileDataThisTime && ReminderPrefs.UpdateWifiOnly(this) && !ReminderPermissions.IsWifiConnected(this))
         {
-            ShowMessageDialog("需要 Wi-Fi", "已开启「仅 Wi-Fi 下载更新」，请连接 Wi-Fi 后再更新。");
+            ShowWifiRequiredDialog(info);
             return;
         }
 
@@ -363,6 +363,48 @@ public partial class MainActivity
                     browserUrl: info.Apk?.DownloadUrl);
             }
         }
+    }
+
+    /// <summary>
+    /// 仅 Wi-Fi 下载设置命中后不再只给一条死路提示：用户可直接去系统 Wi-Fi 面板，
+    /// 也可明确选择仅本次使用移动网络（不修改设置），或暂不更新。
+    /// </summary>
+    private void ShowWifiRequiredDialog(UpdateInfo info)
+    {
+        OpenModal(card =>
+        {
+            card.AddView(BuildModalHeader("需要 Wi-Fi 才能下载更新",
+                $"已开启「仅 Wi-Fi 下载」· 新版本 v{info.Version} 已检测到", iconRes: Resource.Drawable.ic_wifi, iconColor: Palette.Info));
+            var text = UiKit.Text(this, "当前没有连接 Wi-Fi。安装包尚未下载，也没有消耗移动流量。\n\n你可以连接 Wi-Fi 后回来重试，或者明确选择这一次使用移动网络下载。", 12.5f, Palette.Text2);
+            text.SetLineSpacing(0f, 1.5f);
+            card.AddView(text);
+
+            var goWifi = new AuroraButton(this, "去连接 Wi-Fi", Resource.Drawable.ic_wifi, ButtonKind.Primary);
+            goWifi.Click += (_, _) =>
+            {
+                CloseModal();
+                if (!ReminderPermissions.TryOpenWifiSettings(this))
+                    ShowToast("未能打开系统 Wi-Fi 设置，请从系统设置进入 WLAN 后重试");
+            };
+            card.AddView(goWifi, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(46)) { TopMargin = UiKit.Dp(16) });
+
+            var mobile = new AuroraButton(this, "本次使用移动网络更新", Resource.Drawable.ic_download, ButtonKind.Secondary);
+            mobile.Click += (_, _) =>
+            {
+                CloseModal();
+                _ = DownloadAndInstallAsync(info, allowMobileDataThisTime: true);
+            };
+            card.AddView(mobile, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(44)) { TopMargin = UiKit.Dp(8) });
+
+            var later = new AuroraButton(this, "暂不更新", 0, ButtonKind.Ghost);
+            later.Click += (_, _) => CloseModal();
+            card.AddView(later, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(4) });
+
+            var note = UiKit.Text(this, "「本次使用移动网络」只对这一次下载生效，不会关闭「仅 Wi-Fi 下载」设置。", 10f, Palette.Text4);
+            note.SetLineSpacing(0f, 1.38f);
+            note.SetPadding(0, UiKit.Dp(3), 0, 0);
+            card.AddView(note);
+        });
     }
 
     private void StartInstall(string apkPath)

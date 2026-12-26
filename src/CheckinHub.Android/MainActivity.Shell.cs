@@ -556,12 +556,14 @@ public partial class MainActivity
         var nav = new LinearLayout(this) { Orientation = Orientation.Vertical };
         nav.SetPadding(UiKit.Dp(10), 0, UiKit.Dp(10), 0);
         nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Sidebar));
-        nav.AddView(BuildNavLabel("社区"));
+        nav.AddView(BuildNavLabel("游戏工具"));
+        nav.AddView(BuildNavItem(AppPage.Banners, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavLabel("社区签到"));
         foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
             nav.AddView(BuildNavItem(page, SideNavVariant.Sidebar));
-        nav.AddView(BuildNavLabel("工作台"));
+        nav.AddView(BuildNavLabel("签到与设置"));
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Sidebar));
-        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Sidebar));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Sidebar));
         _sidebar.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
@@ -623,11 +625,13 @@ public partial class MainActivity
         nav.SetGravity(GravityFlags.CenterHorizontal);
         nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Rail));
         nav.AddView(BuildRailDivider());
+        nav.AddView(BuildNavItem(AppPage.Banners, SideNavVariant.Rail));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Rail));
+        nav.AddView(BuildRailDivider());
         foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
             nav.AddView(BuildNavItem(page, SideNavVariant.Rail));
         nav.AddView(BuildRailDivider());
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Rail));
-        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Rail));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Rail));
         _rail.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, 0, 1f));
 
@@ -680,14 +684,19 @@ public partial class MainActivity
 
         var nav = new LinearLayout(this) { Orientation = Orientation.Vertical };
         nav.AddView(BuildNavItem(AppPage.Overview, SideNavVariant.Drawer));
-        nav.AddView(BuildNavLabel("社区"));
+        nav.AddView(BuildNavLabel("游戏工具"));
+        nav.AddView(BuildNavItem(AppPage.Banners, SideNavVariant.Drawer));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Drawer));
+        nav.AddView(BuildNavLabel("社区签到"));
         foreach (var page in new[] { AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease })
             nav.AddView(BuildNavItem(page, SideNavVariant.Drawer));
-        nav.AddView(BuildNavLabel("工作台"));
+        nav.AddView(BuildNavLabel("签到与设置"));
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Drawer));
-        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Drawer));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Drawer));
-        _drawer.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+        // 小屏幕、大字体或平板横屏时条目可能超过可视高度：导航本体可滚动，不把底部入口裁掉。
+        var navScroll = new ScrollView(this) { FillViewport = true, VerticalScrollBarEnabled = false };
+        navScroll.AddView(nav);
+        _drawer.AddView(navScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
         _drawer.AddView(UiKit.Divider(this));
         var foot = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -770,11 +779,17 @@ public partial class MainActivity
             title = "签到记录";
             vectorIcon = Resource.Drawable.ic_history;
         }
+        else if (page == AppPage.Banners)
+        {
+            count = 0;
+            title = "卡池";
+            vectorIcon = Resource.Drawable.ic_banner;
+        }
         else if (page == AppPage.Gacha)
         {
             count = 0;
             title = "抽卡记录";
-            vectorIcon = Resource.Drawable.ic_banner;
+            vectorIcon = Resource.Drawable.ic_gacha;
         }
         else
         {
@@ -878,6 +893,7 @@ public partial class MainActivity
     {
         if (_page == AppPage.Overview) return "总览";
         if (_page == AppPage.Records) return "签到记录";
+        if (_page == AppPage.Banners) return "卡池";
         if (_page == AppPage.Gacha) return "抽卡记录";
         if (_page == AppPage.Settings) return "设置";
         return _pageCommunity?.DisplayName() ?? "总览";
@@ -920,8 +936,10 @@ public partial class MainActivity
             return busyOrNotice ? ShortStatusText() : "最近 90 天 · 仅保存在本机";
         if (_page == AppPage.Settings)
             return busyOrNotice ? ShortStatusText() : "签到、外观与更新";
+        if (_page == AppPage.Banners)
+            return _infoLoading ? "正在读取官方卡池…" : "独立卡池页 · 官方立绘优先 · 无图不冒充";
         if (_page == AppPage.Gacha)
-            return _gachaFetching ? "正在读取官方抽卡记录…" : "官方链接只读 · 本机分析";
+            return _gachaFetching ? "正在读取官方抽卡记录…" : "登录读取 / 链接 / 文件导入 · 本机分析";
         if (_page == AppPage.Overview)
         {
             if (_profile.Accounts.Count == 0)

@@ -37,7 +37,7 @@ public partial class MainActivity
     {
         EnsureGachaService();
         var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
-        var pageHeader = BuildPageHeader("抽卡记录", "官方链接一次只读导入 · 统计只来自本机可见记录", null);
+        var pageHeader = BuildPageHeader("抽卡记录", "原神 / 绝区零可登录直读 · 星铁 / 鸣潮支持链接或文件 · 只在本机统计", null);
         if (pageHeader != null)
         {
             content.AddView(pageHeader);
@@ -54,8 +54,8 @@ public partial class MainActivity
             new FrameLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { Gravity = GravityFlags.Center });
         intro.AddView(introIcon, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(11) });
         var introText = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        introText.AddView(UiKit.Text(this, "导入官方抽卡记录链接", 15f, Palette.Text, bold: true));
-        var introSub = UiKit.Text(this, "只读获取历史，不消耗资源，不替你做任何抽卡操作", 10.5f, Palette.Text2);
+        introText.AddView(UiKit.Text(this, "读取官方抽卡记录", 15f, Palette.Text, bold: true));
+        var introSub = UiKit.Text(this, "登录直读、官方只读链接、UIGF/SRGF 文件三种方式；不消耗资源，不替你抽卡", 10.5f, Palette.Text2);
         introSub.SetLineSpacing(0f, 1.3f);
         introSub.SetPadding(0, UiKit.Dp(3), 0, 0);
         introText.AddView(introSub);
@@ -105,6 +105,7 @@ public partial class MainActivity
         }
         gameScroll.AddView(gameChips, new HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
         importPanel.AddView(gameScroll);
+        AppendGachaLoginMethods(importPanel, rule);
 
         var input = new EditText(this)
         {
@@ -139,6 +140,29 @@ public partial class MainActivity
         privacy.SetLineSpacing(0f, 1.35f);
         privacy.SetPadding(0, UiKit.Dp(6), 0, 0);
         importPanel.AddView(privacy);
+
+        var importDivider = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        importDivider.SetGravity(GravityFlags.CenterVertical);
+        importDivider.SetPadding(0, UiKit.Dp(12), 0, 0);
+        var ruleLine = new View(this);
+        ruleLine.SetBackgroundColor(Palette.LineTint(32));
+        importDivider.AddView(ruleLine, new LinearLayout.LayoutParams(0, Math.Max(1, UiKit.Dp(1)), 1f));
+        var orLabel = UiKit.Text(this, "没有可用链接？从备份导入", 10f, Palette.Text3);
+        orLabel.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(8), 0);
+        importDivider.AddView(orLabel);
+        var ruleLine2 = new View(this);
+        ruleLine2.SetBackgroundColor(Palette.LineTint(32));
+        importDivider.AddView(ruleLine2, new LinearLayout.LayoutParams(0, Math.Max(1, UiKit.Dp(1)), 1f));
+        importPanel.AddView(importDivider);
+
+        var fileButton = new AuroraButton(this, "选择 UIGF / SRGF 备份文件", Resource.Drawable.ic_folder_open, ButtonKind.Secondary, small: true);
+        fileButton.Enabled = !_gachaFetching;
+        fileButton.Click += (_, _) => { if (!_gachaFetching) OpenGachaImportFilePicker(); };
+        importPanel.AddView(fileButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(9) });
+        var fileHint = UiKit.Text(this, "离线导入其他开源工具导出的备份：UIGF v4.x（原神 / 星铁 / 绝区零）或 SRGF v1.0（星铁）。只读本地 JSON，不上传、不执行文件内容；鸣潮暂无通用互换格式。", 10f, Palette.Text4);
+        fileHint.SetLineSpacing(0f, 1.38f);
+        fileHint.SetPadding(0, UiKit.Dp(6), 0, 0);
+        importPanel.AddView(fileHint);
 
         if (_gachaFetching)
         {
@@ -495,17 +519,51 @@ public partial class MainActivity
             RenderPage();
             return;
         }
+        var gameKey = _gachaGame;
+        UiKit.HideSoftKeyboard(this);
+        await RunGachaFetchAsync(gameKey,
+            (ct, progress) => _gachaService!.FetchAndUpdateAsync(gameKey, input, ct, progress),
+            clearLinkInputOnSuccess: true);
+    }
 
+    /// <summary>登录态直读：优先复用 App 已加密保存的米游社会话，只签发一次性只读 authkey，不新增或改写账号。</summary>
+    private async Task FetchGachaFromStoredLoginAsync(GachaStoredLogin login)
+    {
+        if (_gachaFetching) return;
+        EnsureGachaService();
+        UiKit.HideSoftKeyboard(this);
+        var account = login.Account;
+        var deviceId = account.MetaValue("deviceId");
+        if (string.IsNullOrWhiteSpace(deviceId)) deviceId = _profile.Settings.DeviceId;
+        await RunGachaFetchAsync(login.GameKey, (ct, progress) => GachaLoginService.FetchWithStoredCredentialsAsync(
+            _gachaService!, login.GameKey, login.Role.Uid, login.Role.Region,
+            account.Secret("stoken"), account.Secret("mid"), account.Secret("uid"),
+            deviceId, account.MetaValue("deviceFp"), ct, progress), clearLinkInputOnSuccess: false);
+    }
+
+    /// <summary>刚扫码确认的会话只存在于内存；换到 authkey 后在本次拉取结束即释放。</summary>
+    private async Task FetchGachaFromIssuedAsync(string gameKey, GachaIssuedAuthorization issued)
+    {
+        if (_gachaFetching || !issued.Ok) return;
+        EnsureGachaService();
+        await RunGachaFetchAsync(gameKey,
+            (ct, progress) => _gachaService!.FetchWithLinkAsync(gameKey, issued.ToLinkInfo(), ct, progress),
+            clearLinkInputOnSuccess: false);
+    }
+
+    private async Task RunGachaFetchAsync(
+        string gameKey, Func<CancellationToken, IProgress<string>, Task<GachaFetchResult>> operation, bool clearLinkInputOnSuccess)
+    {
+        if (_gachaFetching) return;
         _gachaFetching = true;
+        _gachaGame = gameKey;
         _gachaMessage = string.Empty;
         _gachaMessageError = false;
-        _gachaProgressText = "正在验证链接格式…";
+        _gachaProgressText = "正在准备读取…";
         _gachaCts?.Dispose();
         _gachaCts = new CancellationTokenSource();
         var token = _gachaCts.Token;
         var generation = ++_gachaGeneration;
-        var gameKey = _gachaGame;
-        UiKit.HideSoftKeyboard(this);
         RenderPage();
         var progress = new Progress<string>(text =>
         {
@@ -515,13 +573,13 @@ public partial class MainActivity
         });
         try
         {
-            var result = await _gachaService!.FetchAndUpdateAsync(gameKey, input, token, progress);
+            var result = await operation(token, progress);
             if (generation != _gachaGeneration) return;
             _gachaMessage = result.Message;
             _gachaMessageError = result.State is not GachaFetchState.Ok;
             if (result.State == GachaFetchState.Ok || result.Summary != null)
             {
-                _gachaLinkInput = string.Empty;
+                if (clearLinkInputOnSuccess) _gachaLinkInput = string.Empty;
                 _gachaShowAllGold = false;
                 _gachaShowAllMonths = false;
             }

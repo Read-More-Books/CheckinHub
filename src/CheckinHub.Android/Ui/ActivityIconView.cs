@@ -41,6 +41,15 @@ public sealed class ActivityIconView : View
     /// <summary>卡池大图可铺满给定的宽幅矩形；活动小图仍保持正方形等比。</summary>
     public bool FillBounds { get; set; }
 
+    /// <summary>
+    /// 当前是否已有真实可绘制的位图（内存/磁盘缓存或本地资源）。
+    /// 卡池用它决定是否还要绘制底层游戏图标：透明 PNG 立绘不能透出游戏图标水印。
+    /// </summary>
+    public bool HasBitmap => _bitmap != null;
+
+    /// <summary>真实图片加载成功/失败（在主线程通知）；失败时调用方可显示独立的兜底图标。</summary>
+    public event Action<bool>? LoadStateChanged;
+
     public ActivityIconView(Context context, string? iconUrl, float sizeDp, int? localIconRes = null) : base(context)
     {
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
@@ -69,6 +78,12 @@ public sealed class ActivityIconView : View
         {
             SetIcon(iconUrl);
         }
+    }
+
+    private void NotifyLoadState(bool loaded)
+    {
+        try { LoadStateChanged?.Invoke(loaded); }
+        catch { /* 回调属于展示层，不能让图标缓存加载失败 */ }
     }
 
     private static Bitmap? LoadLocalIcon(Context context, int resId)
@@ -104,6 +119,7 @@ public sealed class ActivityIconView : View
         Visibility = ViewStates.Gone;
         if (_url.Length == 0)
         {
+            NotifyLoadState(false);
             Invalidate();
             return;
         }
@@ -116,6 +132,7 @@ public sealed class ActivityIconView : View
                 TouchLocked(cacheKey, cached.Node);
                 _bitmap = cached.Bitmap;
                 Visibility = ViewStates.Visible;
+                NotifyLoadState(true);
                 Invalidate();
                 return;
             }
@@ -143,22 +160,35 @@ public sealed class ActivityIconView : View
             }
 
             var bitmap = await task.ConfigureAwait(false);
-            if (bitmap == null)
-                return;
             if (generation != _generation || !string.Equals(_url, url, StringComparison.Ordinal))
                 return;
-            _bitmap = bitmap;
+            if (bitmap != null)
+                _bitmap = bitmap;
             Post(() =>
             {
                 if (generation != _generation || !string.Equals(_url, url, StringComparison.Ordinal))
                     return;
-                Visibility = ViewStates.Visible;
-                Invalidate();
+                if (bitmap != null)
+                {
+                    Visibility = ViewStates.Visible;
+                    Invalidate();
+                    NotifyLoadState(true);
+                }
+                else
+                {
+                    // 加载失败保持 Gone，由调用方显示自己的兜底色块/图标。
+                    NotifyLoadState(false);
+                }
             });
         }
         catch
         {
-            // 网络/解码失败保持 Gone：不占位、不抛到 UI 线程
+            // 网络/解码失败：保持 Gone 并在主线程通知展示层回退，不抛到 UI 线程。
+            Post(() =>
+            {
+                if (generation == _generation && string.Equals(_url, url, StringComparison.Ordinal))
+                    NotifyLoadState(false);
+            });
         }
     }
 
@@ -394,7 +424,10 @@ public sealed class ActivityIconView : View
 
         var bitmap = _bitmap;
         if (bitmap == null)
+        {
+            canvas.Restore();
             return;
+        }
         if (bitmap != null)
         {
             // CenterCrop：按比例居中裁切，不拉伸。

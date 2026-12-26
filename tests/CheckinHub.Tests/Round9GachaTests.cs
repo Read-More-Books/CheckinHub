@@ -201,7 +201,7 @@ internal static class Round9GachaTests
             finally { try { Directory.Delete(dir, true); } catch { } }
         });
 
-        run("R15 artwork: HSR official wiki fills only explicit character pools, adds missing active pool, skips expired/bad-host, idempotent", () =>
+        run("R15 artwork: HSR wiki fallback only fills missing official art or empty calendars, never duplicates or overwrites star-free calendar art", () =>
         {
             var now = new DateTimeOffset(2026, 12, 26, 8, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds();
             var wiki = System.Text.Json.Nodes.JsonNode.Parse("""
@@ -212,24 +212,42 @@ internal static class Round9GachaTests
                 {"title":"坏域池","start_time":"2026-12-23 10:00:00","end_time":"2027-02-01 03:59:00","pool":[{"icon":"https://evil.invalid/c.png"}]}
               ]}
               """);
-            var events = new List<ProgressStat>
+            // 日历返回合并标题 A/B 与清晰的官方大图：绝不再追加 wiki 的 A、B 单池条目，更不覆盖日历图。
+            var combined = new List<ProgressStat>
             {
-                new() { Label = "深海勿扰", Section = ProgressSection.Banner, BannerType = BannerPoolType.LightCone, StartTimestamp = now - 10, EndTimestamp = now + 100 },
+                new() { Label = "深海勿扰/芳华绝耀", Section = ProgressSection.Banner, BannerType = BannerPoolType.Character,
+                        StartTimestamp = now - 10, EndTimestamp = now + 100, IconUrl = "https://act-webstatic.mihoyo.com/hsr/char-large.png" },
                 new() { Label = "角色活动跃迁·同名活动", Section = ProgressSection.Activity, IconUrl = "" },
             };
-            OfficialBannerArtwork.Apply("hsr", wiki["list"], events, now);
-            var cone = events.Single(e => e.Label == "深海勿扰");
-            Check(string.IsNullOrEmpty(cone.IconUrl), "same title on light-cone card is never painted with character art");
-            var added = events.Single(e => e.Label == "芳华绝耀");
+            OfficialBannerArtwork.Apply("hsr", wiki["list"], combined, now);
+            Equal(2, combined.Count, "calendar combined character card stays single source of truth");
+            Equal("https://act-webstatic.mihoyo.com/hsr/char-large.png", combined[0].IconUrl, "star-free calendar art is never replaced by wiki star-baked portraits");
+            Check(combined.All(e => e.Label != "芳华绝耀" && e.Label != "深海勿扰"), "no individual duplicates added beside combined calendar card");
+
+            // 只有光锥同名时不会把角色图串到光锥；已有日历角色池时也不新增 wiki 条目。
+            var mixed = new List<ProgressStat>
+            {
+                new() { Label = "深海勿扰", Section = ProgressSection.Banner, BannerType = BannerPoolType.LightCone, StartTimestamp = now - 10, EndTimestamp = now + 100 },
+                new() { Label = "其它角色池", Section = ProgressSection.Banner, BannerType = BannerPoolType.Character, StartTimestamp = now - 10, EndTimestamp = now + 100, IconUrl = "https://act-webstatic.mihoyo.com/hsr/other.png" },
+            };
+            OfficialBannerArtwork.Apply("hsr", wiki["list"], mixed, now);
+            Equal(2, mixed.Count, "calendar has character banner -> wiki only helps existing exact entries, never inserts extra cards");
+            Check(string.IsNullOrEmpty(mixed[0].IconUrl), "same title on light-cone card is never painted with character art");
+            Equal("https://act-webstatic.mihoyo.com/hsr/other.png", mixed[1].IconUrl, "existing official art untouched");
+
+            // 日历接口失败/为空时才允许以 wiki 当期角色池兜底；过滤过期、非官方图片域并保持幂等。
+            var fallback = new List<ProgressStat>();
+            OfficialBannerArtwork.Apply("hsr", wiki["list"], fallback, now);
+            Equal(2, fallback.Count, "empty calendar fallback adds two active valid character pools");
+            var added = fallback.Single(e => e.Label == "芳华绝耀");
             Equal(ProgressSection.Banner, added.Section, "missing active role pool added as banner");
             Equal(BannerPoolType.Character, added.BannerType, "wiki gacha_pool character type explicit");
             Equal("https://act-upload.mihoyo.com/sr-wiki/b.png", added.IconUrl, "official artwork kept");
             Equal(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds(), added.StartTimestamp, "wiki time parsed as Beijing fixed offset");
-            Check(events.All(e => e.Label != "过期池"), "expired wiki pool not added");
-            Check(events.All(e => e.Label != "坏域池"), "non-official image host rejected, no artless active pool added");
-            var count = events.Count;
-            OfficialBannerArtwork.Apply("hsr", wiki["list"], events, now);
-            Equal(count, events.Count, "second enrichment is idempotent");
+            Check(fallback.All(e => e.Label != "过期池"), "expired wiki pool not added");
+            Check(fallback.All(e => e.Label != "坏域池"), "non-official image host rejected, no artless active pool added");
+            OfficialBannerArtwork.Apply("hsr", wiki["list"], fallback, now);
+            Equal(2, fallback.Count, "second enrichment is idempotent");
         });
 
         run("R15 artwork: HSR existing character card gets missing icon; ZZZ adds explicit people/music pools with real art and W-Engine type", () =>

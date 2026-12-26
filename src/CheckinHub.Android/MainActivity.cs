@@ -29,6 +29,7 @@ public enum AppPage
     Skland,
     Netease,
     Records,
+    Banners,
     Gacha,
     Settings,
 }
@@ -58,7 +59,7 @@ public partial class MainActivity : Activity
 {
     private static readonly AppPage[] NavOrder =
     {
-        AppPage.Overview, AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease, AppPage.Records, AppPage.Gacha, AppPage.Settings,
+        AppPage.Overview, AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease, AppPage.Records, AppPage.Banners, AppPage.Gacha, AppPage.Settings,
     };
 
     private ProfileStore _store = null!;

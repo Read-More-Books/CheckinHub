@@ -28,15 +28,15 @@ public partial class MainActivity
         if (iconRes.HasValue)
         {
             var box = new FrameLayout(this);
-            box.Background = UiKit.RoundRect(Palette.AccentSoft, 10, Palette.Alpha(Palette.Accent, 0.22f), 1);
-            var icon = UiKit.Icon(this, iconRes.Value, 18, iconColor ?? Palette.Accent);
-            icon.LayoutParameters = new FrameLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { Gravity = GravityFlags.Center };
+            box.Background = UiKit.RoundRect(Palette.AccentSoft, 12, Palette.Alpha(Palette.Accent, 0.22f), 1);
+            var icon = UiKit.Icon(this, iconRes.Value, 26, iconColor ?? Palette.Accent);
+            icon.LayoutParameters = new FrameLayout.LayoutParams(UiKit.Dp(26), UiKit.Dp(26)) { Gravity = GravityFlags.Center };
             box.AddView(icon);
-            header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)));
+            header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)));
         }
 
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        col.SetPadding(iconRes.HasValue ? UiKit.Dp(10) : 0, 0, 0, 0);
+        col.SetPadding(iconRes.HasValue ? UiKit.Dp(12) : 0, 0, 0, 0);
         col.AddView(UiKit.Text(this, title, Hierarchy.ModalTitleSize, Palette.Text, bold: true));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {

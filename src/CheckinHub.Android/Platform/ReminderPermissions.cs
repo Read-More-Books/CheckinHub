@@ -168,6 +168,40 @@ public static class ReminderPermissions
         }
     }
 
+    /// <summary>
+    /// 打开系统 Wi-Fi 选择界面（不申请定位/扫描权限、不替用户开关 Wi-Fi）。
+    /// Android 10+ 优先用系统 Wi-Fi 面板；厂商裁剪或旧系统回退到 WLAN 设置页。
+    /// </summary>
+    public static bool TryOpenWifiSettings(Context context)
+    {
+        try
+        {
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.Q && Start(context, new Intent("android.settings.panel.action.WIFI")))
+                return true;
+        }
+        catch
+        {
+            // 继续尝试标准设置页
+        }
+        try
+        {
+            if (Start(context, new Intent(Settings.ActionWifiSettings!)))
+                return true;
+        }
+        catch
+        {
+            // 继续尝试无线网络设置
+        }
+        try
+        {
+            return Start(context, new Intent(Settings.ActionWirelessSettings!));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool TryOpenAppDetails(Context context)
     {
         try

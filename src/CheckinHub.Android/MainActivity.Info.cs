@@ -27,8 +27,8 @@ public partial class MainActivity
     private readonly HashSet<string> _expandedInfoGroups = new(StringComparer.Ordinal);
     private readonly HashSet<string> _expandedEndingSummaries = new(StringComparer.Ordinal);
 
-    /// <summary>总览与各社区页都复用资源/活动/战绩区块；刷新完成后这些页面都需要重绘。</summary>
-    private bool ShouldRenderDataPanels() => _page == AppPage.Overview || _pageCommunity.HasValue;
+    /// <summary>总览、各社区页与独立卡池页都复用资源/活动/战绩数据；刷新完成后这些页面都需要重绘。</summary>
+    private bool ShouldRenderDataPanels() => _page == AppPage.Overview || _page == AppPage.Banners || _pageCommunity.HasValue;
 
     private bool _dataRenderPending;
     private int _dataRenderVersion;

@@ -122,6 +122,9 @@ public partial class MainActivity
             case AppPage.Records:
                 BuildRecordsPage(content);
                 break;
+            case AppPage.Banners:
+                BuildBannersPage(content);
+                break;
             case AppPage.Gacha:
                 BuildGachaPage(content);
                 break;
@@ -489,15 +492,6 @@ public partial class MainActivity
         }
 
         _lastSectionBadgeView = null;
-        var bannerPanel = BuildBannerPanel(null, "banners");
-        if (bannerPanel != null)
-        {
-            AddWithTopMargin(content, bannerPanel, 12);
-            RegisterOverviewHost("banners", bannerPanel, ComputeBannerSectionSignature(null));
-            // 卡池卡片自行按 MotionSpec 入场，不再叠加父面板淡入。
-        }
-
-        _lastSectionBadgeView = null;
         var activityPanel = BuildActivityPanel(null, "activity");
         if (activityPanel != null)
         {
@@ -614,12 +608,6 @@ public partial class MainActivity
         }
 
         var activityPanel = BuildActivityPanel(community, scope + "activity");
-        var bannerPanel = BuildBannerPanel(community, scope + "banners");
-        if (bannerPanel != null)
-        {
-            AddWithTopMargin(content, bannerPanel, 12);
-            // 卡片按 BannerEnterPlan 错峰入场，容器不做二次淡入。
-        }
         if (activityPanel != null)
         {
             AddWithTopMargin(content, activityPanel, 12);
@@ -1189,7 +1177,7 @@ public partial class MainActivity
             ReminderPrefs.SaveBool(this, ReminderPrefs.KeyUpdateWifiOnly, wifiSwitch.IsOn);
             SetStatus($"仅 Wi-Fi 下载更新已{(wifiSwitch.IsOn ? "开启" : "关闭")}");
         };
-        AddSettingRow(updateGroup, "仅 Wi-Fi 下载", "移动网络下不下载更新包。", wifiSwitch);
+        AddSettingRow(updateGroup, "仅 Wi-Fi 下载", "移动网络下先拦截；可前往系统 Wi-Fi 设置，也可选仅本次用流量。", wifiSwitch);
         var checkButton = new AuroraButton(this, "检查更新", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
         _manualUpdateButton = checkButton;
         checkButton.Click += (_, _) => _ = CheckForUpdatesAsync(manual: true);

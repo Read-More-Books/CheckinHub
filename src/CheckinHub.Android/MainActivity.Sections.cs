@@ -24,7 +24,7 @@ public partial class MainActivity
 
     private static readonly string[] OverviewSectionOrder =
     {
-        "accounts", "pulse", "resource", "banners", "activity", "battle", "results",
+        "accounts", "pulse", "resource", "activity", "battle", "results",
     };
 
     private readonly Dictionary<string, CollapsibleSection> _collapsibleSections = new(StringComparer.Ordinal);
@@ -257,52 +257,48 @@ public partial class MainActivity
 
     private View? BuildOverviewQuickNav()
     {
-        if (_overviewSections.Count == 0)
-            return null;
         var panel = UiKit.GlassPanel(this);
         panel.SetPadding(UiKit.Dp(10), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(9));
-        var label = UiKit.Text(this, "模块快捷入口", 10f, Palette.Text3, bold: true);
+        var label = UiKit.Text(this, "快捷入口 · 卡池与抽卡记录各有独立页面", 10f, Palette.Text3, bold: true);
         label.SetPadding(UiKit.Dp(2), 0, 0, UiKit.Dp(6));
         panel.AddView(label);
 
         var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var first = true;
+        void AddChip(string title, int iconRes, Color accent, Action onClick)
+        {
+            var chip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            chip.SetGravity(GravityFlags.CenterVertical);
+            chip.SetPadding(UiKit.Dp(9), UiKit.Dp(7), UiKit.Dp(11), UiKit.Dp(7));
+            chip.Background = UiKit.Ripple(
+                UiKit.RoundRect(Palette.Surface2, 999, Hierarchy.Border(accent), 1),
+                Palette.InkAlpha(18), 999);
+            chip.AddView(UiKit.Icon(this, iconRes, 19, accent));
+            var text = Hierarchy.Truncate(UiKit.Text(this, title, 11.5f, Palette.Text, bold: true));
+            text.SetPadding(UiKit.Dp(6), 0, 0, 0);
+            chip.AddView(text);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(34));
+            if (!first) lp.LeftMargin = UiKit.Dp(6);
+            first = false;
+            chip.Click += (_, _) =>
+            {
+                UiKit.Haptic(chip);
+                onClick();
+            };
+            row.AddView(chip, lp);
+        }
+
+        // 两个独立功能不再藏在长总览里：即使不打开侧栏，也能在总览顶部一眼看到并直达。
+        AddChip("卡池", Resource.Drawable.ic_banner, Palette.Accent, () => SelectPage(AppPage.Banners));
+        AddChip("抽卡记录", Resource.Drawable.ic_gacha, Palette.Violet, () => SelectPage(AppPage.Gacha));
         foreach (var key in OverviewSectionOrder)
         {
             if (!_overviewSections.ContainsKey(key))
                 continue;
             var (title, iconRes, accent) = OverviewSectionMeta(key);
-            var chip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            chip.SetGravity(GravityFlags.CenterVertical);
-            chip.SetPadding(UiKit.Dp(9), UiKit.Dp(6), UiKit.Dp(10), UiKit.Dp(6));
-            chip.Background = UiKit.Ripple(
-                UiKit.RoundRect(Palette.Surface2, 999, Hierarchy.Border(accent), 1),
-                Palette.InkAlpha(18), 999);
-            chip.AddView(UiKit.Icon(this, iconRes, 14, accent));
-            var text = Hierarchy.Truncate(UiKit.Text(this, title, 11f, Palette.Text, bold: true));
-            text.SetPadding(UiKit.Dp(5), 0, 0, 0);
-            chip.AddView(text);
             var target = key;
-            chip.Click += (_, _) =>
-            {
-                UiKit.Haptic(chip);
-                JumpToOverviewSection(target);
-            };
-            if (!first)
-            {
-                var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30))
-                {
-                    LeftMargin = UiKit.Dp(6),
-                };
-                chip.LayoutParameters = lp;
-            }
-            else
-            {
-                chip.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30));
-                first = false;
-            }
-            row.AddView(chip);
+            AddChip(title, iconRes, accent, () => JumpToOverviewSection(target));
         }
 
         scroll.AddView(row, new HorizontalScrollView.LayoutParams(

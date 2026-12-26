@@ -64,20 +64,34 @@ public partial class MainActivity
         var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(tone, 0.26f), 1);
 
-        // 大幅官网立绘/头像替代 22dp 小标。底层始终保留同尺寸的游戏图标，图片未到、失败或超时都能保持布局稳定。
+        // 大幅官方立绘替代 22dp 小标。游戏图标只在没有图片或加载失败时兜底；
+        // 官方立绘常是透明 PNG，绝不能把它常驻在底层——否则会透出来变成“图标水印”。
         var artFrame = new FrameLayout(this);
-        artFrame.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.10f), 14, Palette.Alpha(tone, 0.18f), 1);
+        artFrame.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.15f), 14, Palette.Alpha(tone, 0.18f), 1);
+        GameIconView? fallbackIcon = null;
         if (snapshot != null)
         {
-            var fallbackIcon = new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 64);
+            fallbackIcon = new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 64);
             artFrame.AddView(fallbackIcon, new FrameLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(64)) { Gravity = GravityFlags.Center });
         }
         var iconUrl = (stat.IconUrl ?? string.Empty).Trim();
         int? localIcon = iconUrl.Length == 0 ? LocalActivityIconRes(stat.IconKey) : null;
-        if (iconUrl.Length > 0 || localIcon.HasValue)
+        var hasArtSource = iconUrl.Length > 0 || localIcon.HasValue;
+        TextView? noArtNote = null;
+        if (hasArtSource)
         {
             var art = new ActivityIconView(this, iconUrl, 118, localIcon) { FillBounds = true };
+            // 先订阅再入树：命中内存/本地图时已经可绘制，立刻撤掉兜底图标。
+            art.LoadStateChanged += loaded =>
+            {
+                if (fallbackIcon != null)
+                    fallbackIcon.Visibility = loaded ? ViewStates.Gone : ViewStates.Visible;
+                if (noArtNote != null)
+                    noArtNote.Visibility = loaded ? ViewStates.Gone : ViewStates.Visible;
+            };
             artFrame.AddView(art, new FrameLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118)));
+            if (art.HasBitmap && fallbackIcon != null)
+                fallbackIcon.Visibility = ViewStates.Gone;
         }
         card.AddView(artFrame, new LinearLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118))
         {
@@ -101,18 +115,48 @@ public partial class MainActivity
         clock.SetLineSpacing(0f, 1.32f);
         clock.SetPadding(0, UiKit.Dp(7), 0, 0);
         content.AddView(clock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        if (iconUrl.Length == 0 && !localIcon.HasValue)
-        {
-            var noArt = UiKit.Text(this, "暂无官方立绘 · 以游戏内卡池为准", 9.5f, Palette.Text4);
-            noArt.SetLineSpacing(0f, 1.25f);
-            noArt.SetPadding(0, UiKit.Dp(7), 0, 0);
-            content.AddView(noArt);
-        }
+        noArtNote = UiKit.Text(this, hasArtSource ? "图片未加载 · 暂以游戏图标代替" : "暂无官方立绘 · 以游戏内卡池为准", 9.5f, Palette.Text4);
+        noArtNote.SetLineSpacing(0f, 1.25f);
+        noArtNote.SetPadding(0, UiKit.Dp(7), 0, 0);
+        noArtNote.Visibility = hasArtSource ? ViewStates.Gone : ViewStates.Visible;
+        content.AddView(noArtNote);
         return card;
     }
 
-    // 概览与社区共用的「卡池」面板。过滤只应用全局「显示未开放活动」；
-    // 活动面板内的「即将结束 / 游戏」是活动列表的局部筛选，不会悄悄改写卡池区。
+    /// <summary>独立「卡池」侧栏页：从总览/社区页移出，打开即可专门浏览当前与即将开放的卡池。</summary>
+    private void BuildBannersPage(LinearLayout content)
+    {
+        var header = BuildPageHeader("官方卡池", "角色、光锥、武器与音擎 · 优先使用不带星级角标的官方日历立绘", null);
+        if (header != null)
+        {
+            content.AddView(header);
+            if (_entranceAnimate) UiKit.StaggerIn(header, 0, true);
+        }
+
+        if (_profile.Accounts.Count == 0)
+        {
+            var empty = UiKit.GlassPanel(this);
+            empty.SetPadding(UiKit.Dp(18), UiKit.Dp(24), UiKit.Dp(18), UiKit.Dp(24));
+            empty.AddView(UiKit.Icon(this, Resource.Drawable.ic_banner, 40, Palette.Accent), new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { Gravity = GravityFlags.CenterHorizontal });
+            var title = UiKit.Text(this, "添加并登录社区账号后查看卡池", 15f, Palette.Text, bold: true);
+            title.Gravity = GravityFlags.CenterHorizontal;
+            title.SetPadding(0, UiKit.Dp(12), 0, 0);
+            empty.AddView(title);
+            var desc = UiKit.Text(this, "卡池成员来自已读取的官方账号数据；本页只展示，不读取也不保存任何游戏密码。", 11.5f, Palette.Text2);
+            desc.SetLineSpacing(0f, 1.45f);
+            desc.Gravity = GravityFlags.CenterHorizontal;
+            desc.SetPadding(0, UiKit.Dp(7), 0, 0);
+            empty.AddView(desc);
+            AddWithTopMargin(content, empty, 12);
+            return;
+        }
+
+        var panel = BuildBannerPanel(null, "banner_page");
+        if (panel != null)
+            AddWithTopMargin(content, panel, 12);
+    }
+
+    // 独立卡池页的「卡池」面板。过滤只应用全局「显示未开放活动」。
     private View? BuildBannerPanel(Community? community = null, string? collapseKey = null)
     {
         var scopeAccounts = _profile.Accounts
@@ -156,7 +200,7 @@ public partial class MainActivity
         var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.AddView(header);
         panel.AddView(body);
-        RegisterSection(key, panel, header, body, quickNav: community == null);
+        RegisterSection(key, panel, header, body, quickNav: false);
 
         var animateEntry = _entranceAnimate;
         void RebuildBody()

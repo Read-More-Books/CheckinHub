@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
+using CheckinHub.Core.Services;
 
 namespace CheckinHub.Core.Adapters;
 
@@ -227,6 +228,41 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var payload = (QrPayload)result.Payload!;
         return await BuildAccountFromStokenAsync(
             payload.DeviceId, payload.DeviceFp, payload.Stoken, payload.Aid, payload.Mid, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 抽卡专用：刚由官方 App 扫码确认的会话只换取角色列表，并立即用 stoken 签发只读 authkey。
+    /// 不保存新账号、不把 stoken 写入抽卡记录；原神与绝区零支持，其余游戏如实返回不支持。
+    /// </summary>
+    public async Task<GachaIssuedAuthorization> AuthorizeGachaFromQrAsync(
+        QrLoginSession session, QrPollResult result, string gameKey, CancellationToken cancellationToken)
+    {
+        if (!GachaLoginService.SupportsDirectLogin(gameKey))
+            return new GachaIssuedAuthorization { GameKey = gameKey, Error = "当前游戏暂不支持用登录态自动签发抽卡授权；请使用官方分享链接或 UIGF/SRGF 文件导入。" };
+        if (result.State != QrPollState.Confirmed || result.Payload is not QrPayload payload || session.State is not QrState state)
+            return new GachaIssuedAuthorization { GameKey = gameKey, Error = "扫码登录尚未确认，请重新扫码。" };
+        try
+        {
+            var transient = await BuildAccountFromStokenAsync(
+                state.DeviceId, state.DeviceFp, payload.Stoken, payload.Aid, payload.Mid, cancellationToken).ConfigureAwait(false);
+            var role = transient.Roles.FirstOrDefault(r => GachaGameCatalog.GameKeyFromBiz(r.GameKey) == gameKey);
+            if (role == null)
+            {
+                var name = GachaGameCatalog.Get(gameKey)?.DisplayName ?? gameKey;
+                return new GachaIssuedAuthorization { GameKey = gameKey, Error = $"这个米游社账号下没有查到{name}角色，请确认账号或切换游戏后再试。" };
+            }
+            return await GachaLoginService.IssueAuthKeyAsync(
+                gameKey, role.Uid, role.Region, payload.Stoken, payload.Mid, payload.Aid,
+                state.DeviceId, state.DeviceFp, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new GachaIssuedAuthorization { GameKey = gameKey, Error = "扫码已确认，但读取角色或签发只读授权失败：" + ex.Message };
+        }
     }
 
     // ---------------- 手机号 + 短信验证码登录（原生接口） ----------------

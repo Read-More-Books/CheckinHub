@@ -13,6 +13,9 @@ public static class OfficialBannerArtwork
     public static void Apply(string gameKey, JsonNode? wikiList, List<ProgressStat> events, long now)
     {
         if (wikiList is not JsonArray pools) return;
+        // 在补任何条目前记录日历是否已有星铁角色池；后续临时加入的 wiki 条目不能反过来阻止其余当期 wiki 池。
+        var hasCalendarCharacterBanners = gameKey == "hsr" && events.Any(e =>
+            BannerCatalog.IsBanner(e) && e.BannerType == BannerPoolType.Character);
         foreach (var node in pools)
         {
             if (node is not JsonObject obj) continue;
@@ -32,13 +35,18 @@ public static class OfficialBannerArtwork
                     && NormalizeTitle(e.Label) == title).ToList();
                 if (existing.Count > 0)
                 {
+                    // 只补缺图，不覆盖官方日历自带的角色高清图。日历图通常不带星级角标，wiki 头像可能带。
                     if (icon.Length > 0)
                         foreach (var banner in existing)
                             if (string.IsNullOrWhiteSpace(banner.IconUrl)) banner.IconUrl = icon;
                     continue;
                 }
-                // 日历漏掉某期当期角色池时，用官方 wiki 的当期事实补齐；只收当前开放项，不把长期占位/预告当卡池。
-                // 同名条目已由日历以其它类型提供时只补角色卡图，不再造第二条同名项。
+                // 真实日历会把同时开放的两期合成一条（如「A/B」），没有图片时也不能拿 wiki 的单池头像硬配。
+                // 只要日历已经给出了任何角色卡池，就以日历的条目与图片为准，绝不再追加 wiki 的单池条目。
+                // 这同时修复了「深海勿扰/芳华绝耀」之外又冒出「深海勿扰」「芳华绝耀」的重复。
+                if (hasCalendarCharacterBanners) continue;
+                // 仅日历完全没有角色卡池（例如日历接口未返回）时，用官方 wiki 当期事实兜底；
+                // 只收当前开放且官方域有图的项，不把预告/常驻占位当当前卡池。
                 if (icon.Length == 0 || start <= 0 || start > now) continue;
                 if (events.Any(e => NormalizeTitle(e.Label) == title)) continue;
                 events.Add(new ProgressStat

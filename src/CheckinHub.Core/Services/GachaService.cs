@@ -25,6 +25,22 @@ public sealed class GachaService
         if (!GachaShareLink.TryParse(gameKey, linkInput, out var link, out var linkError))
             return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = linkError };
 
+        return await FetchWithLinkAsync(gameKey, link, cancellationToken, progress).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 已解析或由官方登录态签发得到的只读凭据 → 固定官方接口拉取 → 原子合并保存。
+    /// GachaLinkInfo 只在本次调用内存中存在；写入本机的只有抽卡记录本体与来源完整度。
+    /// </summary>
+    public async Task<GachaFetchResult> FetchWithLinkAsync(
+        string gameKey, GachaLinkInfo link, CancellationToken cancellationToken, IProgress<string>? progress = null)
+    {
+        var rule = GachaGameCatalog.Get(gameKey);
+        if (rule == null)
+            return new GachaFetchResult { State = GachaFetchState.Unsupported, Message = "不支持的游戏" };
+        if (link == null || string.IsNullOrWhiteSpace(link.AuthKey))
+            return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = "缺少官方只读授权，请重新登录或粘贴完整分享链接" };
+
         var existingLatest = _store.LoadLatest(gameKey);
         // 只有上次完整走完所有卡池才使用增量边界；中断过的部分记录不能遮住更早的缺口。
         var existingIds = existingLatest?.Complete == true
@@ -43,7 +59,7 @@ public sealed class GachaService
         }
 
         var uid = outcome.Uid;
-        if (string.IsNullOrWhiteSpace(uid) && rule.AuthKind == "wuwa")
+        if (string.IsNullOrWhiteSpace(uid) && !string.IsNullOrWhiteSpace(link.PlayerId))
             uid = link.PlayerId;
         if (string.IsNullOrWhiteSpace(uid))
             return new GachaFetchResult { State = GachaFetchState.Empty, Message = "未读取到账号 UID，无法保存记录" };
@@ -75,6 +91,40 @@ public sealed class GachaService
             _ => $"{outcome.Message}（本次新增 {added} 条，共 {stored.Records.Count} 条）",
         };
         return result;
+    }
+
+    /// <summary>
+    /// 导入 UIGF/SRGF 离线备份：按文件里的游戏与 UID 合并到本机现有记录，不联网、不修改原有完整度证明。
+    /// 新文件不是官方全量证明，所以新账号的 Complete 保持 false；下次联网读取仍会全量补齐。
+    /// </summary>
+    public List<GachaImportOutcome> ImportExternal(GachaFileParseResult parsed)
+    {
+        var outcomes = new List<GachaImportOutcome>();
+        if (parsed == null || !parsed.Ok) return outcomes;
+        foreach (var set in parsed.Sets)
+        {
+            var rule = GachaGameCatalog.Get(set.GameKey);
+            if (rule == null || rule.AuthKind != "mihoyo" || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
+            var incoming = set.Records.Select(r => new GachaRecord
+            {
+                Id = r.Id, PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType),
+                Name = r.Name, ItemType = r.ItemType, Rank = r.Rank, Time = r.Time, ResourceId = r.ResourceId, Uid = set.Uid,
+            }).ToList();
+            var stored = _store.Load(set.GameKey, set.Uid) ?? new GachaStoredData { GameKey = set.GameKey, Uid = set.Uid };
+            var before = stored.Records.Count;
+            stored.Records = MergeMiHoYo(stored.Records, incoming);
+            stored.UpdatedAt = DateTimeOffset.Now;
+            _store.Save(stored);
+            outcomes.Add(new GachaImportOutcome
+            {
+                GameKey = set.GameKey,
+                Uid = set.Uid,
+                AddedCount = Math.Max(0, stored.Records.Count - before),
+                TotalCount = stored.Records.Count,
+                Summary = GachaAnalyzer.BuildSummary(set.GameKey, stored),
+            });
+        }
+        return outcomes;
     }
 
     public GachaSummary? LoadLatestSummary(string gameKey)
@@ -146,4 +196,13 @@ public sealed class GachaService
             return value;
         return 0;
     }
+}
+
+public sealed class GachaImportOutcome
+{
+    public string GameKey { get; init; } = string.Empty;
+    public string Uid { get; init; } = string.Empty;
+    public int AddedCount { get; init; }
+    public int TotalCount { get; init; }
+    public GachaSummary? Summary { get; init; }
 }

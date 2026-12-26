@@ -22,7 +22,7 @@ public static class Hierarchy
 {
     public const float PageTitleSize = 21f;
     public const float ModalTitleSize = 17f;
-    public const float SectionTitleSize = 13f;
+    public const float SectionTitleSize = 14.5f;
     public const float GroupTitleSize = 13.5f;
     public const float ItemTitleSize = 14f;
     public const float BodySize = 12f;
@@ -61,9 +61,9 @@ public static class Hierarchy
 
         var box = new FrameLayout(context);
         box.Background = UiKit.RoundRect(Soft(accent), 12, Border(accent), 1);
-        var icon = UiKit.Icon(context, iconRes, 18, accent);
-        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { Gravity = GravityFlags.Center });
-        header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)));
+        var icon = UiKit.Icon(context, iconRes, 26, accent);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(26), UiKit.Dp(26)) { Gravity = GravityFlags.Center });
+        header.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)));
 
         var col = new LinearLayout(context) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(11), 0, 0, 0);
@@ -98,13 +98,15 @@ public static class Hierarchy
         var head = new LinearLayout(context) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(8), UiKit.Dp(8));
-        head.SetMinimumHeight(UiKit.Dp(46));
+        head.SetMinimumHeight(UiKit.Dp(58));
 
+        // R19：统一放大所有区块标题图标（账号/日签/资源/活动/深渊与战绩/结果/卡池等），
+        // 不再只改个别页面而留下 26dp 的“小板块图标”。
         var box = new FrameLayout(context);
-        box.Background = UiKit.RoundRect(Soft(accent), 8, Border(accent), 1);
-        var icon = UiKit.Icon(context, iconRes, 14, accent);
-        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { Gravity = GravityFlags.Center });
-        head.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(26), UiKit.Dp(26)) { RightMargin = UiKit.Dp(8) });
+        box.Background = UiKit.RoundRect(Soft(accent), 12, Border(accent), 1);
+        var icon = UiKit.Icon(context, iconRes, 28, accent);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28)) { Gravity = GravityFlags.Center });
+        head.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) });
 
         var titleView = UiKit.Text(context, title, SectionTitleSize, Palette.Text, bold: true);
         titleView.Ellipsize = TextUtils.TruncateAt.End;
