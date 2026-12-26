@@ -73,8 +73,11 @@ internal static class Round13IconSystemTests
         {
             var dir = Path.Combine(FindRoot(), "src", "CheckinHub.Android", "Resources", "drawable");
             var names = Directory.GetFiles(dir, "ic_*.xml").Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.Ordinal);
-            Equal(PublishedV15.Count, names.Count, "custom semantic vector count");
-            foreach (var (name, oldHash) in PublishedV15)
+            // v2.0.01: 四个手绘游戏标记退役，抽卡页改用随包官方游戏图标；其余通用语义图标保持 v2.0 设计。
+            var retired = new HashSet<string>(StringComparer.Ordinal) { "ic_gacha_genshin", "ic_gacha_hsr", "ic_gacha_zzz", "ic_gacha_wuwa" };
+            Equal(PublishedV15.Count - retired.Count, names.Count, "custom utility vector count after retiring game lookalikes");
+            Check(retired.All(r => !names.Contains(r)), "no hand-drawn game mark remains in the packaged drawable set");
+            foreach (var (name, oldHash) in PublishedV15.Where(p => !retired.Contains(p.Key)))
             {
                 var path = Path.Combine(dir, name + ".xml");
                 Check(names.Contains(name) && File.Exists(path), "published resource stays referenced: " + name);
@@ -89,7 +92,8 @@ internal static class Round13IconSystemTests
             var dir = Path.Combine(FindRoot(), "src", "CheckinHub.Android", "Resources", "drawable");
             XNamespace a = "http://schemas.android.com/apk/res/android";
             var duotone = 0; var solid = 0;
-            foreach (var (name, _) in PublishedV15)
+            var retired = new HashSet<string>(StringComparer.Ordinal) { "ic_gacha_genshin", "ic_gacha_hsr", "ic_gacha_zzz", "ic_gacha_wuwa" };
+            foreach (var (name, _) in PublishedV15.Where(p => !retired.Contains(p.Key)))
             {
                 var root = XDocument.Load(Path.Combine(dir, name + ".xml")).Root!;
                 Equal("vector", root.Name.LocalName, name + " root");
@@ -115,14 +119,14 @@ internal static class Round13IconSystemTests
                     duotone++;
                 }
             }
-            Equal(46, duotone, "rounded duotone glyphs");
+            Equal(42, duotone, "rounded duotone utility glyphs");
             Equal(1, solid, "solid glyphs");
             var license = File.ReadAllText(Path.Combine(FindRoot(), "src", "CheckinHub.Android", "Resources", "raw", "phosphor_license.txt"));
             Contains(license, "MIT License", "packaged upstream license");
             Contains(license, "Copyright (c) 2023 Phosphor Icons", "packaged upstream copyright");
             var notices = File.ReadAllText(Path.Combine(FindRoot(), "docs", "THIRD_PARTY_NOTICES.md"));
             Contains(notices, "@phosphor-icons/core@2.1.1", "pinned upstream source");
-            foreach (var (name, _) in PublishedV15) Contains(notices, "| `" + name + ".xml` |", "notice row " + name);
+            foreach (var (name, _) in PublishedV15.Where(p => !retired.Contains(p.Key))) Contains(notices, "| `" + name + ".xml` |", "notice row " + name);
             var design = File.ReadAllText(Path.Combine(FindRoot(), "docs", "android-icon-system-v2.0.md"));
             foreach (var reference in new[] { "008 复制转对勾按钮", "040 展开式侧边栏 / 041 带凹槽的底部标签栏", "350 锁梁抬起的挂锁开关", "420 产品功能卡片", "478 二维码分享卡片" })
                 Contains(design, reference, "selected UX reference recorded");
@@ -155,8 +159,8 @@ internal static class Round13IconSystemTests
             foreach (var token in new[] { "1.5 → 2.0", "2.0 → 2.1", "2.0 → 2.0.01", "2.0.01 → 2.0.02", "主版本提升时次版本、修订号清零", "固定 `+1`", "不改写已经发布的版本号和 tag", "只做小修补或纯视觉微调时**不要**用这一档" })
                 Contains(policy, token, "policy records " + token);
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>32</ApplicationVersion>", "v2.0 monotonic code = previous 31 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>2.0</ApplicationDisplayVersion>", "whole icon-family replacement gets major +1 from 1.5 to 2.0");
+            Contains(csproj, "<ApplicationVersion>33</ApplicationVersion>", "v2.0.01 monotonic code = previous 32 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>2.0.01</ApplicationDisplayVersion>", "small revision gets two-digit +0.01 from 2.0 to 2.0.01");
             Contains(policy, "v1.5 → **v2.0（+1）**", "the current release records why it takes the major band");
             Contains(policy, "Android 全部 **47** 枚自绘语义图标", "decision grounded in this delivery's scope");
         });

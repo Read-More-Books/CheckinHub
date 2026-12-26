@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2.0.01（versionCode 33）— 官方出金美术、星铁单池标题与抽卡获取调研
+
+**版本判定：小改 / 修订，+0.01：v2.0 → v2.0.01（两位修订号），versionCode 32→33。** 抽卡记录展示与正确性小范围修复，没有新增需 +0.1 的功能模块。完整证据见 [2.0.01 发布说明](docs/release-notes-2.0.01.md)。
+
+- **519 枚官方最高稀有度角色/武器美术随包离线显示**：四游戏「最近出金」44dp 彩色官方图、池内最近出金 24dp 缩略图；来源为米哈游官方 Wiki（412）与库街区官方 Wiki（107），2026-12-26 取证。原图等比归一最长边 160px WebP，合计 4,276,254 bytes；精确/官方别名匹配，三四星、未知、解码失败回退通用类别符号，不猜图。资产与权限见 [第三方说明](docs/THIRD_PARTY_NOTICES.md)。
+- **游戏级标识回归官方图**：抽卡切换/导入/概览用随包官方游戏图标；删除 4 枚手绘近似游戏标记，v2.0 通用语义图标余 43 枚。原 v2.0 发布说明/审阅板保持历史不改写。
+- **星铁双名池根因修复**：官方日历把同档独立角色跃迁并入 `A/B` 一条；仅在全部名字各自匹配当期官方 Wiki 单池且具官方域图时拆为独立单名卡，各用对应图与起止时间。缺一段/坏域保留原文，幂等、不串光锥，不按名称猜图。
+- **进度条只设计、未改代码**：[三方向对比板](docs/design/progress-v2.0.01/proposal.png)（合成示意非手机截图）与 [提案](docs/progress-indicator-proposal-v2.0.01.md)已交付，推荐 A 分段打卡轨，等待用户确认后再实施。
+- **抽卡记录获取网络复核**：星铁可由 PC StarRailWarpExport 导出 UIGF v4.1 后走既有导入，或安卓 HoYoGet Next 捕获临时链接后粘入；鸣潮有 convene-import/GoneTone 等社区日志工具线索。均未在本机实跑，不宣称原生长期直读已解决；UIGF 4.2 仍无鸣潮分区。见 [调研](docs/android-gacha-acquisition-research-2.0.01.md)。
+- **构建与验证**：`2.0.01/33`，APK **22,590,173 bytes**，SHA-256 `d8936b2e3551b67948d9f0aee8c52cef15c579f5bef6af7bbf6a9f4ea32883d7`；清单225 bytes SHA-256 `b127323d8749a964cc2039d5dfbd7690c7dc3c4304daec0a24520c53c6c3e37b`（schema1/version/tag/code/apk/size/hash绑定）。离线 **RESULT passed=154 failed=0**（原152更新版本基线 + Round14 2组官方图鉴/本地显示回归）；Release **0 errors / 113 warnings**；APK含519个真实WebP、旧四手绘资源移除；apksigner v2/v3 true同证书、zipalign/aapt2通过。**无真机/模拟器，未实装第三方工具；最终观感与社区获取路线待实测。**
+
 ## 2.0（versionCode 32）— 圆角双相图标全量换代；按改动大小递增版本号
 
 **版本判定：大改 / 里程碑，按新规 +1：v1.5 → v2.0（不是惯例 +0.1）。** 完整设计取舍、映射与未真机边界见 [2.0 发布说明](docs/release-notes-2.0.md) · [图标系统与光/暗预览](docs/android-icon-system-v2.0.md) · [第三方许可](docs/THIRD_PARTY_NOTICES.md)。

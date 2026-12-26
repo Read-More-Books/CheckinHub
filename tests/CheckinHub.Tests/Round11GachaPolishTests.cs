@@ -149,7 +149,7 @@ internal static class Round11GachaPolishTests
             Check(GachaItemClassifier.FromRecord("wuwa", "5", "unknown") == BannerPoolType.Unspecified, "unknown item stays neutral");
         });
 
-        run("R17 gacha page structure: game tiles are the first control; active game swaps its own gacha icon, methods and details", () =>
+        run("R17 gacha page structure: game tiles are the first control; active game uses its official app icon in the tab, import panel and analysis summary", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var selectorCall = gacha.IndexOf("AddWithTopMargin(content, BuildGachaGameSelector(), 2);", StringComparison.Ordinal);
@@ -162,14 +162,17 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "var active = key == _gachaGame;", "selected state per game");
             Contains(gacha, "if (_gachaFetching || _gachaGame == key) return;", "tap switches active page only when idle");
             Contains(gacha, "tile.Click += (_, _) =>", "game is clickable");
-            Contains(gacha, "GachaGameIconRes(key)", "tab uses per-game gacha icon");
-            Contains(gacha, "UiKit.Icon(this, GachaGameIconRes(rule.GameKey), 26, tone)", "reading header left icon is the active game's gacha symbol");
+            Contains(gacha, "tile.AddView(new GameIconView(this, key, 38),", "tab uses the bundled official game app icon, not a hand-drawn approximation");
+            Contains(gacha, "intro.AddView(new GameIconView(this, rule.GameKey, 44),", "reading header uses the active game official app icon");
+            Contains(gacha, "top.AddView(new GameIconView(this, rule.GameKey, 62),", "analysis summary uses the official game app icon as its primary mark");
             NotContains(gacha, "UiKit.Icon(this, Resource.Drawable.ic_banner, 24, Palette.Violet)", "old generic banner icon removed from reading header");
-            var drawables = new[] { "genshin", "hsr", "zzz", "wuwa" }.Select(k => Source("src/CheckinHub.Android/Resources/drawable/ic_gacha_" + k + ".xml")).ToList();
-            Check(drawables.All(d => d.Contains("<vector", StringComparison.Ordinal) && d.Contains("pathData", StringComparison.Ordinal)), "four real vector drawables");
-            Equal(4, drawables.Select(d => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(d)))).Distinct().Count(), "four distinct game symbols, not tinted copies of one icon");
-            Contains(gacha, "private static int GachaGameIconRes(string key)", "per-game mapping is explicit");
-            foreach (var k in new[] { "genshin", "hsr", "zzz", "wuwa" }) Contains(gacha, $"Resource.Drawable.ic_gacha_{k}", "mapped icon " + k);
+            NotContains(gacha, "GachaGameIconRes", "four hand-drawn game marks are no longer referenced");
+            var projectDir = Path.Combine(SourceRoot(), "src", "CheckinHub.Android");
+            foreach (var k in new[] { "genshin", "hsr", "zzz", "wuwa" })
+            {
+                Check(!File.Exists(Path.Combine(projectDir, "Resources", "drawable", "ic_gacha_" + k + ".xml")), "unused stylized game mark removed: " + k);
+                Check(File.Exists(Path.Combine(projectDir, "Resources", "drawable", "g_" + k + ".jpg")), "bundled official game app icon present: " + k);
+            }
         });
 
         run("R17 unread empty state: game art is centered horizontally and the copy is a single helpful line", () =>

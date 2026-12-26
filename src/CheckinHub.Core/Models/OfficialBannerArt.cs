@@ -10,9 +10,14 @@ namespace CheckinHub.Core.Models;
 /// </summary>
 public static class OfficialBannerArtwork
 {
+    private static readonly char[] StarRailTitleSeparators = { '/', '／', '⁄', '∕' };
+
     public static void Apply(string gameKey, JsonNode? wikiList, List<ProgressStat> events, long now)
     {
         if (wikiList is not JsonArray pools) return;
+        // 星铁官方日历会把同档期同时开放、但拥有各自跃迁名与官方图的角色池塞进一个 Label（如「A/B」）。
+        // 只有每个名字都能在官方 wiki 匹配到一张带官方图的当期角色池，才拆为独立卡池；匹配不全就保留原条目，绝不猜图。
+        if (gameKey == "hsr") SplitConcurrentStarRailBanners(pools, events, now);
         // 在补任何条目前记录日历是否已有星铁角色池；后续临时加入的 wiki 条目不能反过来阻止其余当期 wiki 池。
         var hasCalendarCharacterBanners = gameKey == "hsr" && events.Any(e =>
             BannerCatalog.IsBanner(e) && e.BannerType == BannerPoolType.Character);
@@ -41,9 +46,8 @@ public static class OfficialBannerArtwork
                             if (string.IsNullOrWhiteSpace(banner.IconUrl)) banner.IconUrl = icon;
                     continue;
                 }
-                // 真实日历会把同时开放的两期合成一条（如「A/B」），没有图片时也不能拿 wiki 的单池头像硬配。
-                // 只要日历已经给出了任何角色卡池，就以日历的条目与图片为准，绝不再追加 wiki 的单池条目。
-                // 这同时修复了「深海勿扰/芳华绝耀」之外又冒出「深海勿扰」「芳华绝耀」的重复。
+                // 可完整核对的「A/B」已在上方拆成独立卡池；其余情况仍以日历已给出的角色池为准，
+                // 不把 wiki 的单池头像猜配给标题、也不重复追加 wiki 条目。
                 if (hasCalendarCharacterBanners) continue;
                 // 仅日历完全没有角色卡池（例如日历接口未返回）时，用官方 wiki 当期事实兜底；
                 // 只收当前开放且官方域有图的项，不把预告/常驻占位当当前卡池。
@@ -82,6 +86,62 @@ public static class OfficialBannerArtwork
                     StartTimestamp = start, EndTimestamp = end, IconUrl = icon,
                 });
             }
+        }
+    }
+
+    private static void SplitConcurrentStarRailBanners(JsonArray pools, List<ProgressStat> events, long now)
+    {
+        var official = new Dictionary<string, (long Start, long End, string Icon)>(StringComparer.Ordinal);
+        foreach (var node in pools)
+        {
+            if (node is not JsonObject obj) continue;
+            var title = NormalizeTitle(Text(obj["title"]));
+            if (title.Length == 0) continue;
+            var start = ParseTimestamp(Text(obj["start_time"]));
+            var end = ParseTimestamp(Text(obj["end_time"]));
+            if (start <= 0 || end > 0 && end <= now) continue;
+            var icon = ReadArtworkUrl((obj["pool"] as JsonArray)?.FirstOrDefault() as JsonObject);
+            if (icon.Length == 0) continue;
+            official.TryAdd(title, (start, end, icon));
+        }
+
+        foreach (var stat in events.Where(e => BannerCatalog.IsBanner(e) && e.BannerType == BannerPoolType.Character
+                     && e.Label.IndexOfAny(StarRailTitleSeparators) >= 0).ToList())
+        {
+            var names = stat.Label.Split(StarRailTitleSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(NormalizeTitle).Where(n => n.Length > 0).ToList();
+            if (names.Count < 2 || names.Distinct(StringComparer.Ordinal).Count() != names.Count) continue;
+            if (names.Any(n => !official.ContainsKey(n))) continue;
+            // 已经拆过或另一个来源已经给出同名独立池：不再追加，保证多次刷新幂等。
+            if (events.Any(e => !ReferenceEquals(e, stat) && names.Contains(NormalizeTitle(e.Label)))) continue;
+
+            var split = new List<ProgressStat>(names.Count);
+            foreach (var name in names)
+            {
+                var art = official[name];
+                split.Add(new ProgressStat
+                {
+                    Label = name,
+                    Current = stat.Current,
+                    Max = stat.Max,
+                    Period = stat.Period,
+                    Section = stat.Section,
+                    BannerType = stat.BannerType,
+                    Detail = art.Start > now ? "即将开始" : "开放中",
+                    Completed = stat.Completed,
+                    Claimed = stat.Claimed,
+                    Kind = stat.Kind,
+                    Reward = stat.Reward,
+                    StartTimestamp = art.Start,
+                    EndTimestamp = art.End,
+                    IconUrl = art.Icon,
+                    NotYetOpen = stat.NotYetOpen,
+                    IconKey = stat.IconKey,
+                });
+            }
+            var index = events.IndexOf(stat);
+            events.RemoveAt(index);
+            events.InsertRange(index, split);
         }
     }
 

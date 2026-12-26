@@ -201,7 +201,7 @@ internal static class Round9GachaTests
             finally { try { Directory.Delete(dir, true); } catch { } }
         });
 
-        run("R15 artwork: HSR wiki fallback only fills missing official art or empty calendars, never duplicates or overwrites star-free calendar art", () =>
+        run("R15 artwork: HSR merged calendar title splits into independent official named pools with matching art; unmatched titles stay intact", () =>
         {
             var now = new DateTimeOffset(2026, 12, 26, 8, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds();
             var wiki = System.Text.Json.Nodes.JsonNode.Parse("""
@@ -212,17 +212,41 @@ internal static class Round9GachaTests
                 {"title":"坏域池","start_time":"2026-12-23 10:00:00","end_time":"2027-02-01 03:59:00","pool":[{"icon":"https://evil.invalid/c.png"}]}
               ]}
               """);
-            // 日历返回合并标题 A/B 与清晰的官方大图：绝不再追加 wiki 的 A、B 单池条目，更不覆盖日历图。
+            // 日历返回合并标题 A/B，但官方 wiki 证明它们是两张独立跃迁：拆开，各自使用匹配的官方图。
             var combined = new List<ProgressStat>
             {
                 new() { Label = "深海勿扰/芳华绝耀", Section = ProgressSection.Banner, BannerType = BannerPoolType.Character,
-                        StartTimestamp = now - 10, EndTimestamp = now + 100, IconUrl = "https://act-webstatic.mihoyo.com/hsr/char-large.png" },
+                        Period = "角色卡池", Kind = ProgressKind.Status, StartTimestamp = now - 10, EndTimestamp = now + 100,
+                        IconUrl = "https://act-webstatic.mihoyo.com/hsr/char-large.png" },
                 new() { Label = "角色活动跃迁·同名活动", Section = ProgressSection.Activity, IconUrl = "" },
             };
             OfficialBannerArtwork.Apply("hsr", wiki["list"], combined, now);
-            Equal(2, combined.Count, "calendar combined character card stays single source of truth");
-            Equal("https://act-webstatic.mihoyo.com/hsr/char-large.png", combined[0].IconUrl, "star-free calendar art is never replaced by wiki star-baked portraits");
-            Check(combined.All(e => e.Label != "芳华绝耀" && e.Label != "深海勿扰"), "no individual duplicates added beside combined calendar card");
+            Equal(3, combined.Count, "one merged card becomes two independent cards, activity untouched, no extra wiki copies");
+            Equal("深海勿扰", combined[0].Label, "first concurrent pool keeps its own official title");
+            Equal("https://act-upload.mihoyo.com/sr-wiki/a.png", combined[0].IconUrl, "first pool gets its matching official artwork");
+            Equal("芳华绝耀", combined[1].Label, "second concurrent pool is named separately");
+            Equal("https://act-upload.mihoyo.com/sr-wiki/b.png", combined[1].IconUrl, "second pool gets its own official artwork, never the combined image");
+            Check(combined.All(e => !e.Label.Contains('/')), "no merged slash title remains");
+            Equal("角色活动跃迁·同名活动", combined[2].Label, "unrelated activity remains last");
+            Check(combined.Take(2).All(e => e.Period == "角色卡池" && e.Kind == ProgressKind.Status && e.Section == ProgressSection.Banner && e.BannerType == BannerPoolType.Character), "banner semantics survive splitting");
+            Equal(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds(), combined[0].StartTimestamp, "each split pool gets the official wiki start");
+            Equal(new DateTimeOffset(2027, 2, 1, 3, 59, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds(), combined[0].EndTimestamp, "each split pool gets the official wiki end");
+            OfficialBannerArtwork.Apply("hsr", wiki["list"], combined, now);
+            Equal(3, combined.Count, "already split independent pools are idempotent on refresh");
+            Equal("芳华绝耀", combined[1].Label, "idempotent refresh does not append another pool");
+
+            // 官方 wiki 只能证明其中一个名字时，不能拆出另一个没有核实官方图的池，保留日历原条目。
+            var partialWiki = System.Text.Json.Nodes.JsonNode.Parse("""
+              {"list":[{"title":"深海勿扰","start_time":"2026-12-23 10:00:00","end_time":"2027-02-01 03:59:00","pool":[{"icon":"https://act-upload.mihoyo.com/sr-wiki/a.png"}]}]}
+              """);
+            var partial = new List<ProgressStat>
+            {
+                new() { Label = "深海勿扰／芳华绝耀", Section = ProgressSection.Banner, BannerType = BannerPoolType.Character, IconUrl = "https://act-webstatic.mihoyo.com/hsr/char-large.png" },
+            };
+            OfficialBannerArtwork.Apply("hsr", partialWiki["list"], partial, now);
+            Equal(1, partial.Count, "missing official metadata never produces a guessed or artless split card");
+            Equal("深海勿扰／芳华绝耀", partial[0].Label, "full-width slash unmatched group stays as official calendar reported it");
+            Equal("https://act-webstatic.mihoyo.com/hsr/char-large.png", partial[0].IconUrl, "calendar art is not overwritten when group cannot be split");
 
             // 只有光锥同名时不会把角色图串到光锥；已有日历角色池时也不新增 wiki 条目。
             var mixed = new List<ProgressStat>

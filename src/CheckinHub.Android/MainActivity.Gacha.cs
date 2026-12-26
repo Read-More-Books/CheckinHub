@@ -45,15 +45,6 @@ public partial class MainActivity
         _ => key,
     };
 
-    private static int GachaGameIconRes(string key) => key switch
-    {
-        "genshin" => Resource.Drawable.ic_gacha_genshin,
-        "hsr" => Resource.Drawable.ic_gacha_hsr,
-        "zzz" => Resource.Drawable.ic_gacha_zzz,
-        "wuwa" => Resource.Drawable.ic_gacha_wuwa,
-        _ => Resource.Drawable.ic_gacha,
-    };
-
     private Color GachaGameTone(string key) => key switch
     {
         "genshin" => Palette.Amber,
@@ -88,6 +79,15 @@ public partial class MainActivity
     private static BannerPoolType GachaRecordKind(string gameKey, string poolType, string? itemType)
         => GachaItemClassifier.FromRecord(gameKey, poolType, itemType);
 
+    /// <summary>出金物品优先用内置官方美术；仅真实解码成功才返回，图鉴没有或资产读取失败时由调用方保留原类别兜底。</summary>
+    private OfficialItemIconView? TryGachaOfficialArt(string gameKey, string? itemName, float sizeDp)
+    {
+        var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName);
+        if (path == null) return null;
+        var view = new OfficialItemIconView(this, path, sizeDp);
+        return view.HasBitmap ? view : null;
+    }
+
     /// <summary>四游戏一级切换。每项保留本机抽数作为预览，点击只切换页面，不会混合统计或改动记录。</summary>
     private View BuildGachaGameSelector()
     {
@@ -114,11 +114,7 @@ public partial class MainActivity
                 tile.Enabled = !_gachaFetching;
                 tile.Alpha = _gachaFetching && !active ? 0.46f : 1f;
 
-                var mark = new FrameLayout(this);
-                mark.Background = UiKit.RoundRect(Palette.Alpha(tone, active ? 0.20f : 0.11f), 11);
-                mark.AddView(UiKit.Icon(this, GachaGameIconRes(key), 25, tone),
-                    new FrameLayout.LayoutParams(UiKit.Dp(25), UiKit.Dp(25)) { Gravity = GravityFlags.Center });
-                tile.AddView(mark, new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { RightMargin = UiKit.Dp(8) });
+                tile.AddView(new GameIconView(this, key, 38), new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { RightMargin = UiKit.Dp(8) });
 
                 var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
                 col.AddView(UiKit.Text(this, GachaShortGameName(key), 15.5f, active ? tone : Palette.Text, bold: true));
@@ -176,11 +172,7 @@ public partial class MainActivity
         importPanel.SetPadding(UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(13));
         var intro = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         intro.SetGravity(GravityFlags.CenterVertical);
-        var introIcon = new FrameLayout(this);
-        introIcon.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.14f), 13, Palette.Alpha(tone, 0.25f), 1);
-        introIcon.AddView(UiKit.Icon(this, GachaGameIconRes(rule.GameKey), 26, tone),
-            new FrameLayout.LayoutParams(UiKit.Dp(26), UiKit.Dp(26)) { Gravity = GravityFlags.Center });
-        intro.AddView(introIcon, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(11) });
+        intro.AddView(new GameIconView(this, rule.GameKey, 44), new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(11) });
         intro.AddView(UiKit.Text(this, "读取官方抽卡记录", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         importPanel.AddView(intro);
 
@@ -344,11 +336,7 @@ public partial class MainActivity
         panel.SetPadding(UiKit.Dp(16), UiKit.Dp(16), UiKit.Dp(16), UiKit.Dp(16));
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        var mark = new FrameLayout(this);
-        mark.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.14f), 18, Palette.Alpha(tone, 0.30f), 1);
-        mark.AddView(UiKit.Icon(this, GachaGameIconRes(rule.GameKey), 36, tone),
-            new FrameLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)) { Gravity = GravityFlags.Center });
-        top.AddView(mark, new LinearLayout.LayoutParams(UiKit.Dp(62), UiKit.Dp(62)) { RightMargin = UiKit.Dp(12) });
+        top.AddView(new GameIconView(this, rule.GameKey, 62), new LinearLayout.LayoutParams(UiKit.Dp(62), UiKit.Dp(62)) { RightMargin = UiKit.Dp(12) });
         var identity = new LinearLayout(this) { Orientation = Orientation.Vertical };
         identity.AddView(UiKit.Text(this, rule.DisplayName, 18f, Palette.Text, bold: true));
         var meta = UiKit.Text(this, $"UID {summary.Uid} · 更新 {summary.UpdatedAt.LocalDateTime:MM-dd HH:mm}", 10.5f, Palette.Text3, mono: true);
@@ -481,11 +469,19 @@ public partial class MainActivity
             var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             row.SetGravity(GravityFlags.CenterVertical);
             row.SetPadding(0, UiKit.Dp(i == 0 ? 13 : 9), 0, UiKit.Dp(8));
-            var badge = new FrameLayout(this);
-            badge.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.13f), 12, Palette.Alpha(tone, 0.27f), 1);
-            badge.AddView(UiKit.Icon(this, isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind), 21, tone),
-                new FrameLayout.LayoutParams(UiKit.Dp(21), UiKit.Dp(21)) { Gravity = GravityFlags.Center });
-            row.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)) { RightMargin = UiKit.Dp(10) });
+            var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);
+            if (officialArt != null)
+            {
+                row.AddView(officialArt, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) });
+            }
+            else
+            {
+                var badge = new FrameLayout(this);
+                badge.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.13f), 12, Palette.Alpha(tone, 0.27f), 1);
+                badge.AddView(UiKit.Icon(this, isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind), 21, tone),
+                    new FrameLayout.LayoutParams(UiKit.Dp(21), UiKit.Dp(21)) { Gravity = GravityFlags.Center });
+                row.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)) { RightMargin = UiKit.Dp(10) });
+            }
             var mid = new LinearLayout(this) { Orientation = Orientation.Vertical };
             var name = UiKit.Text(this, string.IsNullOrWhiteSpace(hit.Name) ? "未命名物品" : hit.Name, 13.5f, nameTone, bold: true);
             name.SetLineSpacing(0f, 1.22f);
@@ -669,8 +665,12 @@ public partial class MainActivity
                 var goldRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 goldRow.SetGravity(GravityFlags.CenterVertical);
                 goldRow.SetPadding(0, UiKit.Dp(4), 0, 0);
-                goldRow.AddView(UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 14, hitKind == BannerPoolType.Unspecified ? Palette.Amber : hitTone),
-                    new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(6) });
+                var hitArt = TryGachaOfficialArt(gameKey, hit.Name, 24);
+                if (hitArt != null)
+                    goldRow.AddView(hitArt, new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(7) });
+                else
+                    goldRow.AddView(UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 14, hitKind == BannerPoolType.Unspecified ? Palette.Amber : hitTone),
+                        new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(6) });
                 var hitName = UiKit.Text(this, string.IsNullOrWhiteSpace(hit.Name) ? "未命名物品" : hit.Name, 12f, hitTone, bold: true);
                 hitName.Ellipsize = TextUtils.TruncateAt.End;
                 goldRow.AddView(hitName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { RightMargin = UiKit.Dp(8) });
