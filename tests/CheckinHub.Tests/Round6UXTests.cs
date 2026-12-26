@@ -135,7 +135,7 @@ internal static class Round6UXTests
             Check(launch.Contains("float cx = w / 2f", StringComparison.Ordinal) && launch.Contains("float centerY = h / 2f", StringComparison.Ordinal) && launch.Contains("float visible = UiKit.Dpf(116f)", StringComparison.Ordinal), "launch emblem is anchored to exact screen center at intended size");
             Check(launch.Contains("LoadingLoopMs", StringComparison.Ordinal) && launch.Contains("RepeatCount = ValueAnimator.Infinite", StringComparison.Ordinal) && launch.Contains("_owner.Next()", StringComparison.Ordinal), "loading wave animates with owned, generation-guarded lifecycle");
             var accounts = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Accounts.cs"));
-            Check(accounts.Contains("threeLine ? 46f : 38f", StringComparison.Ordinal) && accounts.Contains("UiKit.Dp(iconSize), UiKit.Dp(iconSize)", StringComparison.Ordinal), "role icons span the multi-line text block at real size");
+            Check(accounts.Contains("threeLine ? 52f : 44f", StringComparison.Ordinal) && accounts.Contains("UiKit.Dp(iconSize), UiKit.Dp(iconSize)", StringComparison.Ordinal), "role icons span the multi-line text block at real size");
             var pages = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Pages.cs"));
             Check(pages.Contains("row.AddView(BuildSettingGlyph(title)", StringComparison.Ordinal) && pages.Contains("SettingGlyphFor(", StringComparison.Ordinal), "setting rows render semantic glyph tiles instead of text only");
         });

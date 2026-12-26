@@ -359,7 +359,7 @@ public partial class MainActivity
         var threeLine = _roleLayout != "b";
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
-        row.SetMinimumHeight(UiKit.Dp(threeLine ? 86 : 70));
+        row.SetMinimumHeight(UiKit.Dp(threeLine ? 96 : 78));
         row.SetPadding(UiKit.Dp(30), UiKit.Dp(7), UiKit.Dp(12), UiKit.Dp(7));
         row.Clickable = true;
         row.Focusable = true;
@@ -373,7 +373,7 @@ public partial class MainActivity
         row.AddView(check);
 
         var key = GameCatalog.IconKeyFor(role.Game, role.GameKey);
-        var iconSize = threeLine ? 46f : 38f;
+        var iconSize = threeLine ? 52f : 44f;
         var icon = new GameIconView(this, key, iconSize);
         row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(iconSize), UiKit.Dp(iconSize)) { LeftMargin = UiKit.Dp(6) });
 
@@ -787,7 +787,7 @@ public partial class MainActivity
                 parentCheck.SetMotion(_motionEnabled);
                 gameRow.AddView(parentCheck);
                 var iconKey = GameCatalog.IconKeyFor(roles[0].Game, roles[0].GameKey);
-                gameRow.AddView(new GameIconView(this, iconKey, 38), new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { LeftMargin = UiKit.Dp(4) });
+                gameRow.AddView(new GameIconView(this, iconKey, 44), new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { LeftMargin = UiKit.Dp(4) });
                 var gname = UiKit.Text(this, gameName, 14f, Palette.Text, bold: true);
                 gname.SetPadding(UiKit.Dp(9), 0, 0, 0);
                 gameRow.AddView(gname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));

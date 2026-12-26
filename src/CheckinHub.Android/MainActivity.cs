@@ -29,6 +29,7 @@ public enum AppPage
     Skland,
     Netease,
     Records,
+    Gacha,
     Settings,
 }
 
@@ -57,7 +58,7 @@ public partial class MainActivity : Activity
 {
     private static readonly AppPage[] NavOrder =
     {
-        AppPage.Overview, AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease, AppPage.Records, AppPage.Settings,
+        AppPage.Overview, AppPage.MiHoYo, AppPage.Kuro, AppPage.Skland, AppPage.Netease, AppPage.Records, AppPage.Gacha, AppPage.Settings,
     };
 
     private ProfileStore _store = null!;
@@ -324,6 +325,10 @@ public partial class MainActivity : Activity
         _infoGeneration++;
         _validationCts?.Cancel();
         _validationGeneration++;
+        _gachaGeneration++;
+        _gachaCts?.Cancel();
+        _gachaCts?.Dispose();
+        _gachaCts = null;
         _stripTokenSeq++;
         _stripTokens.Clear();
         _stripShown.Clear();
@@ -451,6 +456,12 @@ public partial class MainActivity : Activity
             _scrollPositions[_page] = _pageScroll.ScrollY;
         _page = page;
         _resultFilter = ResultFilter.All;
+        if (page != AppPage.Gacha)
+        {
+            // 分享链接含短期凭据：只在抽卡页存活于内存，离开即清空。
+            _gachaLinkInput = string.Empty;
+            _gachaProgressText = string.Empty;
+        }
         _prefs.Edit()!.PutString("page", _page.ToString())!.Apply();
         if (page == AppPage.Skland)
             _deviceIds.WarmUp();

@@ -217,24 +217,24 @@ internal static class Round7SafetyTests
             }
             Check(sizes.Count >= 9, "numeric game-icon call sites found: " + sizes.Count);
             Check(sizes.All(s => s.Size >= 24), "no tiny numeric game icon remains: " + string.Join(",", sizes.Select(s => s.File + ":" + s.Size)));
-            Check(sizes.Count(s => s.Size >= 36) >= 8, "all identity contexts enlarged to 36-46dp: " + string.Join(",", sizes.Select(s => s.File + ":" + s.Size)));
+            Check(sizes.Count(s => s.Size >= 36) >= 8, "all identity contexts enlarged to 36-56dp: " + string.Join(",", sizes.Select(s => s.File + ":" + s.Size)));
             var accounts = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Accounts.cs"));
-            Contains(accounts, "threeLine ? 46f : 38f", "existing detailed role icons retained");
-            Contains(accounts, "new GameIconView(this, iconKey, 38)", "game chooser enlarged to 38dp");
+            Contains(accounts, "threeLine ? 52f : 44f", "role detail icons enlarged to 52/44dp");
+            Contains(accounts, "new GameIconView(this, iconKey, 44)", "game chooser enlarged to 44dp");
             var banners = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Banners.cs"));
-            Contains(banners, "GameCatalog.IconKeyFor(first.Game, first.GameKey), 40)", "banner game header enlarged to 40dp");
+            Contains(banners, "GameCatalog.IconKeyFor(first.Game, first.GameKey), 48)", "banner game header enlarged to 48dp");
             var records = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.GameRecords.cs"));
-            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40)", "battle record header enlarged to 40dp");
+            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48)", "battle record header enlarged to 48dp");
             var checkin = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Checkin.cs"));
-            Contains(checkin, "new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 46)", "result rows now 46dp instead of 16dp");
+            Contains(checkin, "new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 52)", "result rows enlarged to 52dp");
             Check(!checkin.Contains("GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 16)", StringComparison.Ordinal), "old small result icon removed");
             var info = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Info.cs"));
-            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 46)", "resource game icon enlarged to 46dp");
-            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 42)", "activity game header enlarged to 42dp");
-            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40)", "failure card icon enlarged to 40dp");
+            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 56)", "resource game icon enlarged to 56dp");
+            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 52)", "activity game header enlarged to 52dp");
+            Contains(info, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48)", "failure card icon enlarged to 48dp");
             var scope = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.DisplayScope.cs"));
             Check(!scope.Contains("GameIconView(this, GameCatalog.IconKeyFor(groupRoles[0].Game, groupRoles[0].GameKey), 20)", StringComparison.Ordinal), "old small game-display filter icon removed");
-            Contains(scope, "groupRoles[0].GameKey), 36)", "display filter game icon enlarged to 36dp");
+            Contains(scope, "groupRoles[0].GameKey), 44)", "display filter game icon enlarged to 44dp");
         });
     }
 

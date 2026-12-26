@@ -58,48 +58,56 @@ public partial class MainActivity
         _ => Palette.Text2,
     };
 
-    private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now)
+    private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now, GameInfoSnapshot? snapshot = null)
     {
         var tone = BannerTone(timing.Phase);
         var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        card.Background = UiKit.RoundRect(Palette.Surface2, 12, Palette.LineTint(20), 1);
-        var spine = new View(this);
-        spine.Background = UiKit.RoundRect(tone, 1.5f);
-        card.AddView(spine, new LinearLayout.LayoutParams(UiKit.Dp(3), ViewGroup.LayoutParams.MatchParent));
+        card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(tone, 0.26f), 1);
+
+        // 大幅官网立绘/头像替代 22dp 小标。底层始终保留同尺寸的游戏图标，图片未到、失败或超时都能保持布局稳定。
+        var artFrame = new FrameLayout(this);
+        artFrame.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.10f), 14, Palette.Alpha(tone, 0.18f), 1);
+        if (snapshot != null)
+        {
+            var fallbackIcon = new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 64);
+            artFrame.AddView(fallbackIcon, new FrameLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(64)) { Gravity = GravityFlags.Center });
+        }
+        var iconUrl = (stat.IconUrl ?? string.Empty).Trim();
+        int? localIcon = iconUrl.Length == 0 ? LocalActivityIconRes(stat.IconKey) : null;
+        if (iconUrl.Length > 0 || localIcon.HasValue)
+        {
+            var art = new ActivityIconView(this, iconUrl, 118, localIcon) { FillBounds = true };
+            artFrame.AddView(art, new FrameLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118)));
+        }
+        card.AddView(artFrame, new LinearLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118))
+        {
+            LeftMargin = UiKit.Dp(10), TopMargin = UiKit.Dp(10), BottomMargin = UiKit.Dp(10),
+        });
 
         var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
         content.SetPadding(UiKit.Dp(13), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(11));
         card.AddView(content, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
-        var meta = UiKit.Text(this, timing.TypeLabel + "  /  " + timing.StatusLabel, 10f, tone, bold: true);
+        var meta = UiKit.Text(this, timing.TypeLabel + "  /  " + timing.StatusLabel, 10.5f, tone, bold: true);
         meta.LetterSpacing = 0.06f;
         content.AddView(meta);
 
-        var title = UiKit.Text(this, stat.Label, 13.5f, Palette.Text, bold: true);
-        title.SetMaxLines(2);
-        title.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-        var iconUrl = (stat.IconUrl ?? string.Empty).Trim();
-        int? localIcon = iconUrl.Length == 0 ? LocalActivityIconRes(stat.IconKey) : null;
-        if (iconUrl.Length > 0 || localIcon.HasValue)
-        {
-            var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            titleRow.SetPadding(0, UiKit.Dp(6), 0, 0);
-            titleRow.SetGravity(GravityFlags.CenterVertical);
-            var art = new ActivityIconView(this, iconUrl, 22, localIcon);
-            titleRow.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) { RightMargin = UiKit.Dp(8) });
-            title.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
-            titleRow.AddView(title);
-            content.AddView(titleRow);
-        }
-        else
-        {
-            title.SetPadding(0, UiKit.Dp(5), 0, 0);
-            content.AddView(title);
-        }
+        var title = UiKit.Text(this, stat.Label, 16.5f, Palette.Text, bold: true);
+        title.SetLineSpacing(0f, 1.22f);
+        title.SetPadding(0, UiKit.Dp(6), 0, 0);
+        content.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        var clock = UiKit.Text(this, BannerTimeLine(stat, timing, now), 10.5f, Palette.Text2);
-        clock.SetPadding(0, UiKit.Dp(5), 0, 0);
-        content.AddView(clock);
+        var clock = UiKit.Text(this, BannerTimeLine(stat, timing, now), 11.5f, Palette.Text2);
+        clock.SetLineSpacing(0f, 1.32f);
+        clock.SetPadding(0, UiKit.Dp(7), 0, 0);
+        content.AddView(clock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        if (iconUrl.Length == 0 && !localIcon.HasValue)
+        {
+            var noArt = UiKit.Text(this, "暂无官方立绘 · 以游戏内卡池为准", 9.5f, Palette.Text4);
+            noArt.SetLineSpacing(0f, 1.25f);
+            noArt.SetPadding(0, UiKit.Dp(7), 0, 0);
+            content.AddView(noArt);
+        }
         return card;
     }
 
@@ -220,8 +228,8 @@ public partial class MainActivity
                 var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 head.SetGravity(GravityFlags.CenterVertical);
                 head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(6));
-                var gameIcon = new GameIconView(this, GameCatalog.IconKeyFor(first.Game, first.GameKey), 40);
-                head.AddView(gameIcon, new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { RightMargin = UiKit.Dp(11) });
+                var gameIcon = new GameIconView(this, GameCatalog.IconKeyFor(first.Game, first.GameKey), 48);
+                head.AddView(gameIcon, new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { RightMargin = UiKit.Dp(11) });
                 var gameKey = ActivityGameKey(first);
                 var repeatedGame = !renderedGames.Add(gameKey);
                 var gameTitle = UiKit.Text(this, repeatedGame ? first.Game + " · 即将开始" : first.Game, 14.5f, Palette.Text, bold: true);
@@ -232,7 +240,7 @@ public partial class MainActivity
                 foreach (var (snapshot, banner) in group)
                 {
                     var timing = BannerCatalog.Describe(banner, now);
-                    var card = BuildBannerCard(banner, timing, now);
+                    var card = BuildBannerCard(banner, timing, now, snapshot);
                     var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
                     lp.SetMargins(UiKit.Dp(12), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(4));
                     section.AddView(card, lp);

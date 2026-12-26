@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 1.2（versionCode 28）— 真大图标、官方卡池图与本机抽卡记录
+
+**把“说了改”落到真实视图与布局；卡池有图才显示官方图，没图明确 fallback；恢复官方只读抽卡记录并诚实统计可见区间。** 调研、口径、隐私边界与后续清单见 [1.2 抽卡与大图标调研](docs/android-gacha-research-1.2.md)，完整发布说明见 [1.2 发布说明](docs/release-notes-1.2.md)。
+
+- **图标真的放大**：v1.1 活动行仍是 24 dp，本版活动行 56 dp；资源卡 56、失败行 48、身份头 52、签到组头 42、结果行 52、角色详细行 52/44、游戏选择 44、显示范围 44、战绩头 48、卡池分组头 48、卡池封面槽 118；逐个同步 `ActivityIconView` 尺寸与 `LayoutParams`，解码目标 128→384 px。底栏导航、设置语义图标、启动图标不改。
+- **卡池图片**：卡池卡取消 22 dp 小图标，改成 118 dp 官方封面位 + 可换行标题/类型/时间；加载失败或无图退回 64 dp 游戏图标并标明。HSR 读官方日历嵌套角色/光锥图，并用官方 wiki 角色活动图补缺；ZZZ 按官方 wiki 的 people/music 显式区分角色/音擎并取官方图；Genshin 接入官方日历显式角色/武器/集录数组与嵌套 `icon`（未线上回验原神账号响应）。仅合法官方 HTTPS 图域，不按名字借图，不抓第三方站。
+- **抽卡记录恢复并上线**：Android 侧栏/窄轨/抽屉新增「抽卡记录」，支持 genshin / hsr / zzz / wuwa 四游戏官方只读分享链接；三游戏保留 authkey 当次内存、固定官方域分页/限流间隔/去重/增量，鸣潮恢复旧 record_id/player_id 固定查询。authkey 不落盘/不入日志，抽卡 JSON 仅应用私有目录；保存完整性标记，部分失败下次全量补齐。
+- **统计口径修正**：首条可见五星可能被截断 → `IntervalComplete=false`，平均只除完整区间、无完整区间为 `—`；当前金数 0 垫抽只作可见下界；四星以上垫抽与次高计数分开；ZZZ S=4 / A=3 及旧池别名归一；UP/歪仅显式角色活动池按已知常驻目录保守判定并标明局限。新总览、自然月、最近出金、分池卡与进度条仅用本机可见记录，不做预测或官方概率承诺。
+- **构建验证**：离线 **RESULT passed=118 failed=0**（v1.1 的 105 项保留/按真实尺寸更新，新增 13 组 R15）。Release **0 errors / 112 warnings**。`dist/android/CheckinHub-1.2.apk` **18,307,629 bytes**，SHA-256 `5a49cc22bac134421569959aba08a59b5c33633e8a4bfac8a912b2df5f343ccb`，versionCode 28 / versionName 1.2，minSdk24 / target&compile36，ABI arm64-v8a+x86_64；apksigner Verifies，v2/v3 true，同正式证书 `7f9e5d08…f0d4`。
+- **边界**：未连真机/模拟器、未用真实 authkey 拉取、未回验原神已登录响应/海外服/鸣潮服务器现状；无真机截图，UIGF/SRGF 导入导出、多账号切换 UI、OCR 与抽卡模拟未交付。v1.1 的 Gitee 主源/GitHub 备用更新逻辑不改。
+
 ## 1.1（versionCode 27）— Gitee 国内直连更新主源，GitHub 仅作备用
 
 **Android 应用内更新先查 Gitee、优先从 Gitee 下载；主源失败才回退 GitHub。下载后的包名、版本、签名校验不变。** 迁移矩阵、实测与边界见 [1.1 发布说明](docs/release-notes-1.1.md)。

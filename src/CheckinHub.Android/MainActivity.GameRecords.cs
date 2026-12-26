@@ -196,8 +196,8 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(4));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40),
-            new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { RightMargin = UiKit.Dp(11) });
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48),
+            new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { RightMargin = UiKit.Dp(11) });
         var title = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
         title.SetLineSpacing(0f, 1.22f);
         head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));

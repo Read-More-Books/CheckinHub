@@ -1188,6 +1188,71 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         return snapshots;
     }
 
+    /// <summary>
+    /// 卡池自身不总有封面字段：官方日历把当期 UP 的图片放在 avatars / weapon / avatar_list / equip_list 的条目里。
+    /// 只读取显式图片字段或官方图片 URL，不按标题/物品名拼图，也不拿奖励物品图标冒充卡池立绘。
+    /// </summary>
+    private static string FindCardPoolArtwork(JsonObject pool)
+    {
+        var direct = FindActivityImage(pool);
+        if (direct.Length > 0) return direct;
+        foreach (var key in new[] { "avatars", "weapon", "avatar_list", "equip_list" })
+        {
+            if (pool[key] is not JsonArray items) continue;
+            foreach (var node in items)
+            {
+                if (node is not JsonObject item) continue;
+                foreach (var field in new[]
+                         {
+                             "item_avatar_icon_path", "item_url", "icon_url", "icon", "image_url", "imageUrl",
+                             "item_pic_url", "itemPicUrl", "poster", "cover", "picUrl",
+                         })
+                {
+                    var url = InfoText.NormalizeImageUrl(Str(item[field]));
+                    if (url.Length > 0) return url;
+                }
+            }
+        }
+        return string.Empty;
+    }
+
+    /// <summary>补全原神日历里官方显式分区的角色/武器/集录池；不猜类型，不从卡池名推断。</summary>
+    public static void ApplyGenshinCardPools(JsonNode? data, List<ProgressStat> events, long now)
+    {
+        AddGenshinPools(data?["avatar_card_pool_list"], events, now, BannerPoolType.Character, "角色卡池");
+        AddGenshinPools(data?["weapon_card_pool_list"], events, now, BannerPoolType.Weapon, "武器卡池");
+        AddGenshinPools(data?["mixed_card_pool_list"], events, now, BannerPoolType.Chronicled, "集录卡池");
+    }
+
+    private static void AddGenshinPools(JsonNode? node, List<ProgressStat> events, long now, BannerPoolType type, string period)
+    {
+        if (node is not JsonArray pools) return;
+        foreach (var item in pools)
+        {
+            if (item is not JsonObject obj) continue;
+            var name = Str(obj["pool_name"]);
+            if (name.Length == 0) name = Str(obj["name"]);
+            if (name.Length == 0) continue;
+            var start = ReadLong(obj["start_timestamp"]);
+            if (start <= 0) start = ReadLong(obj["start_ts"]);
+            var end = ReadLong(obj["end_timestamp"]);
+            if (end <= 0) end = ReadLong(obj["end_ts"]);
+            // 已明确结束的旧卡池不进当前卡池；不把结束未知当已结束。
+            if (end > 0 && end <= now) continue;
+            events.Add(new ProgressStat
+            {
+                Label = name,
+                Period = period,
+                Section = ProgressSection.Banner,
+                BannerType = type,
+                Kind = ProgressKind.Status,
+                Detail = start > now ? "即将开始" : end > 0 || start > 0 ? "开放中" : "时间待确认",
+                StartTimestamp = start,
+                EndTimestamp = end,
+                IconUrl = FindCardPoolArtwork(obj),
+            });
+        }
+    }
     private static string FindActivityImage(JsonNode? node)
     {
         if (node is not JsonObject obj)
@@ -2973,6 +3038,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             }
         }
 
+        ApplyGenshinCardPools(data, events, now);
         return events;
     }
 
@@ -2984,11 +3050,45 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var response = await RecordGetAsync(
             "/game_record/app/hkrpg/api/get_act_calender", query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
         if (response.RetCode != 0)
+        {
+            // 日历读取失败不等于“当前没有卡池”：仍尝试免登录的官方 wiki 当期卡池。
+            await EnrichOfficialBannerArtworkAsync("hsr", events, cancellationToken).ConfigureAwait(false);
             return events;
+        }
 
         var data = response.Json?["data"];
         ApplyStarRailEvents(data, events, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await EnrichOfficialBannerArtworkAsync("hsr", events, cancellationToken).ConfigureAwait(false);
         return events;
+    }
+
+    /// <summary>补充官方 wiki 当前卡池插画；失败/超时只影响图片，不改变已取得的卡池名称与时间。</summary>
+    private static async Task EnrichOfficialBannerArtworkAsync(string gameKey, List<ProgressStat> events, CancellationToken cancellationToken)
+    {
+        var appSn = gameKey == "zzz" ? "zzz_wiki" : "sr_wiki";
+        var url = $"https://act-api-takumi.mihoyo.com/common/blackboard/{appSn}/v1/gacha_pool?app_sn={appSn}";
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            var headers = new Dictionary<string, string>
+            {
+                ["Accept"] = "application/json",
+                ["User-Agent"] = "Mozilla/5.0 (Linux; Android 14) Mobile miHoYoBBS/2.119.0",
+            };
+            var wiki = await HttpUtil.GetAsync(url, headers, timeout.Token).ConfigureAwait(false);
+            if (!wiki.HttpOk || wiki.RetCode != 0)
+                return;
+            OfficialBannerArtwork.Apply(gameKey, wiki.Json?["data"]?["list"], events, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // 官方 wiki 超时：保留日历卡池，不用假图替代。
+        }
+        catch
+        {
+            // 图片补充属于非关键路径，不能拖垮整个游戏信息读取。
+        }
     }
 
     /// <summary>纯映射官方活动/挑战列表；不请求网络，便于离线回归。调用方决定数据来源与时钟。</summary>
@@ -3137,7 +3237,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 Detail = start > now ? "即将开始" : end > 0 || start > 0 ? "开放中" : "时间待确认",
                 StartTimestamp = start,
                 EndTimestamp = end,
-                IconUrl = FindActivityImage(obj),
+                IconUrl = FindCardPoolArtwork(obj),
             });
         }
     }
@@ -3181,7 +3281,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var response = await RecordGetAsync(
             "/event/game_record_zzz/api/zzz/activity_calendar", query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
         if (response.RetCode != 0)
+        {
+            await EnrichOfficialBannerArtworkAsync("zzz", events, cancellationToken).ConfigureAwait(false);
             return events;
+        }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (response.Json?["data"]?["activity_list"] is not JsonArray list)
@@ -3218,6 +3321,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             });
         }
 
+        await EnrichOfficialBannerArtworkAsync("zzz", events, cancellationToken).ConfigureAwait(false);
         return events;
     }
 

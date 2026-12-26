@@ -9,8 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.checkinhub.app</ApplicationId>
     <ApplicationTitle>CheckinHub</ApplicationTitle>
-    <ApplicationVersion>27</ApplicationVersion>
-    <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
+    <ApplicationVersion>28</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <!-- 本机 Android SDK 路径由 build/setup.ps1 写入 local.properties；签名按配置分流：
          Debug 继续使用仓库内调试密钥，Release 使用自用正式密钥 release.keystore。 -->

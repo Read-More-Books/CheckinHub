@@ -18,6 +18,8 @@ public enum BannerPoolType
     Character = 1,
     Weapon = 2,
     LightCone = 3,
+    WEngine = 4,
+    Chronicled = 5,
 }
 
 public enum BannerPhase
@@ -44,6 +46,8 @@ public static class BannerCatalog
         BannerPoolType.Character => "角色",
         BannerPoolType.Weapon => "武器",
         BannerPoolType.LightCone => "光锥",
+        BannerPoolType.WEngine => "音擎",
+        BannerPoolType.Chronicled => "集录",
         _ => "类型未注明",
     };
 

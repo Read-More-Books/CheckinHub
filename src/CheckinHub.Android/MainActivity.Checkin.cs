@@ -1042,8 +1042,8 @@ public partial class MainActivity
             groupHead.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(9));
             groupHead.Background = UiKit.RoundRect(Palette.InkAlpha(7), 10);
             // 账号头像与三行身份/结果状态一样贯穿整个分组头，不在右侧挤一段可能被截断的小字。
-            groupHead.AddView(new CommunityIconView(this, first.Community, 38),
-                new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)));
+            groupHead.AddView(new CommunityIconView(this, first.Community, 42),
+                new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)));
             var groupInfo = new LinearLayout(this) { Orientation = Orientation.Vertical };
             groupInfo.SetPadding(UiKit.Dp(10), 0, 0, 0);
             var name = UiKit.Text(this, first.AccountName, 13f, Palette.Text, bold: true);
@@ -1179,9 +1179,9 @@ public partial class MainActivity
                                || outcome.Game.Equals("森空岛", StringComparison.Ordinal)
                                || outcome.Game.Equals("网易大神", StringComparison.Ordinal);
         View iconView = isCommunityLevel
-            ? new CommunityIconView(this, outcomeCommunity, 46)
-            : new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 46);
-        layout.AddView(iconView, new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)) { TopMargin = UiKit.Dp(2) });
+            ? new CommunityIconView(this, outcomeCommunity, 52)
+            : new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 52);
+        layout.AddView(iconView, new LinearLayout.LayoutParams(UiKit.Dp(52), UiKit.Dp(52)) { TopMargin = UiKit.Dp(2) });
 
         var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var stateRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };

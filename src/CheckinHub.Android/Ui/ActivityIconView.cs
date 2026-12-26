@@ -14,7 +14,7 @@ public sealed class ActivityIconView : View
     // 低端机保护：内存缓存按条数与近似字节双重上限淘汰；解码按目标尺寸降采样；同时最多 3 路下载/解码。
     private const int MaxMemoryEntries = 48;
     private const long MaxMemoryBytes = 12 * 1024 * 1024;
-    private const int DecodeTargetPx = 128;
+    private const int DecodeTargetPx = 384;
     private static readonly TimeSpan DiskDecodeBudget = TimeSpan.FromSeconds(12);
     private static readonly SemaphoreSlim LoadGate = new(3, 3);
     private static readonly object Sync = new();
@@ -37,6 +37,9 @@ public sealed class ActivityIconView : View
     private Bitmap? _bitmap;
     private string _url = string.Empty;
     private int _generation;
+
+    /// <summary>卡池大图可铺满给定的宽幅矩形；活动小图仍保持正方形等比。</summary>
+    public bool FillBounds { get; set; }
 
     public ActivityIconView(Context context, string? iconUrl, float sizeDp, int? localIconRes = null) : base(context)
     {
@@ -376,11 +379,13 @@ public sealed class ActivityIconView : View
     {
         base.OnDraw(canvas);
         float s = Math.Min(Width, Height);
-        float left = (Width - s) / 2f;
-        float top = (Height - s) / 2f;
+        float left = FillBounds ? 0f : (Width - s) / 2f;
+        float top = FillBounds ? 0f : (Height - s) / 2f;
+        float w = FillBounds ? Width : s;
+        float h = FillBounds ? Height : s;
         float inset = s * 3f / 64f;
         float radius = s * 15f / 64f;
-        _rect.Set(left + inset, top + inset, left + s - inset, top + s - inset);
+        _rect.Set(left + inset, top + inset, left + w - inset, top + h - inset);
 
         _clipPath.Reset();
         _clipPath.AddRoundRect(_rect, radius, radius, global::Android.Graphics.Path.Direction.Cw!);

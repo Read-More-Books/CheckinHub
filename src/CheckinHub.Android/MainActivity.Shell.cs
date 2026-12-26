@@ -200,6 +200,7 @@ public partial class MainActivity
         _infoService = new GameInfoService(_registry);
         _history = new HistoryStore(_dataDirectory);
         _todayCheckins = new TodayCheckinStore(_dataDirectory);
+        _gachaService = new GachaService(new GachaRecordStore(System.IO.Path.Combine(_dataDirectory, "gacha-records")));
     }
 
     // ---------------- 外壳 ----------------
@@ -560,6 +561,7 @@ public partial class MainActivity
             nav.AddView(BuildNavItem(page, SideNavVariant.Sidebar));
         nav.AddView(BuildNavLabel("工作台"));
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Sidebar));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Sidebar));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Sidebar));
         _sidebar.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
@@ -625,6 +627,7 @@ public partial class MainActivity
             nav.AddView(BuildNavItem(page, SideNavVariant.Rail));
         nav.AddView(BuildRailDivider());
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Rail));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Rail));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Rail));
         _rail.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, 0, 1f));
 
@@ -682,6 +685,7 @@ public partial class MainActivity
             nav.AddView(BuildNavItem(page, SideNavVariant.Drawer));
         nav.AddView(BuildNavLabel("工作台"));
         nav.AddView(BuildNavItem(AppPage.Records, SideNavVariant.Drawer));
+        nav.AddView(BuildNavItem(AppPage.Gacha, SideNavVariant.Drawer));
         nav.AddView(BuildNavItem(AppPage.Settings, SideNavVariant.Drawer));
         _drawer.AddView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
@@ -765,6 +769,12 @@ public partial class MainActivity
             count = 0;
             title = "签到记录";
             vectorIcon = Resource.Drawable.ic_history;
+        }
+        else if (page == AppPage.Gacha)
+        {
+            count = 0;
+            title = "抽卡记录";
+            vectorIcon = Resource.Drawable.ic_banner;
         }
         else
         {
@@ -868,6 +878,7 @@ public partial class MainActivity
     {
         if (_page == AppPage.Overview) return "总览";
         if (_page == AppPage.Records) return "签到记录";
+        if (_page == AppPage.Gacha) return "抽卡记录";
         if (_page == AppPage.Settings) return "设置";
         return _pageCommunity?.DisplayName() ?? "总览";
     }
@@ -909,6 +920,8 @@ public partial class MainActivity
             return busyOrNotice ? ShortStatusText() : "最近 90 天 · 仅保存在本机";
         if (_page == AppPage.Settings)
             return busyOrNotice ? ShortStatusText() : "签到、外观与更新";
+        if (_page == AppPage.Gacha)
+            return _gachaFetching ? "正在读取官方抽卡记录…" : "官方链接只读 · 本机分析";
         if (_page == AppPage.Overview)
         {
             if (_profile.Accounts.Count == 0)

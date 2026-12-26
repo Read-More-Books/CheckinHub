@@ -122,6 +122,9 @@ public partial class MainActivity
             case AppPage.Records:
                 BuildRecordsPage(content);
                 break;
+            case AppPage.Gacha:
+                BuildGachaPage(content);
+                break;
             case AppPage.Settings:
                 BuildSettingsPage(content);
                 break;
@@ -240,6 +243,8 @@ public partial class MainActivity
 
     private async Task<RefreshOutcome> RefreshFromPullAsync()
     {
+        if (_page == AppPage.Gacha)
+            return new RefreshOutcome(true, true, "抽卡记录保存在本机，通过「读取到本机」用新链接增量更新");
         var outcome = await PerformRefreshAsync();
         UpdateRefreshErrorBar(outcome);
         return outcome;

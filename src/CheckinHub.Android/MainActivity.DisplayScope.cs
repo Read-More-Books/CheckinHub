@@ -186,8 +186,8 @@ public partial class MainActivity
                     var parent = new CheckBoxView(this);
                     parent.SetMotion(_motionEnabled);
                     gameRow.AddView(parent);
-                    gameRow.AddView(new GameIconView(this, GameCatalog.IconKeyFor(groupRoles[0].Game, groupRoles[0].GameKey), 36),
-                        new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)) { LeftMargin = UiKit.Dp(6) });
+                    gameRow.AddView(new GameIconView(this, GameCatalog.IconKeyFor(groupRoles[0].Game, groupRoles[0].GameKey), 44),
+                        new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { LeftMargin = UiKit.Dp(8) });
                     var gname = UiKit.Text(this, gameName, 14f, Palette.Text, bold: true);
                     gname.SetPadding(UiKit.Dp(9), 0, 0, 0);
                     gameRow.AddView(gname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));

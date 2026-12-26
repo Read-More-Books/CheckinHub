@@ -390,8 +390,8 @@ public partial class MainActivity
         // 头部只负责身份：大图标贯穿游戏名与角色/区服两行；数值另起一个视觉区块。
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 46),
-            new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));
+        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 56),
+            new LinearLayout.LayoutParams(UiKit.Dp(56), UiKit.Dp(56)));
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(11), 0, 0, 0);
         var game = UiKit.Text(this, snapshot.Game, 15f, Palette.Text, bold: true);
@@ -529,9 +529,9 @@ public partial class MainActivity
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.Top);
         row.SetPadding(UiKit.Dp(12), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(11));
-        // 失败态也使用与正常卡片一致的 40 dp 游戏图标；右列承载标题、重试、角色与原因。
-        row.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40),
-            new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { TopMargin = UiKit.Dp(2) });
+        // 失败态也使用大号游戏图标；右列承载标题、重试、角色与原因。
+        row.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48),
+            new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { TopMargin = UiKit.Dp(2) });
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(11), 0, 0, 0);
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -803,8 +803,8 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(6));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 42),
-            new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)));
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 52),
+            new LinearLayout.LayoutParams(UiKit.Dp(52), UiKit.Dp(52)));
         var heading = new LinearLayout(this) { Orientation = Orientation.Vertical };
         heading.SetPadding(UiKit.Dp(11), 0, 0, 0);
         var gameHeading = UiKit.Text(this, snapshot.Game, 16f, Palette.Text, bold: true);
@@ -936,12 +936,12 @@ public partial class MainActivity
         var hasIcon = iconUrl.Length > 0 || localIconRes.HasValue;
         if (hasIcon)
         {
-            top.AddView(new ActivityIconView(this, iconUrl, 24, localIconRes),
-                new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(10), TopMargin = UiKit.Dp(1) });
+            top.AddView(new ActivityIconView(this, iconUrl, 56, localIconRes),
+                new LinearLayout.LayoutParams(UiKit.Dp(56), UiKit.Dp(56)) { RightMargin = UiKit.Dp(12), TopMargin = UiKit.Dp(1) });
         }
         var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
         // 标题自然换行，状态另起一行；不把长活动名和状态挤在同一条不可换行的横排里。
-        var label = UiKit.Text(this, stat.Label, 13f, Palette.Text);
+        var label = UiKit.Text(this, stat.Label, 14.5f, Palette.Text, bold: true);
         label.SetLineSpacing(0f, 1.24f);
         content.AddView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
