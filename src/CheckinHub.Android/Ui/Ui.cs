@@ -21,7 +21,21 @@ public static class Palette
 {
     public static bool IsLight { get; private set; }
 
+    /// <summary>v3.3 用户可调的板块不透明度（0 全透，1 不透明）。只作用于大块承载面、侧栏与日签底板；文字、输入与按钮保持可读。</summary>
+    public static float PanelOpacity { get; private set; } = 1f;
+    /// <summary>自定义背景上的主题柔和罩色；0 显示原图，越高越接近当前主题底纸/夜色。</summary>
+    public static int BackdropSoftnessPercent { get; private set; } = 28;
+
     public static void SetTheme(bool light) => IsLight = light;
+
+    public static void SetAppearance(int panelOpacityPercent, int backdropSoftnessPercent)
+    {
+        PanelOpacity = Math.Clamp(panelOpacityPercent, 0, 100) / 100f;
+        BackdropSoftnessPercent = Math.Clamp(backdropSoftnessPercent, 0, 85);
+    }
+
+    private static Color WithPanelOpacity(Color color)
+        => IsLight ? Color.Argb((int)Math.Round(color.A * PanelOpacity), color.R, color.G, color.B) : Color.Argb((int)Math.Round(color.A * PanelOpacity), color.R, color.G, color.B);
 
     private static Color Pick(string dark, string light) => Color.ParseColor(IsLight ? light : dark);
 
@@ -31,6 +45,9 @@ public static class Palette
     public static Color Surface => Pick("#12241F", "#FFFDF8");
     public static Color Surface2 => Pick("#193029", "#F5F0E3");
     public static Color Surface3 => Pick("#203B32", "#E6EEE5");
+    /// <summary>只给大卡片/侧栏/底板使用的可选透明表面；原始 Surface 仍供小控件与文字对比色使用。</summary>
+    public static Color SurfaceGlass => Alpha(Surface, PanelOpacity);
+    public static Color Surface2Glass => Alpha(Surface2, PanelOpacity);
     public static Color Line => IsLight ? Color.Argb(29, 45, 88, 74) : Color.Argb(34, 151, 203, 177);
     public static Color LineStrong => IsLight ? Color.Argb(48, 45, 88, 74) : Color.Argb(69, 151, 203, 177);
     public static Color LineBright => IsLight ? Color.Argb(92, 16, 111, 100) : Color.Argb(126, 119, 221, 197);
@@ -61,10 +78,10 @@ public static class Palette
     /// <summary>纸面上烘暖的叶脉金，只用于植物水印，不承担交互状态语义。</summary>
     public static Color WarmLeaf => Pick("#D9B76D", "#C6A35D");
 
-    public static Color PanelStart => IsLight ? Color.Argb(248, 255, 253, 246) : Color.Argb(230, 18, 36, 31);
-    public static Color PanelEnd => IsLight ? Color.Argb(248, 252, 247, 235) : Color.Argb(232, 12, 27, 24);
-    public static Color CardStart => IsLight ? Color.Argb(250, 255, 253, 248) : Color.Argb(213, 18, 36, 31);
-    public static Color CardEnd => IsLight ? Color.Argb(250, 249, 244, 231) : Color.Argb(222, 12, 27, 24);
+    public static Color PanelStart => WithPanelOpacity(IsLight ? Color.Argb(248, 255, 253, 246) : Color.Argb(230, 18, 36, 31));
+    public static Color PanelEnd => WithPanelOpacity(IsLight ? Color.Argb(248, 252, 247, 235) : Color.Argb(232, 12, 27, 24));
+    public static Color CardStart => WithPanelOpacity(IsLight ? Color.Argb(250, 255, 253, 248) : Color.Argb(213, 18, 36, 31));
+    public static Color CardEnd => WithPanelOpacity(IsLight ? Color.Argb(250, 249, 244, 231) : Color.Argb(222, 12, 27, 24));
     public static Color ModalStart => Pick("#18332B", "#FFFDF8");
     public static Color ModalEnd => Pick("#0D1D19", "#F8F3E8");
     public static Color ModalBorder => IsLight ? Color.Argb(78, 14, 111, 101) : Color.Argb(107, 130, 220, 200);
@@ -94,8 +111,8 @@ public static class Palette
     public static Color AuroraBlobSky => IsLight ? Color.Argb(30, 138, 181, 187) : Color.Argb(24, 108, 180, 195);
     public static Color AuroraBlobAmber => IsLight ? Color.Argb(44, 225, 181, 110) : Color.Argb(19, 225, 181, 105);
     public static Color AuroraStar => IsLight ? Color.Argb(64, 30, 110, 96) : Color.Argb(255, 205, 240, 232);
-    public static Color PulseCardStart => IsLight ? Color.Argb(249, 255, 253, 246) : Color.Argb(228, 20, 40, 34);
-    public static Color PulseCardEnd => IsLight ? Color.Argb(250, 248, 243, 228) : Color.Argb(232, 12, 28, 23);
+    public static Color PulseCardStart => WithPanelOpacity(IsLight ? Color.Argb(249, 255, 253, 246) : Color.Argb(228, 20, 40, 34));
+    public static Color PulseCardEnd => WithPanelOpacity(IsLight ? Color.Argb(250, 248, 243, 228) : Color.Argb(232, 12, 28, 23));
     public static Color Scrim => IsLight ? Color.Argb(107, 24, 39, 34) : Color.Argb(163, 3, 8, 8);
     public static Color Skeleton => Pick("#152A24", "#E8E4D5");
     public static Color SkeletonHi => Pick("#203C32", "#F7F3E9");
@@ -277,12 +294,12 @@ public static class UiKit
 
     public static Drawable PanelBackground()
     {
-        return RoundRect(Palette.Surface, 18, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
+        return RoundRect(Palette.SurfaceGlass, 18, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
     }
 
     public static Drawable CardBackground()
     {
-        return RoundRect(Palette.Surface, 16, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
+        return RoundRect(Palette.SurfaceGlass, 16, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
     }
 
     public static TextView Text(Context context, string text, float sizeSp, Color color, bool bold = false, bool mono = false)

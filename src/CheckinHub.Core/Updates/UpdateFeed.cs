@@ -34,7 +34,7 @@ public sealed class UpdateFeedOutcome
 /// v1.1 更新通道的纯解析与比较逻辑：不联网、不依赖 Android，直接接受 Gitee 和 GitHub 的真实 Releases JSON。
 /// Gitee 的 assets 只有 name / browser_download_url（没有 size）；缺失大小记为 0，不伪造。
 /// </summary>
-public static class UpdateFeedParser
+public static partial class UpdateFeedParser
 {
     public const string GiteeRepository = "whyatt/checkin-hub";
     public const string GitHubRepository = "Read-More-Books/CheckinHub";

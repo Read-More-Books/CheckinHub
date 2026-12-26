@@ -65,7 +65,7 @@ public partial class MainActivity
         if (featured.Count > 1) return BuildMultiFeaturedBannerCard(stat, timing, now, snapshot, featured);
         var tone = BannerTone(timing.Phase);
         var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(tone, 0.26f), 1);
+        card.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.Alpha(tone, 0.26f), 1);
 
         // 大幅官方立绘替代 22dp 小标。游戏图标只在没有图片或加载失败时兜底；
         // 官方立绘常是透明 PNG，绝不能把它常驻在底层——否则会透出来变成“图标水印”。
@@ -131,7 +131,7 @@ public partial class MainActivity
     {
         var statusTone = BannerTone(timing.Phase);
         var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        card.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.Alpha(statusTone, 0.26f), 1);
+        card.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.Alpha(statusTone, 0.26f), 1);
         card.SetPadding(UiKit.Dp(12), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(12));
 
         var meta = UiKit.Text(this, timing.TypeLabel + "  ·  " + timing.StatusLabel + "  ·  " + BannerTimeLine(stat, timing, now), 10.5f, statusTone, bold: true);

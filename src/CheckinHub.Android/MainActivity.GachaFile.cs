@@ -36,6 +36,12 @@ public partial class MainActivity
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
+        if (requestCode == LocalBackgroundRequestCode)
+        {
+            if (resultCode == Result.Ok && data?.Data != null)
+                _ = ImportLocalBackgroundAsync(data.Data);
+            return;
+        }
         if (requestCode == GachaImportFileRequestCode)
         {
             if (resultCode == Result.Ok && data?.Data != null)

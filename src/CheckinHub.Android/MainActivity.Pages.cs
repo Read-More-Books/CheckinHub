@@ -23,7 +23,7 @@ public partial class MainActivity
     private string _settingsCacheSignature = string.Empty;
 
     private string ComputeSettingsSignature()
-        => $"{_motionEnabled}|{_hapticsEnabled}|{_autoUpdateEnabled}|{_completionNotice}|{_roleLayout}|{_themeMode}|{_permStatusKey}|{_showUnopenedActivities}";
+        => $"{_motionEnabled}|{_hapticsEnabled}|{_autoUpdateEnabled}|{_completionNotice}|{_roleLayout}|{_themeMode}|{_permStatusKey}|{_showUnopenedActivities}|{_panelOpacityPercent}|{_backdropSoftnessPercent}|{_hasLocalBackdrop}|{_appearanceBusy}";
 
     private void AttachPageRoot(View root)
     {
@@ -1211,6 +1211,8 @@ public partial class MainActivity
         themeRow.AddView(BuildThemeSelector());
         lookGroup.AddView(themeRow);
         lookGroup.AddView(UiKit.Divider(this));
+        lookGroup.AddView(BuildBackgroundBoardSettings());
+        lookGroup.AddView(UiKit.Divider(this));
 
         var roleLayoutRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
         roleLayoutRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
@@ -1338,7 +1340,7 @@ public partial class MainActivity
         lockText.SetPadding(UiKit.Dp(6), 0, 0, 0);
         footer.AddView(lockText);
         content.AddView(footer);
-        var version = UiKit.Text(this, $"v{versionName} · Aurora Daymark", 10.5f, Palette.Text4, mono: true);
+        var version = UiKit.Text(this, $"v{versionName} · CheckinHub", 10.5f, Palette.Text4, mono: true);
         version.Gravity = GravityFlags.CenterHorizontal;
         content.AddView(version);
     }

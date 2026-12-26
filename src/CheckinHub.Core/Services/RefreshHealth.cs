@@ -52,6 +52,14 @@ public sealed class RefreshHealthLedger
     public bool IsCoolingDown(string accountId, DateTimeOffset now)
         => Accounts.TryGetValue(accountId, out var state) && state.CooldownUntil.HasValue && state.CooldownUntil.Value > now;
 
+    /// <summary>仍在冷却中的平台验证/频率限制是需要在界面醒目提示人工处理的事项；网络失败和普通错误不进入这里。</summary>
+    public IReadOnlyList<AccountRefreshHealth> ActivePlatformAlerts(DateTimeOffset now)
+        => Accounts.Values
+            .Where(s => s.LastFailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                        && s.CooldownUntil.HasValue && s.CooldownUntil.Value > now)
+            .OrderBy(s => s.AccountId, StringComparer.Ordinal)
+            .ToList();
+
     public void Remove(string accountId) => Accounts.Remove(accountId);
 
     public static TimeSpan CooldownFor(RefreshFailureKind kind) => kind switch
@@ -206,6 +214,16 @@ public sealed class RefreshHealthLedger
         if (failures.Count == 0)
         {
             ClearIfStage(accountId, "签到", now);
+            // 一次真实成功的签到说明平台挑战已由用户人工解除。只清风控标记与冷却，
+            // 不把资源/战绩的 LastSuccessAt 或其它阶段失败洗新。
+            var state = For(accountId);
+            if (state.LastFailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit)
+            {
+                state.LastFailureKind = RefreshFailureKind.None;
+                state.LastFailureStage = string.Empty;
+                state.LastFailureMessage = string.Empty;
+                state.CooldownUntil = null;
+            }
             return;
         }
         var risk = failures.Where(o => o.RequiresVerification || o.UpstreamVerificationBlocked).ToList();

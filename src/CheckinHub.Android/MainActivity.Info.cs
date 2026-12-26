@@ -64,6 +64,8 @@ public partial class MainActivity
         {
             // 非敏感健康记录落盘失败不影响当前界面结果。
         }
+        // 风控警示由同一份健康账本驱动：任何阶段第一次检测到平台验证/限流都立即醒目显示。
+        _root?.Post(() => UpdateRiskAlert());
     }
 
     private async Task LoadGameInfoAsync(bool force, bool silent = false, Community? communityScope = null,

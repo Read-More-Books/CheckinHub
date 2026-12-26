@@ -154,10 +154,12 @@ public partial class MainActivity : Activity
         _prefs = GetSharedPreferences("checkinhub", FileCreationMode.Private)!;
         _themeMode = _prefs.GetString("theme", "light") ?? "light";
         _roleLayout = _prefs.GetString("role_layout", "a") == "b" ? "b" : "a";
+        LoadAppearancePreferences();
         SyncApplicationNightMode(_themeMode);
         var lightTheme = ResolveLightTheme(_themeMode);
         SetTheme(lightTheme ? Resource.Style.AppTheme_Light : Resource.Style.AppTheme_Dark);
         Palette.SetTheme(lightTheme);
+        Palette.SetAppearance(_panelOpacityPercent, _backdropSoftnessPercent);
         _motionEnabled = _prefs.GetBoolean("motion", true);
         _hapticsEnabled = _prefs.GetBoolean("haptics", true);
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
@@ -176,8 +178,10 @@ public partial class MainActivity : Activity
         }
         RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
-        // 按反馈要求：重启后固定进入总览，不沿用上次停留的页面。
-        _page = AppPage.Overview;
+        // 按反馈要求：冷启动固定进入总览，不沿用上次停留的页面。
+        // 仅外观滑块/主题触发的同进程配置重建一次回到设置页，避免把用户弹回总览。
+        _page = _reopenSettingsAfterRecreate ? AppPage.Settings : AppPage.Overview;
+        _reopenSettingsAfterRecreate = false;
 
         _layoutMode = ResolveShellLayout();
         Window?.SetBackgroundDrawable(new ColorDrawable(Palette.Bg));
@@ -185,6 +189,7 @@ public partial class MainActivity : Activity
         Window?.SetNavigationBarColor(Palette.Bg);
 
         _dataDirectory = Path.Combine(FilesDir!.AbsolutePath, "data");
+        InitializeLocalBackgroundPath();
         _store = new ProfileStore(_dataDirectory, new AndroidSecretProtector());
 
         // S0/S1 启动帧：先铺底显示品牌首屏，再在后台读取本地数据（S2 骨架按需出现）。
@@ -967,6 +972,8 @@ public partial class MainActivity : Activity
             .PutInt("pref_schema", PrefSchemaCurrent)!
             .PutString("theme", _themeMode)!
             .PutString("role_layout", _roleLayout)!
+            .PutInt("panel_opacity", _panelOpacityPercent)!
+            .PutInt("backdrop_softness", _backdropSoftnessPercent)!
             .PutString("page", _page.ToString())!
             .Apply();
     }
@@ -1019,6 +1026,7 @@ public partial class MainActivity : Activity
         _prefs.Edit()!.PutString("theme", mode)!.PutString("page", _page.ToString())!.Apply();
         SyncApplicationNightMode(mode);
         ApplyShellTheme();
+        _reopenSettingsAfterRecreate = true;
         Recreate();
     }
 

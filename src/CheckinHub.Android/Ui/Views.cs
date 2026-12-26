@@ -17,6 +17,8 @@ namespace CheckinHub.Android.Ui;
 public sealed class AuroraBackgroundView : View
 {
     private readonly Paint _paper = new(PaintFlags.AntiAlias);
+    private Bitmap? _backdrop;
+    private string _backdropPath = string.Empty;
     public AuroraBackgroundView(Context context) : base(context)
     {
         Focusable = false;
@@ -25,12 +27,57 @@ public sealed class AuroraBackgroundView : View
     public bool MotionEnabled { get; set; } = true;
     public bool WorkPaused { get; set; }
     public bool AppActive { get; set; } = true;
+    public bool HasCustomBackdrop => _backdrop != null;
+    public int BackdropSoftnessPercent { get; private set; } = 28;
+
+    /// <summary>v3.3：本地私有壁纸只从此路径解码；不回退到网络、内容 URI 或外部文件。损坏/缺失时保持原纸面。</summary>
+    public void SetBackdrop(string? path, int softnessPercent)
+    {
+        BackdropSoftnessPercent = Math.Clamp(softnessPercent, 0, 85);
+        var next = path ?? string.Empty;
+        if (!string.Equals(next, _backdropPath, StringComparison.Ordinal))
+        {
+            _backdrop?.Recycle();
+            _backdrop = null;
+            _backdropPath = next;
+            if (next.Length > 0)
+            {
+                try { _backdrop = BitmapFactory.DecodeFile(next); }
+                catch { _backdrop = null; }
+            }
+        }
+        Invalidate();
+    }
     /// <summary>保留滚动通知 API；底层静止，无需延时唤醒任何重绘。</summary>
     public void NotifyScrollActivity() { }
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
         if (Width <= 0 || Height <= 0) return;
+        if (_backdrop != null)
+        {
+            var w = (float)Width;
+            var h = (float)Height;
+            var bw = _backdrop.Width;
+            var bh = _backdrop.Height;
+            if (bw > 0 && bh > 0)
+            {
+                // centerCrop，静态一次绘制。壁纸只改变纸面，不参与网络、导出或账号数据。
+                var scale = Math.Max(w / bw, h / bh);
+                var dw = bw * scale;
+                var dh = bh * scale;
+                var dest = new RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f);
+                _paper.FilterBitmap = true;
+                _paper.Dither = true;
+                canvas.DrawBitmap(_backdrop, null, dest, _paper);
+                if (BackdropSoftnessPercent > 0)
+                {
+                    _paper.Color = Palette.Alpha(Palette.IsLight ? Color.ParseColor("#F4EFE4") : Color.ParseColor("#07100E"), BackdropSoftnessPercent / 100f);
+                    canvas.DrawRect(0, 0, w, h, _paper);
+                }
+                return;
+            }
+        }
         // v2.1 青笺苔墨：纸面水彩晕染、细纸纤维与低对比度叶枝，全部静态几何，不启动任何装饰动画。
         BotanicalArt.DrawPaper(canvas, Width, Height);
     }
@@ -442,7 +489,7 @@ public sealed class PulseDeckView : View
 
         // 青笺日签 hero：左侧是今天真实的落定数，右侧是环，底部是一周七个真实自然日。
         // 颜色只是辅助：每个状态同时有日期数字、位置、独立文案，不单靠青/金/灰区分。
-        _cardBg.SetColor(Palette.Surface);
+        _cardBg.SetColor(Palette.SurfaceGlass);
         _cardBg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(110) : Palette.Line);
         _cardBg.SetBounds(0, 0, (int)w, (int)h);
         _cardBg.Draw(canvas);

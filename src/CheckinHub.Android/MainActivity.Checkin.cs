@@ -690,6 +690,12 @@ public partial class MainActivity
         _refreshHealth.TryGet(account.Id, out var health);
         var kind = health?.LastFailureKind ?? RefreshFailureKind.PlatformVerificationOrRateLimit;
         var isLogin = kind == RefreshFailureKind.LoginExpired;
+        if (!isLogin)
+        {
+            // 风控/频率限制统一走跨页面醒目警示同款的人工验证指导，避免在普通小弹窗里被忽略。
+            ShowRiskVerificationGuide(account);
+            return;
+        }
         var title = isLogin ? "登录已失效，自动任务已暂停" : "平台要求验证 / 频率限制，自动任务已暂停";
         var message = isLogin
             ? "该账号处于登录失效冷却，后台与启动自动任务会直接跳过。请重新登录并主动到官方 App 核对账号状态；恢复后只手动重试一次。"

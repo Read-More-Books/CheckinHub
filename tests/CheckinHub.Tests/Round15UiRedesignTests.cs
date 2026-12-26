@@ -55,7 +55,7 @@ internal static class Round15UiRedesignTests
                 "(AppPage.Settings, Resource.Drawable.ic_settings, \"设置\")",
             }) Has(shell, token, "five-tab destination");
             Has(shell, "var show = _layoutMode == ShellLayout.Compact && _modalOverlay.Visibility != ViewStates.Visible;", "nav hidden under modal and absent on tablet rail");
-            Has(shell, "paper.Background = UiKit.RoundRect(Palette.Surface, 30, Palette.LineStrong, 1);", "bottom tray is rounded ivory paper");
+            Has(shell, "paper.Background = UiKit.RoundRect(Palette.SurfaceGlass, 30, Palette.LineStrong, 1);", "bottom tray is rounded ivory paper that optionally follows panel opacity");
             Has(shell, "if (Palette.IsLight) paper.Elevation = UiKit.Dpf(6);", "floating tray gets modest light elevation");
             Has(shell, "item.SetMinimumHeight(UiKit.Dp(54));", "tab hit height");
             Has(shell, "item.ContentDescription = active ? label + \"，当前页面\" : label;", "selected tab announced");
@@ -109,7 +109,7 @@ internal static class Round15UiRedesignTests
             Has(gacha, "tile.Background = UiKit.Ripple(active", "bookmark selection uses ripple");
             Has(gacha, "UiKit.RoundRect(Palette.Alpha(tint, 0.085f), 16, Palette.Alpha(tint, 0.20f), 1);", "six metrics use paper-tinted cards");
             Has(gacha, "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);", "recent five-stars remain official-art first");
-            Has(gacha, "row.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.LineTint(26), 1);", "each red-letter row is a separate warm-paper card");
+            Has(gacha, "row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);", "each red-letter row is a separate warm-paper card that optionally follows panel opacity");
             Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, 24);", "per-pool recents still use official thumbnails");
         });
 

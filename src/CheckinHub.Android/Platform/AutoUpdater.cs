@@ -31,7 +31,7 @@ public sealed class UpdateCheckResult
     public int RetryAfterSeconds { get; init; }
 }
 
-/// <summary>v1.1 起优先从 Gitee 检查并下载更新；Gitee 不可用或缺少可下载 APK 时才回退 GitHub。安装前仍强制校对包名、版本和正式签名。</summary>
+    /// <summary>v1.1 起优先从 Gitee 检查并下载更新；v3.3 起匿名 API 受限时先读 Gitee 仓库内的直连发布清单，最后才回退 GitHub。安装前仍强制校对包名、版本和正式签名。</summary>
 public static class AutoUpdater
 {
     public const string Repository = "Read-More-Books/CheckinHub";
@@ -100,16 +100,52 @@ public static class AutoUpdater
         var primary = await CheckGiteeAsync(currentVersion, cancellationToken).ConfigureAwait(false);
         if (primary.Update != null || primary.UpToDate)
             return primary;
+        // Gitee 的匿名 API 会按出口限流，但官方仓库 raw 与 Release 下载通常仍可用。
+        // 先读同一主源内的受控发布指针，避免直接落到在部分网络不可达的 GitHub。
+        var direct = await CheckGiteeDirectFeedAsync(currentVersion, cancellationToken).ConfigureAwait(false);
+        if (direct.Update != null || direct.UpToDate)
+            return direct;
         var fallback = await CheckGitHubAsync(currentVersion, cancellationToken).ConfigureAwait(false);
         if (fallback.Update != null || fallback.UpToDate)
             return fallback;
         return new UpdateCheckResult
         {
-            Error = primary.Error + "；GitHub 备用源也失败：" + fallback.Error,
+            Error = primary.Error + "；" + direct.Error + "；GitHub 备用源也失败：" + fallback.Error
+                    + "。网络原因与平台限流是两件事：若是 GitHub 连接中断，可点下方用浏览器打开 Gitee 发行页手动下载。",
             ReleaseUrl = primary.ReleaseUrl,
             IsRateLimited = fallback.IsRateLimited,
             RetryAfterSeconds = fallback.RetryAfterSeconds,
         };
+    }
+
+    private static async Task<UpdateCheckResult> CheckGiteeDirectFeedAsync(string currentVersion, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var response = await Http.GetAsync(UpdateFeedParser.GiteeDirectFeedUrl, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return new UpdateCheckResult
+                {
+                    Error = $"读取 Gitee 直连更新清单失败（HTTP {(int)response.StatusCode}）",
+                    ReleaseUrl = GiteeReleasesPage,
+                };
+            var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            return MapFeedOutcome(UpdateFeedParser.ParseGiteeDirectFeed(body, currentVersion));
+        }
+        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult { Error = $"读取 Gitee 直连更新清单超时（15 秒）", ReleaseUrl = GiteeReleasesPage };
+        }
+        catch (HttpRequestException)
+        {
+            return new UpdateCheckResult { Error = $"连不上 Gitee 直连更新清单（{GiteeHost}）", ReleaseUrl = GiteeReleasesPage };
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult { Error = "读取 Gitee 直连更新清单失败：" + ex.Message, ReleaseUrl = GiteeReleasesPage };
+        }
     }
 
     private static async Task<UpdateCheckResult> CheckGiteeAsync(string currentVersion, CancellationToken cancellationToken)
@@ -237,11 +273,11 @@ public static class AutoUpdater
                 ReleaseUrl = ReleasesPage,
             };
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
             return new UpdateCheckResult
             {
-                Error = $"连不上 GitHub（{ApiHost}），请检查网络或代理后重试",
+                Error = $"连不上 GitHub 备用源（{ApiHost}:443）：{ex.Message}。这是备用线路连接失败，不代表 Gitee 上的版本有误",
                 ReleaseUrl = ReleasesPage,
             };
         }
@@ -309,11 +345,11 @@ public static class AutoUpdater
                 ReleaseUrl = ReleasesPage,
             };
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
             return new UpdateCheckResult
             {
-                Error = $"连不上 GitHub（{ApiHost}），请检查网络或代理后重试",
+                Error = $"连不上 GitHub 备用源（{ApiHost}:443）：{ex.Message}。这是备用线路连接失败，不代表 Gitee 上的版本有误",
                 ReleaseUrl = ReleasesPage,
             };
         }

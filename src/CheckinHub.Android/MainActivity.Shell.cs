@@ -218,6 +218,7 @@ public partial class MainActivity
         _root.SetBackgroundColor(Palette.Bg);
 
         _aurora = new AuroraBackgroundView(this) { MotionEnabled = _motionEnabled };
+        _aurora.SetBackdrop(_hasLocalBackdrop ? _backgroundPath : null, _backdropSoftnessPercent);
         _root.AddView(_aurora, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         _shellRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -225,12 +226,12 @@ public partial class MainActivity
 
         _sidebar = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _sidebar.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(232), ViewGroup.LayoutParams.MatchParent);
-        _sidebar.Background = UiKit.RoundRect(Palette.Bg2, 0, Palette.Line, 1);
+        _sidebar.Background = UiKit.RoundRect(Palette.Alpha(Palette.Bg2, Palette.PanelOpacity), 0, Palette.Line, 1);
         _shellRow.AddView(_sidebar);
 
         _rail = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _rail.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(76), ViewGroup.LayoutParams.MatchParent);
-        _rail.Background = UiKit.RoundRect(Palette.Bg2, 0, Palette.Line, 1);
+        _rail.Background = UiKit.RoundRect(Palette.Alpha(Palette.Bg2, Palette.PanelOpacity), 0, Palette.Line, 1);
         _shellRow.AddView(_rail);
 
         _mainColumn = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -238,6 +239,16 @@ public partial class MainActivity
 
         BuildAppbar();
         _mainColumn.AddView(_appbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(56)));
+
+        // v3.3：平台风控警示跨页面常驻在内容最上方，高对比朱砂底 + 明示人工验证入口；无风控时 Gone 不占位。
+        BuildRiskAlertBar();
+        _mainColumn.AddView(_riskAlertBar!, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            LeftMargin = UiKit.Dp(12),
+            RightMargin = UiKit.Dp(12),
+            TopMargin = UiKit.Dp(8),
+            BottomMargin = UiKit.Dp(2),
+        });
 
         _slowStrip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _slowStrip.SetGravity(GravityFlags.CenterVertical);
@@ -365,7 +376,7 @@ public partial class MainActivity
         _drawer = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _drawerWidth = Math.Min(UiKit.Dp(300), (int)(Resources!.DisplayMetrics!.WidthPixels * 0.86f));
         var drawerBg = new GradientDrawable();
-        drawerBg.SetColor(Palette.Surface);
+        drawerBg.SetColor(Palette.SurfaceGlass);
         var corner = UiKit.Dpf(18);
         drawerBg.SetCornerRadii(new float[] { 0, 0, corner, corner, corner, corner, 0, 0 });
         drawerBg.SetStroke(Math.Max(1, UiKit.Dp(1)), Palette.Line);
@@ -398,6 +409,7 @@ public partial class MainActivity
         _root.AddView(_modalOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         UpdateShellForLayout();
+        UpdateRiskAlert();
     }
 
     private void OnEdgeSwipeTouch(object? sender, View.TouchEventArgs e)
@@ -593,7 +605,7 @@ public partial class MainActivity
         statusLine.AddView(_sidebarStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         foot.AddView(statusLine);
 
-        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · 青笺苔墨", 9.5f, Palette.Text4, mono: true);
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · CheckinHub", 9.5f, Palette.Text4, mono: true);
         ver.SetPadding(0, UiKit.Dp(5), 0, 0);
         foot.AddView(ver);
         _sidebar.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -720,7 +732,7 @@ public partial class MainActivity
         _drawerStatusText.SetSingleLine(true);
         statusLine.AddView(_drawerStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         foot.AddView(statusLine);
-        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · 青笺苔墨", 9.5f, Palette.Text4, mono: true);
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · CheckinHub", 9.5f, Palette.Text4, mono: true);
         ver.SetPadding(0, UiKit.Dp(5), 0, 0);
         foot.AddView(ver);
         _drawer.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -1091,7 +1103,7 @@ public partial class MainActivity
         var paper = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         paper.SetGravity(GravityFlags.CenterVertical);
         paper.SetPadding(UiKit.Dp(3), UiKit.Dp(5), UiKit.Dp(3), UiKit.Dp(4));
-        paper.Background = UiKit.RoundRect(Palette.Surface, 30, Palette.LineStrong, 1);
+        paper.Background = UiKit.RoundRect(Palette.SurfaceGlass, 30, Palette.LineStrong, 1);
         if (Palette.IsLight) paper.Elevation = UiKit.Dpf(6);
         paper.ClipToOutline = false;
 

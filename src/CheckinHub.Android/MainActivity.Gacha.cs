@@ -240,7 +240,10 @@ public partial class MainActivity
             fetchButton.Click += (_, _) => _ = FetchGachaAsync();
             inputRow.AddView(fetchButton, new LinearLayout.LayoutParams(UiKit.Dp(108), UiKit.Dp(42)) { LeftMargin = UiKit.Dp(8) });
             importPanel.AddView(inputRow);
-            var hint = UiKit.Text(this, rule.AuthHint + "。链接约 24 小时后过期。", 10.5f, Palette.Text2);
+            var expiryCopy = rule.AuthKind == "wuwa"
+                ? "链接有效期由库洛官方控制，过期或失效后请重新打开唤取记录再分享。"
+                : "链接约 24 小时后过期（以官方实际为准），过期后请重新获取最新链接。";
+            var hint = UiKit.Text(this, rule.AuthHint + "。" + expiryCopy, 10.5f, Palette.Text2);
             hint.SetLineSpacing(0f, 1.38f);
             hint.SetPadding(0, UiKit.Dp(6), 0, 0);
             importPanel.AddView(hint);
@@ -283,6 +286,8 @@ public partial class MainActivity
             importPanel.AddView(messageBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(9) });
         }
         AddWithTopMargin(content, importPanel, 10);
+        if (rule.GameKey is "hsr" or "wuwa")
+            AddWithTopMargin(content, BuildGachaImportGuide(rule), 10);
 
         var summary = _gachaService!.LoadLatestSummary(_gachaGame);
         if (summary != null && summary.Pools.Count > 0)
@@ -494,7 +499,7 @@ public partial class MainActivity
             row.SetGravity(GravityFlags.CenterVertical);
             // 每条出金是有边界的暖纸小卡，而不是长白面板里的一排裸文字；官方角色/武器图仍是视觉主体。
             row.SetPadding(UiKit.Dp(9), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
-            row.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.LineTint(26), 1);
+            row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);
             var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);
             if (officialArt != null)
             {

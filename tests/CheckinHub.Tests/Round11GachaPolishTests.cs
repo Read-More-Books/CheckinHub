@@ -200,7 +200,8 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "if (rule.AuthKind != \"wuwa\")", "optional link toggle only for games with alternative import methods");
             Contains(gacha, "_gachaShowLinkImport ? \"收起分享链接\" : \"使用分享链接\"", "secondary disclosure label");
             Contains(gacha, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "input and expiry hint are only built when manually opened; Wuwa stays link-only");
-            Contains(gacha, "rule.AuthHint + \"。链接约 24 小时后过期。\"", "expiry note appears only in manual-link area");
+            Contains(gacha, "var expiryCopy = rule.AuthKind == \"wuwa\"", "per-game expiry note lives only in manual-link area");
+            Contains(gacha, "rule.AuthHint + \"。\" + expiryCopy", "manual hint uses truthful per-game expiry");
             NotContains(gacha, "链接只读一次、不保存 authkey", "old repeated link/credential lecture removed");
             NotContains(gacha, "仅向官方记录域名发送请求", "old internal network explanation removed from page");
             Contains(ui, "\"登录直读\"", "direct login is the headline method");
