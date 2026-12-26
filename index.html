@@ -170,7 +170,7 @@
         <li><strong>下载来源变了，安全门槛没降。</strong>附件地址必须是官方域的 HTTPS；Gitee 下载经 302 跳到签名附件域名，客户端自动跟随。安装前仍用系统读取下载 APK 的包名、版本名和证书，必须与已安装的 CheckinHub 相同，v2/v3 正式签名校验不过就不会安装。
         <li><strong>旧版需要一次迁移。</strong>v1.0.15–v1.0.24 的应用内更新仍只认识 GitHub，无法由旧包直接热切到 Gitee。能从 GitHub 发现 v1.1 的可正常覆盖升级；打不开 GitHub 的旧用户，从上面的 Gitee 发行版手动下载 v1.1 覆盖一次即可，应用数据保留。之后的新版本更新无需再把 GitHub 作为必经链路。
         <li><strong>离线验证：</strong><strong>105 passed / 0 failed</strong>，新增 7 组更新回归（版本比较、Gitee 真实响应形状、GitHub 备用形状、已是最新、草稿/预发行/缺 APK、下载 URL 安全、主备调用与签名校验接线）。Release 构建 <strong>0 errors / 112 warnings</strong>；APK 18,184,749 字节，versionCode 27 / versionName 1.1，minSdk 24 / target&amp;compile 36 / arm64-v8a+x86_64，v2/v3 正式签名通过，SHA-256 与上方一致。Gitee 主源迁移、测速与边界见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.1.md">1.1 发布说明</a>。
-        <li><strong>正式发布回验：</strong>待正式推送、上传与匿名回下载后回填。
+        <li><strong>正式发布回验：</strong>Gitee 主源 Release <span class="mono">1518398</span>（tag v1.1，prerelease=false）上传附件 id <span class="mono">4368452</span>；匿名 API <span class="mono">/releases/latest</span> HTTP 200 回读到 APK 与两个源码归档，实际解析器选中 APK。匿名 curl 回下载完整 18,184,749 字节，HTTP 200（两次 302 到 Gitee 签名附件域名），TTFB 0.945 s、总 10.829 s、平均约 <strong>1.68 MB/s</strong>（本机这一次实测）。Gitee 回下载包与归档、Signed 输出哈希一致并逐字节相同；对回下载包重跑 aapt2/apksigner：versionCode 27 / 1.1，v2/v3 true，同正式证书。GitHub 备用 Release id <span class="mono">498177679</span> 的 asset id <span class="mono">945222294</span>、state uploaded、同大小同 digest；两端源码提交 d2d587e、annotated tag v1.1。速度受网络环境影响，未在 OPPO 真机或真实移动网络关闭 VPN 条件下实测；详见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.1.md">1.1 发布说明</a>。</li>
       </ul>
     </div>
 
