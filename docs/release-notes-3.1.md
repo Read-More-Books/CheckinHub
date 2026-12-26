@@ -65,4 +65,6 @@ v3.0 可应用内发现 versionCode35>34；同签名可覆盖并保留账号、�
 
 ## 4. 发布记录
 
-待发布后追加最终功能提交、docs提交、tag对象、双端Release/附件与实际匿名回下载回执。
+**发布与回验时间：2026-12-26（CST）。** 功能提交 `c078d69d0d3708e4067cbee6d3683c84f08205b5` 已推 GitHub main 与 Gitee master；annotated tag `v3.1` 对象 `1f6cc788406c296a1951b7e3dc82c92d704046d0` 指向它并推两端。Gitee Release **1519939**（非预发行，target master，created 2026-12-26T20:37:14+08:00），APK 附件 id **4373360** / 22,672,093 bytes、清单 id **4373361** / 216 bytes。GitHub Release **498397379**（node RE_kwDOWTPAn84dtPDD，非草稿/非预发行，published 2026-12-26T12:38:07Z），APK asset **946383043**、清单 **946383045**，API digest与大小均同上。
+
+**两端匿名回验（桌面本机单次，不是手机速度或真机验收）**：仓库匿名 `/releases/latest` 均 HTTP200、tag v3.1、目标提交正确。Gitee APK 完整回下载 HTTP200、**22,672,093 bytes**、SHA-256 `e9c6ecf…b162c6da`，TTFB **0.926937 s** / 总 **10.956232 s** / 约 **2,069,333 B/s**；GitHub APK HTTP200、同大小同哈希，TTFB **3.302070 s** / 总 **12.401877 s** / 约 **1,828,118 B/s**。两份回下载 APK 与本机归档**逐字节一致**。Gitee 清单 HTTP200、**216 bytes**、SHA-256 `b4efd731…442444dd83`、TTFB **0.956393 s** / 总 **0.956665 s**；GitHub 清单同大小同哈希、TTFB **1.336606 s** / 总 **1.336906 s**；两份回下载清单与本地逐字节一致，schema1 / version3.1 / tagv3.1 / versionCode35 / apk名 / size22672093 / SHA-256 绑定为真（`MANIFEST_BINDS True`）。回读完最终发布记录后应仅余文档提交更新，资产与二进制不变；功能与产物验证边界仍以上文为准。
