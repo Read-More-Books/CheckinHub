@@ -9,7 +9,7 @@ namespace CheckinHub.Android.Platform;
 
 public sealed record UpdateAsset(string Name, string DownloadUrl, long Size);
 
-public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "");
+public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "", UpdateFeedKind Source = UpdateFeedKind.Gitee);
 
 public sealed record UpdateDownloadProgress(int Percent, long Received, long Total);
 
@@ -30,14 +30,17 @@ public sealed class UpdateCheckResult
     public int RetryAfterSeconds { get; init; }
 }
 
-/// <summary>从 GitHub Releases 检查、下载并校验更新 APK。</summary>
+/// <summary>v1.1 起优先从 Gitee 检查并下载更新；Gitee 不可用或缺少可下载 APK 时才回退 GitHub。安装前仍强制校对包名、版本和正式签名。</summary>
 public static class AutoUpdater
 {
     public const string Repository = "Read-More-Books/CheckinHub";
     public const string ApiHost = "api.github.com";
+    public const string GiteeHost = UpdateFeedParser.GiteeHost;
+    private const string GiteeLatestReleaseApi = UpdateFeedParser.GiteeLatestReleaseApi;
     private const string LatestReleaseApi = "https://" + ApiHost + "/repos/" + Repository + "/releases/latest";
     private const string ReleasesApi = "https://" + ApiHost + "/repos/" + Repository + "/releases?per_page=10";
     private static readonly string ReleasesPage = $"https://github.com/{Repository}/releases";
+    private static readonly string GiteeReleasesPage = $"https://gitee.com/{UpdateFeedParser.GiteeRepository}/releases";
 
     private static readonly HttpClient Http = CreateClient();
     private static readonly HttpClient DownloadHttp = CreateDownloadClient();
@@ -53,7 +56,7 @@ public static class AutoUpdater
             Timeout = TimeSpan.FromMinutes(5),
         };
         client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "CheckinHub-Android");
-        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
         return client;
     }
 
@@ -73,32 +76,9 @@ public static class AutoUpdater
         return client;
     }
 
-    public static string NormalizeVersion(string tag)
-    {
-        var value = (tag ?? string.Empty).Trim();
-        if (value.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-            value = value[1..];
-        var dash = value.IndexOf('-');
-        if (dash > 0)
-            value = value[..dash];
-        return value;
-    }
+    public static string NormalizeVersion(string tag) => UpdateFeedParser.NormalizeVersion(tag);
 
-    public static int CompareVersions(string left, string right)
-    {
-        var a = ParseParts(NormalizeVersion(left));
-        var b = ParseParts(NormalizeVersion(right));
-        var count = Math.Max(a.Length, b.Length);
-        for (var i = 0; i < count; i++)
-        {
-            var x = i < a.Length ? a[i] : 0;
-            var y = i < b.Length ? b[i] : 0;
-            if (x != y)
-                return x < y ? -1 : 1;
-        }
-
-        return 0;
-    }
+    public static int CompareVersions(string left, string right) => UpdateFeedParser.CompareVersions(left, right);
 
     private static int[] ParseParts(string version)
     {
@@ -113,7 +93,120 @@ public static class AutoUpdater
         return result;
     }
 
+    /// <summary>先查 Gitee；只有主源失败、无正式发行版或缺 APK 时才请求 GitHub 备用源。</summary>
     public static async Task<UpdateCheckResult> CheckAsync(string currentVersion, CancellationToken cancellationToken)
+    {
+        var primary = await CheckGiteeAsync(currentVersion, cancellationToken).ConfigureAwait(false);
+        if (primary.Update != null || primary.UpToDate)
+            return primary;
+        var fallback = await CheckGitHubAsync(currentVersion, cancellationToken).ConfigureAwait(false);
+        if (fallback.Update != null || fallback.UpToDate)
+            return fallback;
+        return new UpdateCheckResult
+        {
+            Error = primary.Error + "；GitHub 备用源也失败：" + fallback.Error,
+            ReleaseUrl = primary.ReleaseUrl,
+            IsRateLimited = fallback.IsRateLimited,
+            RetryAfterSeconds = fallback.RetryAfterSeconds,
+        };
+    }
+
+    private static async Task<UpdateCheckResult> CheckGiteeAsync(string currentVersion, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var response = await Http.GetAsync(GiteeLatestReleaseApi, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return await BuildGiteeHttpFailureAsync(response, timeout.Token).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            var parsed = UpdateFeedParser.Parse(body, currentVersion, UpdateFeedKind.Gitee);
+            return MapFeedOutcome(parsed);
+        }
+        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 Gitee（{GiteeHost}）：请求超时（15 秒），正在尝试备用源",
+                ReleaseUrl = GiteeReleasesPage,
+            };
+        }
+        catch (HttpRequestException)
+        {
+            return new UpdateCheckResult
+            {
+                Error = $"连不上 Gitee（{GiteeHost}），请检查网络后重试",
+                ReleaseUrl = GiteeReleasesPage,
+            };
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult { Error = "检查 Gitee 更新失败：" + ex.Message, ReleaseUrl = GiteeReleasesPage };
+        }
+    }
+
+    private static UpdateCheckResult MapFeedOutcome(UpdateFeedOutcome parsed)
+    {
+        if (parsed.Update is { } update)
+        {
+            return new UpdateCheckResult
+            {
+                Update = new UpdateInfo(
+                    update.Tag,
+                    update.Version,
+                    update.Title,
+                    update.Notes,
+                    update.Apk == null ? null : new UpdateAsset(update.Apk.Name, update.Apk.DownloadUrl, update.Apk.Size),
+                    update.ReleaseUrl,
+                    update.Source),
+                ReleaseUrl = update.ReleaseUrl,
+            };
+        }
+        return new UpdateCheckResult
+        {
+            UpToDate = parsed.UpToDate,
+            Error = parsed.Error,
+            ReleaseUrl = parsed.ReleaseUrl,
+        };
+    }
+
+    private static async Task<UpdateCheckResult> BuildGiteeHttpFailureAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var code = (int)response.StatusCode;
+        var apiMessage = string.Empty;
+        try
+        {
+            apiMessage = ExtractApiMessage(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch
+        {
+            // 读取错误正文失败不影响状态码分类。
+        }
+        var rateLimited = code == 429 || IsRateLimitMessage(apiMessage);
+        var wait = rateLimited ? ComputeRateLimitWaitSeconds(response) : 0;
+        response.Dispose();
+        if (rateLimited)
+        {
+            return new UpdateCheckResult
+            {
+                IsRateLimited = true,
+                RetryAfterSeconds = wait,
+                ReleaseUrl = GiteeReleasesPage,
+                Error = $"Gitee 接口请求过于频繁（HTTP {code}），请等待后再试",
+            };
+        }
+        var detail = string.IsNullOrWhiteSpace(apiMessage) ? string.Empty : $"：{apiMessage}";
+        if (code == 404)
+            return new UpdateCheckResult { Error = $"Gitee 仓库（{UpdateFeedParser.GiteeRepository}）暂无公开的正式发行版", ReleaseUrl = GiteeReleasesPage };
+        if (code == 403)
+            return new UpdateCheckResult { Error = $"Gitee 暂时拒绝检查更新请求（HTTP 403）{detail}", ReleaseUrl = GiteeReleasesPage };
+        if (code >= 500)
+            return new UpdateCheckResult { Error = $"Gitee 服务暂时不可用（HTTP {code}）{detail}", ReleaseUrl = GiteeReleasesPage };
+        return new UpdateCheckResult { Error = $"检查 Gitee 更新失败：HTTP {code}{detail}", ReleaseUrl = GiteeReleasesPage };
+    }
+
+    private static async Task<UpdateCheckResult> CheckGitHubAsync(string currentVersion, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -440,10 +533,9 @@ public static class AutoUpdater
     private static string MissingApkMessage(string version)
         => $"新版本 v{version} 的 GitHub Release 尚未上传 APK 安装包，暂无法下载更新";
 
+    /// <summary>默认发布说明页是 Gitee 主源；GitHub 备用源的页面由调用方从 UpdateInfo.ReleaseUrl 获取。</summary>
     public static string ReleasePageUrl(string tag)
-        => string.IsNullOrWhiteSpace(tag)
-            ? $"https://github.com/{Repository}/releases"
-            : $"https://github.com/{Repository}/releases/tag/{Uri.EscapeDataString(tag.Trim())}";
+        => UpdateFeedParser.ReleasePageUrl(UpdateFeedKind.Gitee, tag);
 
     public static async Task DownloadAsync(UpdateAsset asset, string destination, IProgress<UpdateDownloadProgress>? progress,
         CancellationToken cancellationToken)

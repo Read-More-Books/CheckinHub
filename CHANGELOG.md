@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 1.1（versionCode 27）— Gitee 国内直连更新主源，GitHub 仅作备用
+
+**Android 应用内更新先查 Gitee、优先从 Gitee 下载；主源失败才回退 GitHub。下载后的包名、版本、签名校验不变。** 迁移矩阵、实测与边界见 [1.1 发布说明](docs/release-notes-1.1.md)。
+
+- **Gitee 主源**：Core 新增 `UpdateFeedParser`，按 Gitee API v5 与 GitHub Releases 的真实响应形状解析发行版；只选上传的 `.apk`，不误选自动归档 zip/tar.gz，草稿/预发行/缺 APK 不推送。比较数字版本（1.1 > 1.0.24，1.1.0 == 1.1）；Gitee 不提供资产 size 时如实为 0，下载进度采用响应的 Content-Length。
+- **有序回退与安全边界**：`AutoUpdater.CheckAsync` 先调用 Gitee，主源失败、无正式版或缺 APK 时才调用 GitHub；附件只接受官方域的 HTTPS 地址。Gitee 签名附件跳转由现有自动重定向客户端跟随，安装前仍由 `VerifyApkSignature` 校验包名、版本与当前证书一致。界面的手动检查与下载弹层明确标注「Gitee 主源 · 国内直连」或「GitHub 备用源」，错误和浏览器兜底文案不再写死 GitHub。
+- **老用户迁移**：v1.0.15–v1.0.24 的旧安装只认识 GitHub，不能热切源；v1.1 同时发布 GitHub 镜像供旧版发现，打不开 GitHub 的旧用户从 Gitee 发行版手动下载覆盖一次。安装 v1.1 后，后续应用内更新走 Gitee。不改签到适配器、账号数据、风控、成功判定与安装权限流程。
+- **验证**：离线 `RESULT passed=105 failed=0`（新增 7 组 Gitee/GitHub 解析、版本、URL 安全与主备顺序接线回归）。Release 构建退出 0，0 errors / 112 warnings。归档 `dist/android/CheckinHub-1.1.apk` **18,184,749 bytes**，SHA-256 `ecb915304d9f1cbdff67679578a20d6dded325d9ebd94e091aa3410f3e56271b`，versionCode 27 / versionName 1.1，minSdk24 / target&compile36，ABI arm64-v8a+x86_64；apksigner v2/v3 true，同正式证书 `7f9e5d08…f0d4`。
+- **边界**：没有连接 OPPO 真机、模拟器或真实账号；未在关闭 VPN 的手机网络上实测下载速度、更新弹窗和覆盖安装。Gitee 公开资产匿名直连的成功/耗时/吞吐以正式发布回验为准，不外推到所有网络。
+
 ## 1.0.24（versionCode 26）— 更正：游戏签到奖励确实到账，社区打卡未完成分别显示
 
 **上一版把已完成游戏签到的日历奖励误叫作“仅排期预览”，本版撤销该错误判断。** 用户确认真机奖励已领取；未完成的是返回 1034 的社区每日打卡。完整更正与验证见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)。

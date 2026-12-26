@@ -7,6 +7,7 @@ using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Platform;
 using CheckinHub.Android.Ui;
+using CheckinHub.Core.Updates;
 using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
@@ -18,7 +19,7 @@ public partial class MainActivity
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
 
-    /// <summary>自动检查成功后缓存 12 小时；未认证 GitHub API 每出口 IP 仅 60 次/小时，避免冷启动消耗配额。</summary>
+    /// <summary>自动检查成功后缓存 12 小时；主源为 Gitee，GitHub 仅在主源失败时作为备用，减少匿名 API 配额消耗。</summary>
     private const int AutoUpdateSuccessSkipHours = 12;
     private const string PrefUpdateLastSuccess = "update_last_success_ts";
     private const string PrefUpdateLastAttempt = "update_last_attempt_ts";
@@ -35,11 +36,11 @@ public partial class MainActivity
         {
             var info = PackageManager?.GetPackageInfo(PackageName!, 0);
             var name = info?.VersionName;
-            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "1.0.22" : name!;
+            _versionNameCache = string.IsNullOrWhiteSpace(name) ? "0.0.0" : name!;
         }
         catch
         {
-            _versionNameCache = "1.0.22";
+            _versionNameCache = "0.0.0";
         }
 
         return _versionNameCache;
@@ -85,7 +86,7 @@ public partial class MainActivity
                 {
                     SetStatus("检查更新失败：" + result.Error);
                 }
-                // 自动检查遇到 GitHub 限流时静默跳过，等待时间已持久化，避免反复请求。
+                // 自动检查遇到接口限流时静默跳过，等待时间已持久化，避免反复请求。
                 return;
             }
 
@@ -109,7 +110,7 @@ public partial class MainActivity
             {
                 var releaseUrl = AutoUpdater.ReleasePageUrl(string.Empty);
                 ShowMessageDialog("检查更新失败",
-                    $"连不上 GitHub（{AutoUpdater.ApiHost}）：{ex.Message}\n\n下载页面：{releaseUrl}",
+                    $"连不上更新服务器（Gitee / GitHub）：{ex.Message}\n\n下载页面：{releaseUrl}",
                     browserUrl: releaseUrl);
             }
         }
@@ -129,7 +130,7 @@ public partial class MainActivity
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var lastSuccess = _prefs.GetLong(PrefUpdateLastSuccess, 0);
             var lastAttempt = _prefs.GetLong(PrefUpdateLastAttempt, 0);
-            // 首次启动（从未检查过）不自动检查，避免新装/清数据后立刻消耗 GitHub 匿名配额。
+            // 首次启动（从未检查过）不自动检查，避免新装/清数据后立刻请求更新接口。
             if (lastSuccess <= 0 && lastAttempt <= 0)
                 return false;
             if (lastSuccess > 0 && now - lastSuccess < AutoUpdateSuccessSkipHours * 3600L)
@@ -187,12 +188,15 @@ public partial class MainActivity
         edit.Apply();
     }
 
+    private static string UpdateSourceLabel(UpdateFeedKind source)
+        => source == UpdateFeedKind.Gitee ? "Gitee 主源 · 国内直连" : "GitHub 备用源";
+
     private void ShowUpdateDialog(UpdateInfo info, string currentVersion)
     {
         OpenModal(card =>
         {
             card.AddView(BuildModalHeader($"发现新版本 v{info.Version}",
-                $"当前 v{currentVersion} → 最新 v{info.Version}", iconRes: Resource.Drawable.ic_refresh));
+                $"当前 v{currentVersion} → 最新 v{info.Version} · {UpdateSourceLabel(info.Source)}", iconRes: Resource.Drawable.ic_refresh));
 
             var notesView = new TextView(this);
             notesView.SetTextSize(ComplexUnitType.Sp, 12.5f);
@@ -283,7 +287,7 @@ public partial class MainActivity
 
         OpenModal(card =>
         {
-            card.AddView(BuildModalHeader("正在下载更新", $"v{info.Version} · 请保持网络连接", iconRes: Resource.Drawable.ic_refresh));
+            card.AddView(BuildModalHeader("正在下载更新", $"v{info.Version} · {UpdateSourceLabel(info.Source)} · 请保持网络连接", iconRes: Resource.Drawable.ic_refresh));
             status = UiKit.Text(this, "正在连接下载服务器…", 11.5f, Palette.Text2);
             status.SetLineSpacing(0, 1.4f);
             card.AddView(status);
@@ -434,7 +438,7 @@ public partial class MainActivity
     }
 
     private const string BrowserDownloadNotice =
-        "\n\n提示：浏览器下载的安装包不受应用内签名校验约束，请确认来源为 CheckinHub 官方 GitHub Release。";
+        "\n\n提示：浏览器下载的安装包不受应用内签名校验约束，请确认来源为 CheckinHub 官方 Gitee 发行版（GitHub Releases 为备用镜像）。";
 
     private void ShowMessageDialog(
         string title, string message, string? actionLabel = null, Action? onAction = null, string? browserUrl = null)
@@ -519,7 +523,7 @@ public partial class MainActivity
         if (string.IsNullOrWhiteSpace(url))
         {
             ShowMessageDialog("无法打开浏览器",
-                "没有可用的下载地址。请手动打开手机浏览器，进入 GitHub 仓库 Releases 页面下载最新 APK。");
+                "没有可用的下载地址。请手动打开手机浏览器，进入 Gitee 仓库的发行版页面下载最新 APK。");
             return;
         }
 
@@ -532,7 +536,7 @@ public partial class MainActivity
         catch (Exception)
         {
             ShowMessageDialog("无法打开浏览器",
-                "没有找到可用的浏览器。请手动打开手机浏览器 → 进入 GitHub Releases 页面 → 找到最新版本并下载 APK：\n" + url);
+                "没有找到可用的浏览器。请手动打开手机浏览器 → 进入 Gitee 发行版页面 → 找到最新版本并下载 APK：\n" + url);
         }
     }
 
