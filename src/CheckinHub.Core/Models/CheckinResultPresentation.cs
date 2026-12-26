@@ -39,11 +39,16 @@ public static class CheckinResultPresentation
         return n.Completed == 0 ? $"未完成 {n.Unfinished} 项" : $"已完成 {n.Completed} · 未完成 {n.Unfinished}";
     }
 
-    /// <summary>奖励胶囊文字：MiHoYo 的历史/成功回退只给出日历排期，必须与真正的本次奖励区分。</summary>
+    /// <summary>
+    /// 奖励胶囊只属于服务端确认已完成的条目，未完成/待验证即使残留奖励文字也不展示。
+    /// 米游社游戏签到完成时，奖励名称取自当日奖励日历；日历只提供名称，不参与成功判定。
+    /// 用户已确认完成游戏签到后奖励会入账，因此不能把已完成项的日历奖励标成“未领取的预览”。
+    /// </summary>
     public static string RewardBadge(CheckinOutcome outcome)
     {
         if (!outcome.Success || string.IsNullOrWhiteSpace(outcome.Rewards)) return string.Empty;
-        var calendarOnly = outcome.RewardIsCalendar || (outcome.AlreadySigned && outcome.Community == Community.MiHoYo);
-        return calendarOnly ? "奖励日历 · " + outcome.Rewards + "（仅排期预览）" : "本次奖励 · " + outcome.Rewards;
+        var mihoyoGameReward = outcome.Community == Community.MiHoYo
+            && string.Equals(outcome.Step, "游戏签到", StringComparison.Ordinal);
+        return mihoyoGameReward ? "今日签到奖励 · " + outcome.Rewards : "本次奖励 · " + outcome.Rewards;
     }
 }

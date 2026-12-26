@@ -921,8 +921,8 @@ public partial class MainActivity
             {
                 hasRows = true;
                 var result = !o.Success ? (o.RequiresVerification ? "未完成（待安全验证）" : "未完成") : o.AlreadySigned ? "已完成（已签到）" : "已完成（本次成功）";
-                var calendarOnly = o.RewardIsCalendar || (o.AlreadySigned && o.Community == Community.MiHoYo);
-                var rewardCell = string.IsNullOrWhiteSpace(o.Rewards) ? string.Empty : calendarOnly ? "[奖励日历排期预览，非本次领取凭证] " + o.Rewards : o.Rewards;
+                // 导出保留成功项的真实今日奖励；未完成/待验证项不把残留奖励写成获得物。
+                var rewardCell = o.Success && !string.IsNullOrWhiteSpace(o.Rewards) ? o.Rewards : string.Empty;
                 builder.AppendLine(string.Join(",",
                     Csv(o.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")),
                     Csv(o.AccountName),

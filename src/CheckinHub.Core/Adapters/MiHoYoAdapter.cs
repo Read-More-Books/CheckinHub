@@ -818,7 +818,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 if (verificationBlocked)
                 {
                     results.Add((game, false, false,
-                        "未完成 · 未自动尝试：本账号前面的版块已触发安全验证，为避免继续提交加重风控，本次未请求此版块。请先在米游社 App 完成验证并手动签到。",
+                        "未完成 · 未自动尝试：本账号前面的版块已触发安全验证，为避免继续提交加重风控，本次未请求此版块。请先在米游社 App 完成验证并手动签到；这只影响尚未提交的社区打卡，已完成的游戏签到与奖励保留。",
                         string.Empty, false));
                     continue;
                 }
@@ -908,7 +908,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
             if (isSign)
             {
-                // 只有便笺/签到状态接口明确返回 is_sign=true 才算已签到；奖励日历只作排期预览，绝不参与成功判定。
+                // 只有签到状态接口明确返回 is_sign=true 才算已签到。奖励日历为今日已到账奖励提供名称，不参与成功判定。
                 // awards 下标 = 本月第 N 天 - 1（与 MihoyoBBSTools 的 sign_days - 1 一致）。
                 var reward = !verificationBlocked && total > 0
                     ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
@@ -956,7 +956,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     var rewardFromCalendar = false;
                     if (reward.Length == 0 && total > 0)
                     {
-                        // 仅作今日排期预告；真正奖励明细只认本次 sign 响应直接给出的内容。
+                        // 已确认签到成功后，用奖励日历补全今日奖励的名称；成功状态已由明确 success=false 确认，日历不参与判定。
                         reward = await TodayGameRewardAsync(game, total, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
                         rewardFromCalendar = reward.Length > 0;
                     }
@@ -3592,7 +3592,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；可稍后重试", string.Empty, false);
         }
         if (code is 1034 or 10035)
-            return (false, false, $"未完成 · 需要安全验证：米游社拦截了本版块社区签到（retcode {code}）。请先在米游社 App 完成弹出的验证，再回来手动重试；本次不会自动重试或继续提交后续版块。", string.Empty, true);
+            return (false, false, $"未完成 · 需要安全验证：米游社拦截了本版块社区签到（retcode {code}）。请先在米游社 App 完成弹出的验证，再回来手动重试；本次不会自动重试或继续提交后续版块；这只影响社区打卡，已确认完成的游戏签到与今日奖励不受影响，也不会被撤销。", string.Empty, true);
         return (false, false, $"未完成 · 社区签到失败：{(string.IsNullOrEmpty(msg) ? $"HTTP {response.StatusCode}" : msg)}（{code}）", string.Empty, false);
     }
 

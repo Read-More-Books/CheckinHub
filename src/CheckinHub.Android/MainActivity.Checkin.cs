@@ -1218,17 +1218,16 @@ public partial class MainActivity
         if (!outcome.Success) message.SetTypeface(message.Typeface, global::Android.Graphics.TypefaceStyle.Bold);
         content.AddView(message, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        // 奖励来源分开说明：日历排期为中性预览；只有本次响应直接给出的奖励才用强调色。
+        // 奖励胶囊只给已完成项：游戏签到成功/已签到时显示今日奖励，社区打卡未完成时不显示奖励。
+        // 米游社奖励名称来自当日奖励日历；已完成是基于服务端 is_sign/签到来确认，奖励不会被改写成“仅排期预览”。
         var rewardBadge = CheckinResultPresentation.RewardBadge(outcome);
         if (rewardBadge.Length > 0)
         {
-            var calendarOnly = outcome.RewardIsCalendar || (outcome.AlreadySigned && outcome.Community == Community.MiHoYo);
-            var rewardTone = calendarOnly ? Palette.Text2 : Palette.Accent;
-            var rewardView = UiKit.Text(this, rewardBadge, 11.5f, rewardTone, bold: !calendarOnly);
+            var rewardView = UiKit.Text(this, rewardBadge, 11.5f, Palette.Accent, bold: true);
             rewardView.SetLineSpacing(0, 1.35f);
             rewardView.SetPadding(UiKit.Dp(9), UiKit.Dp(6), UiKit.Dp(9), UiKit.Dp(6));
-            rewardView.Background = UiKit.RoundRect(calendarOnly ? Palette.InkAlpha(10) : Palette.AccentSoft, 8,
-                calendarOnly ? Palette.LineTint(34) : Palette.Alpha(Palette.Accent, 0.24f), 1);
+            rewardView.Background = UiKit.RoundRect(Palette.AccentSoft, 8,
+                Palette.Alpha(Palette.Accent, 0.24f), 1);
             content.AddView(rewardView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) });
         }
         else

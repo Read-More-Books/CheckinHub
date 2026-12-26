@@ -73,17 +73,40 @@ internal static class Round7SafetyTests
             Equal("未完成 2 项", CheckinResultPresentation.AccountStatus(new[] { Row("c", false), Row("c", false) }), "generic failures do not claim verification");
         });
 
-        run("R14 rewards: scheduled calendar entry is labelled preview, only direct server rewards use current reward wording", () =>
+        run("R15 rewards: completed game sign keeps its real reward wording; calendar is name provenance only", () =>
         {
-            var preview = Row("a", true, already: true, rewards: "杏仁豆腐 ×3", calendar: true);
-            Equal("奖励日历 · 杏仁豆腐 ×3（仅排期预览）", CheckinResultPresentation.RewardBadge(preview), "calendar flag preview");
+            var alreadySigned = Row("a", true, already: true, rewards: "杏仁豆腐 ×3", calendar: true);
+            Equal("今日签到奖励 · 杏仁豆腐 ×3", CheckinResultPresentation.RewardBadge(alreadySigned), "is_sign=true with real credited reward is not called preview");
             var oldHistory = Row("a", true, already: true, rewards: "杏仁豆腐 ×3");
-            Check(CheckinResultPresentation.RewardBadge(oldHistory).Contains("奖励日历") && CheckinResultPresentation.RewardBadge(oldHistory).Contains("仅排期预览"), "old already-signed MiHoYo history also treated as calendar preview");
+            Equal("今日签到奖励 · 杏仁豆腐 ×3", CheckinResultPresentation.RewardBadge(oldHistory), "already-signed history also keeps real reward wording");
             var actual = Row("a", true, rewards: "摩拉 ×1000");
-            Equal("本次奖励 · 摩拉 ×1000", CheckinResultPresentation.RewardBadge(actual), "direct success reward");
+            Equal("今日签到奖励 · 摩拉 ×1000", CheckinResultPresentation.RewardBadge(actual), "same game reward wording for a fresh success");
             var fallback = Row("a", true, rewards: "摩拉 ×1000", calendar: true);
-            Check(CheckinResultPresentation.RewardBadge(fallback).StartsWith("奖励日历") && !CheckinResultPresentation.RewardBadge(fallback).StartsWith("本次奖励"), "success fallback to calendar is not claimed as actual reward");
+            Equal("今日签到奖励 · 摩拉 ×1000", CheckinResultPresentation.RewardBadge(fallback), "confirmed success with calendar-supplied name is still the day's reward");
+            var directCommunity = new CheckinOutcome { Community = Community.MiHoYo, Step = "社区签到", Success = true, Rewards = "米游币 ×5" };
+            Equal("本次奖励 · 米游币 ×5", CheckinResultPresentation.RewardBadge(directCommunity), "non-game reward remains labeled as this run");
             Equal(string.Empty, CheckinResultPresentation.RewardBadge(Row("a", true)), "no reward means no empty badge");
+            Check(!CheckinResultPresentation.RewardBadge(alreadySigned).Contains("预览"), "completed reward never says preview");
+        });
+
+        run("R15 cross-channel: community check-in may be unfinished while game sign succeeded and reward is retained", () =>
+        {
+            var bbsPending = new CheckinOutcome
+            {
+                AccountId = "a", AccountName = "a", Community = Community.MiHoYo, Step = "社区签到", Game = "原神",
+                Success = false, RequiresVerification = true, Message = "未完成 · 需要安全验证"
+            };
+            var gameDone = Row("a", true, already: true, rewards: "杏仁豆腐 ×3", calendar: true);
+            var rows = new[] { bbsPending, gameDone };
+            var totals = CheckinResultPresentation.Count(rows);
+            Equal(1, totals.Completed, "successful game sign remains completed");
+            Equal(1, totals.Unfinished, "failed community check-in remains unfinished");
+            Equal(1, totals.VerificationRequired, "community risk stays verification-pending");
+            Equal("已完成 1 · 未完成 1（1 项待验证）", CheckinResultPresentation.AccountStatus(rows), "same account names both sides");
+            Equal(string.Empty, CheckinResultPresentation.RewardBadge(bbsPending), "failed community check-in shows no reward");
+            Equal("今日签到奖励 · 杏仁豆腐 ×3", CheckinResultPresentation.RewardBadge(gameDone), "successful game reward is shown as real daily reward");
+            var head = CheckinResultPresentation.Headline(rows, new DateTime(2026, 12, 26, 15, 8, 0), "全部社区", false);
+            Equal("15:08 · 全部社区 · 已完成 1 项 · 未完成 1 项（其中 1 项待安全验证）", head, "headline separates channels");
         });
 
         run("R14 persistence: new outcome evidence survives JSON round trip and settings default is off", () =>
@@ -127,7 +150,8 @@ internal static class Round7SafetyTests
             Contains(android, "CheckinResultPresentation.AccountStatus(groupRows)", "account header uses tested counts");
             var pages = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Pages.cs"));
             Contains(pages, "奖励信息,进度", "CSV header no longer says all rewards are current earnings");
-            Contains(pages, "奖励日历排期预览，非本次领取凭证", "CSV flags calendar-only rewards");
+            Contains(pages, "o.Success && !string.IsNullOrWhiteSpace(o.Rewards)", "CSV keeps rewards for completed items only");
+            Check(!pages.Contains("非本次领取凭证", StringComparison.Ordinal), "CSV no longer dismisses real completed game rewards as previews");
         });
 
         run("R14 root cause: numeric success=1 is truthy; only explicit zero/false may be treated as success", () =>

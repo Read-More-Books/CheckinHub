@@ -201,10 +201,10 @@ public sealed class CheckinOutcome
 
     public string Message { get; init; } = string.Empty;
 
-    /// <summary>奖励信息（道具名称 ×数量、通宝等）。是否只是奖励日历排期见 RewardIsCalendar；为空表示接口未提供。</summary>
+    /// <summary>奖励信息（道具名称 ×数量、通宝等）。米游社游戏签到的名称来自奖励日历，见 RewardIsCalendar；为空表示未提供。未完成项不得展示或导出奖励。</summary>
     public string Rewards { get; init; } = string.Empty;
 
-    /// <summary>Rewards 来自公开奖励日历的当日排期，不是服务端对本次已发放/已领取奖励的确认。</summary>
+    /// <summary>Rewards 的名称取自当日奖励日历，仅记录名称来源，不表示未领取，也不参与成功判定；成功/已签到只由服务端签状态 is_sign 或明确的签到结果确认。用户已确认真实完成游戏签到后奖励会到账。</summary>
     public bool RewardIsCalendar { get; init; }
 
     /// <summary>签到进度（如本月第 N 天、累计签到 N 天）；接口未提供时为空。</summary>
