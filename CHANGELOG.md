@@ -8,6 +8,7 @@
 - **保留正确边界**：奖励名称来自当日奖励日历，只作名称来源，不参与成功判定；三态解析仍只接受明确成功值，不能把风控挑战记成功。CSV 仅给已完成项导出奖励并去掉“排期预览”前缀；风控提示写明不影响已完成的游戏奖励。
 - **验证与构建**：`RESULT passed=98 failed=0`（替换奖励预期并新增跨渠道回归：同一账号社区待验证 + 游戏奖励到账）。Release构建退出0，0 errors / 114 warnings；改动文件未新增警告。归档 `dist/android/CheckinHub-1.0.24.apk` 18,160,173 bytes，SHA-256 `2cd80c7431ec4cd5e5dc41a161b138bc8e6cdb2c7f16ea3a75d8c989fab33e06`，versionCode 26 / 1.0.24，v2/v3正式签名通过。
 - **沿用**：自动签到/自动检查更新默认关闭、1034 同账号熔断与900ms间隔、首次展开派遣明细修复与告警、全页大图标和加载页动效均保留；本版不改网络请求。未在真机/模拟器或真实账号上重新实测，见发布说明。
+- **正式发布回验（2026-12-26）**：正式源码 `8744ca073a869ed7d5b9ff25af907a8ef2cffc3f` 推至 main，annotated tag `v1.0.24` 对象 `e45fd7c4fad21a2c2aeac71cb7d19fa4f52cbbda` 指向该提交。公开 GitHub Release id **498164147**（node `RE_kwDOWTPAn84dsWGz`）非 draft/pre、target main；唯一 APK 资产 id **945155963**（node `RA_kwDOWTPAn844Ve97`）、state `uploaded`、18,160,173 字节、API digest 与归档/回下载 SHA-256 `2cd80c7431ec4cd5e5dc41a161b138bc8e6cdb2c7f16ea3a75d8c989fab33e06` 一致。回下载与归档/Signed 两次 `cmp` 逐字节一致；对回下载包重跑 aapt2（versionCode26 / 1.0.24、min24、target/compile36、arm64-v8a+x86_64）与 apksigner（退出0、v2/v3 true、同正式证书）通过。
 
 ## 1.0.23（versionCode 25）— 风控误报根因修复、结果口径、自动启动默认关闭与全页图标
 

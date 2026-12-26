@@ -170,7 +170,7 @@
         <li><strong>成功判定仍严格，日历只提供奖励名称。</strong>保留数字三态解析：<code>success=1/true</code> 是挑战，只有明确 <code>0/false</code> 才记本次成功，缺失或未知如实写未完成。旧的数字真值 bug 是独立缺陷，但不把它说成截图里已到账奖励的原因。CSV 只给已完成项导出奖励，不再带“排期预览／非领取凭证”前缀。
         <li><strong>保留 v1.0.23 的防重复提交与修复。</strong>自动签到、自动检查更新默认关闭，旧版保存的开启值升级后一次性关闭；被要求验证后同账号停止继续自动提交，写请求间隔 900 ms。首次展开派遣空壳修复、便笺告警、全页 46 dp 结果图标与设置语义图标全部保留；本版不改变网络请求和成功判定。
         <li><strong>离线验证：</strong><strong>98 passed / 0 failed</strong>；Release 构建 <strong>0 errors / 114 warnings</strong>，多出的两条 CS8602 位于未改动的 Kuro/Skland 适配器，改动文件无新增警告。APK 18,160,173 字节，versionCode 26 / versionName 1.0.24，minSdk 24 / target&amp;compile 36 / arm64-v8a+x86_64，v2/v3 正式签名通过，SHA-256 与上方一致。没有在真机、模拟器或真实账号上重新执行签到；未实测服务端是否再次要求验证。详见 <a href="https://github.com/Read-More-Books/CheckinHub/blob/main/docs/release-notes-1.0.24.md">1.0.24 发布说明</a>。
-        <li><strong>正式发布回验：</strong>待上传并公开回读后回填。</li>
+        <li><strong>正式发布回验：</strong>GitHub Release <span class="mono">id 498164147</span>（v1.0.24）非草稿、非预发行，<span class="mono">/releases/latest</span> 返回同一 id/tag；唯一 APK 资产 <span class="mono">id 945155963</span>，state <span class="mono">uploaded</span>，18,160,173 字节，API digest 与上方 SHA-256 一致。回下载资产与本地归档、Signed 输出逐字节一致；对回下载包重新运行 aapt2 与 apksigner，versionCode 26 / versionName 1.0.24，v2/v3 true，同正式证书。</li>
       </ul>
     </div>
 

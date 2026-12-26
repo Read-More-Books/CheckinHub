@@ -133,7 +133,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-1.0.24.apk
 - 静态下载页（可直接挂 GitHub Pages）：[index.html](index.html)
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
 - 当前 1.0.24 Release 说明：[docs/release-notes-1.0.24.md](docs/release-notes-1.0.24.md)；本版更正“游戏签到奖励确实到账、社区打卡未完成”的口径、跨渠道完成计数、导出与验证边界见该说明。1.0.23 的数字三态解析、默认关闭、派遣与图标修复见 [1.0.23 发布说明](docs/release-notes-1.0.23.md)（其中奖励“仅排期预览”段已注明更正）。1.0.22 的加载页、分组、排版与设置依据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)；1.0.21 提示降噪见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析与集成修复见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。
-- 1.0.24 发布回验待正式上传后回填。此前的 1.0.23、1.0.22、1.0.21、1.0.20、1.0.19 与 1.0.18 发布记录保留在各自说明中。
+- 1.0.24 已正式发布：公开 Release id **498164147**（node `RE_kwDOWTPAn84dsWGz`），非草稿、非预发行，`/releases/latest` 返回同一 id/tag；唯一资产 `CheckinHub-1.0.24.apk` 的 asset id **945155963**、state `uploaded`、18,160,173 字节（约 17.32 MiB），API digest 与回下载实测 SHA-256 均为 `2cd80c7431ec4cd5e5dc41a161b138bc8e6cdb2c7f16ea3a75d8c989fab33e06`。回下载包与本地归档、同一把 `release.keystore` 的 Signed 输出逐字节一致，重跑 aapt2 / apksigner 通过（versionCode 26、v2/v3 true、同正式证书）。正式源码提交 `8744ca07`、annotated tag 对象 `e45fd7c4`，完整元数据与未实测边界见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)；此前的 1.0.23、1.0.22、1.0.21、1.0.20、1.0.19 与 1.0.18 发布记录保留在各自说明中。
 
 > 仓库不包含 `dist/`、`data/`、账号凭据、日志和构建产物；这些均已加入 `.gitignore`。
 
