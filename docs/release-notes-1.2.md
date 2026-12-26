@@ -64,3 +64,11 @@ v1.1 的发布说明写过“全页放大”，但活动行的真实布局仍是
 - **原神新卡池图片映射**依赖公开维护的官方响应模型，未做线上回验；星铁光锥/其它无官方可核实图的池可能只显示 fallback。
 - **鸣潮旧适配器**恢复并通过编译/离线分析，未回验在线可用性。海外服、其它米哈游游戏抽卡、UIGF/SRGF 导入导出、云同步/多账号切换界面、OCR 截图、抽卡模拟均未在本版交付。
 - 没有修改或绕过官方验证、反作弊、抽卡概率；没有声称任何统计能预测下一抽。
+
+## 6. 正式发布回验（2026-12-26）
+
+- **源码与标签**：发布提交 `baa69670f560cfc325dd5c167640de55d44ae03a` 已推至 GitHub `main` 与 Gitee `master`；annotated tag `v1.2` 对象 `3eb39a1d670fd39df1e042f0bc31d7f2471a0c8f` 解引用到该提交，两个远端标签一致。未改写旧历史或替换 v1.1 资产。
+- **Gitee 主源 Release**：匿名 GET `https://gitee.com/api/v5/repos/whyatt/checkin-hub/releases/latest` 返回 HTTP 200（约 0.33 s，本次观测）；`id=1518697`、`tag_name=v1.2`、`name=CheckinHub v1.2 · 大图标、官方卡池图与本机抽卡记录`、`prerelease=false`、`target_commitish=baa69670f560cfc325dd5c167640de55d44ae03a`、`created_at=2026-12-26T16:41:31+08:00`。上传回执：附件 id **4369470**，`CheckinHub-1.2.apk` **18,307,629 字节**；公开地址 <https://gitee.com/whyatt/checkin-hub/releases/download/v1.2/CheckinHub-1.2.apk>。匿名 API 同时列出两个自动源码归档，**生产 `UpdateFeedParser.Parse` 对匿名真实响应、当前版本 1.1 的实跑结果为 `UPDATE tag=v1.2 version=1.2 source=Gitee apk=CheckinHub-1.2.apk`**，下载 URL 为上址；缺失的附件大小按既定规则记 0，不伪造。因此已装 v1.1 的应用内主源可发现 v1.2，不需要把 GitHub 作为必经链路。
+- **Gitee 匿名回下载实测**：不带 Cookie/Authorization，`curl -L` 经两次 302（`attach_files/4369470/download/...` → `foruda.gitee.com` 短期签名附件地址）后 HTTP 200，`Content-Length` 与下载字节均为 **18,307,629**；首字节 **0.844633 s**、总 **10.322599 s**、平均 **1,773,548 B/s ≈ 1.77 MB/s**（本机单次，受网络/时段影响，不是手机网络保证）。回下载 APK 的 SHA-256 与本地归档均为 `5a49cc22bac134421569959aba08a59b5c33633e8a4bfac8a912b2df5f343ccb`，`cmp` 逐字节一致。对 **回下载包**重跑 `aapt2`：versionCode 28 / versionName 1.2、minSdk24 / target&compile36、ABI arm64-v8a+x86_64；`apksigner verify` 退出 0，v2/v3 true，证书主体与 SHA-256 同上方。
+- **GitHub 备用 Release**：公开 API 回读 id **498205812**（node `RE_kwDOWTPAn84dsgR0`），tag `v1.2`，`draft=false`、`prerelease=false`、`published_at=2026-12-26T08:38:41Z`；唯一资产 `CheckinHub-1.2.apk` id **945368333**（node `RA_kwDOWTPAn844WS0N`）、state `uploaded`、**18,307,629 字节**，API `digest=sha256:5a49cc22bac134421569959aba08a59b5c33633e8a4bfac8a912b2df5f343ccb` 与本地归档和 SHA-256 一致。GitHub 页面/附件用于 v1.0.15–v1.0.24 旧版或海外备用；本轮 GitHub API 当时有 DNS/TLS 抖动，资产完整性以上述上传后 API 元数据为据。
+- **发布边界不变**：以上证明的是源码、构建产物、签名、两个发行版元数据、Gitee 主源发现与匿名下载。没有因此新增任何真机截图、真实 authkey 拉取、原神线上日历回验或鸣潮线上实测。
