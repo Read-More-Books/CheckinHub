@@ -56,4 +56,10 @@ v2.0.01 可由应用内更新发现 versionCode 34 > 33；更旧、没有完整�
 
 ## 7. 发布记录（桌面匿名回验，不是真机验收）
 
-待发布后写入真实提交、tag、Release/附件 id、匿名下载大小、哈希与速度。
+**发布与回验时间：2026-12-26（UTC；Gitee 管理端显示 +08:00）。**
+
+- **Git**：功能提交 `81915e5e9ea779dfe183a6e085f901ca81fdf097` 已推 GitHub `main` 与 Gitee `master`，两端重新读取均指向该提交；annotated tag `v3.0` 对象 `53c17a770dfbe416c365ab654808ee2fff2db10e` 指向它并已推两端。以上为发布当时证据提交；本记录由后续纯文档提交追加，不改写 v3.0 tag 指向的已构建源码。不是 force push，没有改写旧 tag。
+- **Gitee 主源**：[Release 1519830](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.0)，非预发行，tag `v3.0`，目标提交 `81915e5…`，创建时间 `2026-12-26T20:15:15+08:00`。服务端上传回执：APK 附件 id **4372899** / 22,647,517 bytes；清单附件 id **4372901** / 216 bytes。两端附件地址为 `https://gitee.com/whyatt/checkin-hub/releases/download/v3.0/` 下的 `CheckinHub-3.0.apk` 与 `CheckinHub-update.json`。
+- **GitHub 镜像**：[Release 498377990](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.0)，非草稿、非预发行、latest；published `2026-12-26T12:16:00Z`，target `main`，node `RE_kwDOWTPAn84dtKUG`。APK asset id **946283629** / state uploaded / 22,647,517 bytes，API digest `sha256:796187b2be18cd08f9b24c5f16542bb52738511bcfa106da53f0b399bed28c63`；清单 asset id **946283630** / 216 bytes，digest `sha256:5d2fcc5f21c5d5181397abac8ff4fdc8cbe9adb97f63a4803dc4613dcb8d8df0`。
+- **桌面匿名回验，不是手机测速**：不带凭据访问两端 `releases/latest`，均返回 `v3.0`、正式发布、正确目标。匿名完整 GET Gitee APK → HTTP 200、**22,647,517 bytes**、SHA-256 `796187b2…`；TTFB **1.020886 s**，总 **11.132440 s**，约 **2,034,371 B/s（约1.94 MiB/s）**，单次观测。匿名完整 GET GitHub APK → HTTP 200、同大小同 SHA-256；TTFB **2.592683 s**，总 **9.680904 s**，约 **2,339,401 B/s（约2.23 MiB/s）**，桌面单次观测（首次遇 DNS 解析失败，重试后成功）。Gitee 匿名 API 列表不返回服务端资产 id/size，id 与 size 来自上列带凭据上传回执及实际下载字节，不把匿名列表的空值说成服务端无附件。
+- **清单与归档**：两端匿名完整 GET `CheckinHub-update.json` 均 HTTP 200、**216 bytes**、SHA-256 `5d2fcc…`；Gitee TTFB **0.894326 s** / 总 **0.894681 s**，GitHub TTFB **4.318249 s** / 总 **4.318545 s**。两份回下载 APK、两份回下载清单分别与 `dist/android/` 归档逐字节相同；两份清单均解析并绑定 `version=3.0 / tag=v3.0 / versionCode=34 / apk=CheckinHub-3.0.apk / size=22647517 / sha256=上列APK摘要`。`apksigner`、`zipalign`、`aapt2`、zip CRC 与 519 枚官方图存在性检查针对本归档 APK；回下载与其字节相同，未把匿名下载称作安装或真机验证。
