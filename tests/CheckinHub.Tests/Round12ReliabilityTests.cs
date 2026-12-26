@@ -114,12 +114,12 @@ internal static class Round12ReliabilityTests
             Contains(launch, "DrawDayRhythm(canvas, cx, captionBaseline", "loading wave shares resolved horizontal axis");
         });
 
-        run("R18 packaging: v1.5 excludes Kotlin Multiplatform metadata and restores lean APK payload", () =>
+        run("R18 packaging: excludes Kotlin Multiplatform metadata and keeps lean APK payload in current release", () =>
         {
             var root = FindRoot();
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>31</ApplicationVersion>", "versionCode 31");
-            Contains(csproj, "<ApplicationDisplayVersion>1.5</ApplicationDisplayVersion>", "versionName 1.5");
+            Contains(csproj, "<ApplicationVersion>32</ApplicationVersion>", "versionCode 32");
+            Contains(csproj, "<ApplicationDisplayVersion>2.0</ApplicationDisplayVersion>", "versionName 2.0");
             foreach (var pattern in new[] { "META-INF/kotlin*", "META-INF/androidx*", "kotlin/**", "commonMain/**", "nativeMain/**" })
                 Contains(csproj, "AndroidPackagingOptionsExclude Include=\"$([MSBuild]::Escape('" + pattern + "'))\"", "dependency metadata exclusion must be passed literally to the packaging task");
             Contains(csproj, "AndroidPackagingOptionsInclude Remove=\"$([MSBuild]::Escape('*.kotlin_builtins'))\"", "default Kotlin builtins re-include removed");

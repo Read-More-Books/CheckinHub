@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2.0（versionCode 32）— 圆角双相图标全量换代；按改动大小递增版本号
+
+**版本判定：大改 / 里程碑，按新规 +1：v1.5 → v2.0（不是惯例 +0.1）。** 完整设计取舍、映射与未真机边界见 [2.0 发布说明](docs/release-notes-2.0.md) · [图标系统与光/暗预览](docs/android-icon-system-v2.0.md) · [第三方许可](docs/THIRD_PARTY_NOTICES.md)。
+
+- **47/47 枚自绘语义图标整体换代**：导航、设置、账号凭据、登录、角色、武器、签到、抽卡、扫描、更新、提醒等全部从旧混搭线稿改为统一的**圆角双相 Rounded Duotone**；24dp/256 网格、实心圆角轮廓、主轮廓 100% + 同色 20% 强调底层。46 枚双相 + `ic_star_filled` 一枚有意纯实心；全白填充，无描边/彩色硬编码，继续 `SrcIn` tint。设置改为圆角六齿齿轮、钥匙/锁重画为圆润实体结构，游戏专属抽卡符号保留四芒星/车票/荧屏/潮汐个性。
+- **不动已确定的品牌资产**：应用图标 `mipmap-*` / `app_icon*.png`、官方游戏图标 `g_*.jpg`、社区平台图标 `c_*.jpg`、官方活动立绘 `act_*.png/webp` 及远端图全部保留。v1.5 与 v2.0 APK 解压逐项比较：47/47 个语义矢量字节改变，69 个品牌相关条目全部逐字节相同；条目 284→285，唯一新增是打包的 MIT 许可文本，无删除。
+- **参考来源透明**：[uxui.skyagentai.xyz](https://uxui.skyagentai.xyz/) 是交互提示词目录而非图标包；实读 480 条后选 **008 复制转对勾、040/041 图标栏/底栏、350 挂锁、420 功能图标、478 二维码分享** 的思路用于形状、识别与状态语义，不照搬网页发光/玻璃/长动画。图形母版为 **Phosphor Icons 2.1.1 Duotone**（`star_filled` 用 Fill），MIT，许可证全文随 APK `res/raw/phosphor_license.txt` 附带；没有引入运行时依赖。
+- **版本号新规（自本版起强制）**：新增根级 [AGENTS.md](AGENTS.md) 与 [docs/versioning.md](docs/versioning.md)。大改/里程碑主版本 **+1** 低位归零（1.5→2.0，如本次全量换代）；中改/成模块功能 **+0.1**；小修 **+0.01**（2.0→2.0.01，不把局部小改写成 +0.1）。`ApplicationVersion` 是 Android 单调递增构建序号，每次发布仍 +1（31→32），与表达改动幅度的显示版本分开；混项取最高档只加一次，旧 tag 不改写。
+- **构建与验证**：`ApplicationDisplayVersion=2.0` / `ApplicationVersion=32`，`CheckinHub-2.0.apk` **18,170,118 bytes**，SHA-256 `2006062e9e731de0b74f914bac9a4b0a0177f45ccff4653db09d2454184d8f0e`，配套 `CheckinHub-update.json`（schema1/version2.0/tagv2.0/code32/同大小与哈希）。离线 **RESULT passed=152 failed=0**（148 保留 + Round13 4 组：47 旧哈希全不同、24dp/256双相语法/许可、品牌边界、版本规则与2.0/32）；Android Release **0 errors / 113 warnings**；apksigner Verifies v2/v3 true、同正式证书；zipalign 退出0、aapt2 code32/name2.0/minSdk24/target36/arm64-v8a+x86_64。光/暗审阅板由实际新 XML 在 Chromium 渲染（52/24/18/14px），**不是手机截图，未真机安装或实测图标最终栅格化/应用内升级成功路径**。
+
 ## 1.5（versionCode 31）— 修复 v1.4 拒装、启动居中与更新重复安装同版本
 
 **替代安装包，请手动覆盖安装 v1.5；v1.4 已撤回。** 完整根因、证据边界和迁移说明见 [1.5 修复说明](docs/release-notes-1.5.md)。

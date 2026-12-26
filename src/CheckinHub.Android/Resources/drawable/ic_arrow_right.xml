@@ -1,19 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- CheckinHub rounded-duotone icon family. Derived from Phosphor Duotone (MIT); see THIRD_PARTY_NOTICES.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path android:pathData="M4.4 12h14.8"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="m13.4 6.2 5.8 5.8-5.8 5.8"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:pathData="M216,128l-72,72V56Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.2"
+        android:fillType="nonZero" />
+    <path
+        android:pathData="M221.66,122.34l-72-72A8,8,0,0,0,136,56v64H40a8,8,0,0,0,0,16h96v64a8,8,0,0,0,13.66,5.66l72-72A8,8,0,0,0,221.66,122.34ZM152,180.69V75.31L204.69,128Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillType="nonZero" />
 </vector>

@@ -1,35 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- CheckinHub rounded-duotone icon family. Derived from Phosphor Duotone (MIT); see THIRD_PARTY_NOTICES.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path android:pathData="M7.5,9.8 H16.5 A3.2,3.2 0 0 1 19.7,13 V17.4 A3.2,3.2 0 0 1 16.5,20.6 H7.5 A3.2,3.2 0 0 1 4.3,17.4 V13 A3.2,3.2 0 0 1 7.5,9.8 Z"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:pathData="M208,88H48a8,8,0,0,0-8,8V208a8,8,0,0,0,8,8H208a8,8,0,0,0,8-8V96A8,8,0,0,0,208,88Zm-80,72a20,20,0,1,1,20-20A20,20,0,0,1,128,160Z"
         android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.12"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeAlpha="0.12"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M7.5,9.8 H16.5 A3.2,3.2 0 0 1 19.7,13 V17.4 A3.2,3.2 0 0 1 16.5,20.6 H7.5 A3.2,3.2 0 0 1 4.3,17.4 V13 A3.2,3.2 0 0 1 7.5,9.8 Z"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M8 9.8V7.5a4 4 0 0 1 8 0v2.3"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M10.55,14.7 A1.45,1.45 0 1 0 13.45,14.7 A1.45,1.45 0 1 0 10.55,14.7 Z"
-        android:fillColor="#FFFFFFFF" />
-    <path android:pathData="M12 16v1.6"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillAlpha="0.2"
+        android:fillType="nonZero" />
+    <path
+        android:pathData="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-80-96a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillType="nonZero" />
 </vector>

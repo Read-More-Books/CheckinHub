@@ -1,41 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- CheckinHub rounded-duotone icon family. Derived from Phosphor Duotone (MIT); see THIRD_PARTY_NOTICES.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path android:pathData="M5.4,3.2 H8.2 A2.2,2.2 0 0 1 10.4,5.4 V8.2 A2.2,2.2 0 0 1 8.2,10.4 H5.4 A2.2,2.2 0 0 1 3.2,8.2 V5.4 A2.2,2.2 0 0 1 5.4,3.2 Z"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:pathData="M112,56v48a8,8,0,0,1-8,8H56a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8h48A8,8,0,0,1,112,56Zm88-8H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V56A8,8,0,0,0,200,48Zm-96,96H56a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,104,144Zm96,0H152a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V152A8,8,0,0,0,200,144Z"
         android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.14"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeAlpha="0.14"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M15.8,3.2 H18.6 A2.2,2.2 0 0 1 20.8,5.4 V8.2 A2.2,2.2 0 0 1 18.6,10.4 H15.8 A2.2,2.2 0 0 1 13.6,8.2 V5.4 A2.2,2.2 0 0 1 15.8,3.2 Z"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M5.4,13.6 H8.2 A2.2,2.2 0 0 1 10.4,15.8 V18.6 A2.2,2.2 0 0 1 8.2,20.8 H5.4 A2.2,2.2 0 0 1 3.2,18.6 V15.8 A2.2,2.2 0 0 1 5.4,13.6 Z"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="M15.8,13.6 H18.6 A2.2,2.2 0 0 1 20.8,15.8 V18.6 A2.2,2.2 0 0 1 18.6,20.8 H15.8 A2.2,2.2 0 0 1 13.6,18.6 V15.8 A2.2,2.2 0 0 1 15.8,13.6 Z"
+        android:fillAlpha="0.2"
+        android:fillType="nonZero" />
+    <path
+        android:pathData="M200,136H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48ZM104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Z"
         android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.22"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeAlpha="0.22"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:pathData="m15.5 17.3 1.6 1.6 2.8-3"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillType="nonZero" />
 </vector>
