@@ -177,17 +177,27 @@ public partial class MainActivity
         // Genshin/ZZZ: already-logged-in account first. HSR: concise limitation. Wuwa: no dead login control.
         AppendGachaLoginMethods(importPanel, rule);
 
-        if (rule.GameKey != "wuwa")
+        var preferFile = rule.GameKey == "hsr";
+        var archiveImportsOnly = rule.GameKey == "wuwa";
+        var fileButton = new AuroraButton(this, preferFile ? "选择 UIGF / SRGF 备份文件" : "从 UIGF / SRGF 备份导入",
+            Resource.Drawable.ic_folder_open, preferFile ? ButtonKind.Primary : ButtonKind.Secondary, small: true);
+        if (archiveImportsOnly) fileButton.Text = "导入 CheckinHub 抽卡档案";
+        fileButton.Enabled = !_gachaFetching;
+        fileButton.Click += (_, _) => { if (!_gachaFetching) OpenGachaImportFilePicker(); };
+        importPanel.AddView(fileButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
+        var fileHint = UiKit.Text(this, archiveImportsOnly
+            ? "可恢复本应用导出的长期档案（含鸣潮）；UIGF 目前没有鸣潮分区"
+            : "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）；也可恢复本应用导出的长期档案", 9.5f, Palette.Text4);
+        fileHint.SetLineSpacing(0f, 1.28f);
+        fileHint.SetPadding(0, UiKit.Dp(5), 0, 0);
+        importPanel.AddView(fileHint);
+        if (_gachaService!.HasLocalArchive())
         {
-            var preferFile = rule.GameKey == "hsr";
-            var fileButton = new AuroraButton(this, preferFile ? "选择 UIGF / SRGF 备份文件" : "从 UIGF / SRGF 备份导入",
-                Resource.Drawable.ic_folder_open, preferFile ? ButtonKind.Primary : ButtonKind.Secondary, small: true);
-            fileButton.Enabled = !_gachaFetching;
-            fileButton.Click += (_, _) => { if (!_gachaFetching) OpenGachaImportFilePicker(); };
-            importPanel.AddView(fileButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
-            var fileHint = UiKit.Text(this, "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）", 9.5f, Palette.Text4);
-            fileHint.SetPadding(0, UiKit.Dp(5), 0, 0);
-            importPanel.AddView(fileHint);
+            // 导出是记录副本，所有游戏（含鸣潮）共用；跨卸载/换机恢复靠用户选择的文件，不需要再取一次链接。
+            var exportButton = new AuroraButton(this, "导出本机抽卡档案（长期备份）", Resource.Drawable.ic_download, ButtonKind.Secondary, small: true);
+            exportButton.Enabled = !_gachaFetching;
+            exportButton.Click += (_, _) => { if (!_gachaFetching) StartGachaArchiveExport(); };
+            importPanel.AddView(exportButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
         }
 
         // Manual share link is deliberately collapsed for supported games: it is the fallback, not the main chore.
@@ -234,14 +244,16 @@ public partial class MainActivity
             hint.SetLineSpacing(0f, 1.38f);
             hint.SetPadding(0, UiKit.Dp(6), 0, 0);
             importPanel.AddView(hint);
+            var savedHint = UiKit.Text(this, "过期的是链接授权；读取后的记录长期保存在本机，不受链接过期影响。", 10.5f, Palette.Text2);
+            savedHint.SetLineSpacing(0f, 1.38f);
+            savedHint.SetPadding(0, UiKit.Dp(3), 0, 0);
+            importPanel.AddView(savedHint);
         }
 
-        if (rule.GameKey == "genshin" || rule.GameKey == "zzz" || rule.GameKey == "hsr")
-        {
-            var localNote = UiKit.Text(this, "只读授权仅本次使用 · 记录保存在本机", 9.5f, Palette.Text4);
-            localNote.SetPadding(0, UiKit.Dp(8), 0, 0);
-            importPanel.AddView(localNote);
-        }
+        var localNote = UiKit.Text(this, "只读授权仅本次使用 · 记录一次读取后长期保存在本机，不随授权过期 · 不保存链接", 9.5f, Palette.Text4);
+        localNote.SetLineSpacing(0f, 1.28f);
+        localNote.SetPadding(0, UiKit.Dp(8), 0, 0);
+        importPanel.AddView(localNote);
 
         if (_gachaFetching)
         {

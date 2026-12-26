@@ -55,6 +55,37 @@ public sealed class GachaRecordStore
         File.Move(tmp, path, overwrite: true);
     }
 
+    /// <summary>读回本机全部 UID 的档案，供完整备份导出；只有记录副本，不含授权链接或 Cookie。</summary>
+    public List<GachaStoredData> LoadAll()
+    {
+        var result = new List<GachaStoredData>();
+        if (!System.IO.Directory.Exists(_directory))
+            return result;
+        foreach (var file in System.IO.Directory.EnumerateFiles(_directory, "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            if (file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                continue;
+            try
+            {
+                var text = File.ReadAllText(file);
+                var data = JsonSerializer.Deserialize<GachaStoredData>(text, JsonOptions);
+                if (data == null)
+                    continue;
+                data.Records ??= new List<GachaRecord>();
+                if (string.IsNullOrWhiteSpace(data.GameKey) || GachaGameCatalog.Get(data.GameKey) == null)
+                    continue;
+                if (string.IsNullOrWhiteSpace(data.Uid))
+                    continue;
+                result.Add(data);
+            }
+            catch
+            {
+                // 一个损坏文件不阻止其余本机记录被备份；原文件保持不动。
+            }
+        }
+        return result;
+    }
+
     public GachaStoredData? LoadLatest(string gameKey)
     {
         if (!System.IO.Directory.Exists(_directory))

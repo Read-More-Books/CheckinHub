@@ -1,14 +1,15 @@
 # CheckinHub
 
-> **当前正式版 v3.0（versionCode 34）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.0) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.0)。
+> **当前正式版 v3.1（versionCode 35）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.1) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.1)。
 >
-> **v3.0 是青笺苔墨全量 UI 换代，按[版本递增规则](docs/versioning.md)取大改档 +1（v2.0.01 → v3.0），versionCode 33→34。** 暖米纸、深青墨、低饱和植物色与静态水彩叶枝背景贯穿全部主题；手机改为页内衬线大标题＋常驻五栏底部导航（总览／卡池／抽卡记录／签到记录／设置），设置锚点有当前态，日签改为大号真实落定环＋七日节奏，抽卡改为四枚水彩书签＋柔和统计卡＋月度竖柱。**官方游戏图标、519 枚官方角色／武器出金美术与其余语义图标沿用，不重画、不联网加载。** 详见 [3.0 发布说明](docs/release-notes-3.0.md)、[青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md)、[官方资产来源与权利归属](docs/THIRD_PARTY_NOTICES.md)。APK `CheckinHub-3.0.apk`：22,647,517 bytes，SHA-256 `796187b2be18cd08f9b24c5f16542bb52738511bcfa106da53f0b399bed28c63`。
+> **v3.1 是功能迭代，v3.0 → v3.1（次版本 +0.1），versionCode 固定 34→35。** 你选定的 **A 分段打卡轨**已用于实时信息普通进度行：小分母（≤6）逐格填色＋勾，显式可领取提亮、已领保留勾但降对比，剩余次数反向显示可用格且永不盖勾，Counter 保持连续条，缺失分母不画。**抽卡记录一次读取／导入后长期保存在本机，无过期时间**：链接过期只影响再拉新记录；新增四游戏（含鸣潮）长期档案导出和恢复、全 UID 增量合并，鸣潮无需再陷在只能用临时链接里，也不是把私有 JSON 冒充 UIGF。详见 [3.1 发布说明](docs/release-notes-3.1.md)。APK `CheckinHub-3.1.apk`：22,672,093 bytes，SHA-256 `e9c6ecf383de2b6c2977488d8de55e1daff4a14f23e35c1251730307b162c6da`；清单216 bytes，SHA-256 `b4efd7319a9e6f46161562fa1f33a7a32a026a273428d2045f5940442444dd83`。
 >
-> **上一版 v2.0.01（小改／修订 +0.01，versionCode 33）**：519 枚官方出金美术随包、星铁双名池独立；抽卡获取网络复核见 [2.0.01 发布说明](docs/release-notes-2.0.01.md)。原神每日委托等任务明细进度条本轮仍未改，签到总览的今日日签汇总环已随新参考重设计（[旧的三方向提案](docs/progress-indicator-proposal-v2.0.01.md)保留历史）。
+> **上一版 v3.0（大改／里程碑 +1，versionCode 34）**：青笺苔墨暖纸水彩视觉、页内衬线标题、手机五栏底部导航、真实日签环、官方图书签与月柱；官方游戏图标、519 枚官方角色／武器出金美术与其余语义图标沿用。详见 [3.0 发布说明](docs/release-notes-3.0.md) · [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md) · [官方资产来源](docs/THIRD_PARTY_NOTICES.md)。
 >
-> **历史里程碑**：v2.0 的 47 枚自绘语义图标全量换代（v2.0.01 退役其中 4 个手绘游戏标记，保留 43 枚通用语义图标）；官方 App/游戏/社区标识、活动立绘与许可见 [2.0 发布说明](docs/release-notes-2.0.md)、[图标系统与历史审阅板](docs/android-icon-system-v2.0.md)、[第三方说明](docs/THIRD_PARTY_NOTICES.md)。
+> **更早**：v2.0.01 官方出金美术随包、星铁双名池独立（[2.0.01 发布说明](docs/release-notes-2.0.01.md)）；v2.0 的 47 枚自绘语义图标全量换代，v2.0.01 退役其中 4 个手绘游戏标记，保留 43 枚通用语义图标（[2.0 发布说明](docs/release-notes-2.0.md) · [图标系统与历史审阅板](docs/android-icon-system-v2.0.md)）。原神每日委托等任务明细的 A 分段轨随 v3.1 落地（[旧三方向提案](docs/progress-indicator-proposal-v2.0.01.md)仅留历史）；v2.0.01 的米游社1034研究报告保留为 [1034 风险控制研究](docs/mihoyo-1034-risk-control-research.md)。
 >
-> 版本规则写入根级 [AGENTS.md](AGENTS.md) 与 [docs/versioning.md](docs/versioning.md)：全量/里程碑 +1、成模块功能 +0.1、小修补 +0.01；`versionCode` 每次发布独立 +1（v3.0：33→34）。v1.4 撤回、v1.5 安装修复与旧版更新历史仍有效；[1.5 修复说明](docs/release-notes-1.5.md)。
+> 版本规则写入 [AGENTS.md](AGENTS.md) 与 [docs/versioning.md](docs/versioning.md)：全量/里程碑 +1、成模块功能 +0.1、小修补 +0.01；`versionCode` 每次发布固定 +1（v3.1：34→35）。主版本只按改动级别取，不为升号而升号、也不回避真正的大改。v1.4 撤回、v1.5 安装修复等旧记录仍有效。
+
 
 
 
@@ -100,7 +101,7 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
 ```
 
-产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 3.0 的本地归档为 `dist\android\CheckinHub-3.0.apk`，配套校验依据为 `dist\android\CheckinHub-update.json`（v1.4 作为撤回的问题样本保留、不再推荐；v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 3.1 的本地归档为 `dist\android\CheckinHub-3.1.apk`，配套校验依据为 `dist\android\CheckinHub-update.json`（v1.4 作为撤回的问题样本保留、不再推荐；v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
 
 Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
 
@@ -128,19 +129,19 @@ dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 - Release 证书为自用 RSA 4096 / SHA384withRSA，有效期 10000 天，SHA-256 指纹：`7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`。
 - **这是自用签名，公开仓库不介意公开密钥与口令**；它不是发布级保密凭据，请勿用于其他项目。把密钥放进仓库是为了任何机器 clone 后都能构建出证书一致的 APK，保证后续覆盖安装与应用内更新。
 - 应用内自动更新（`Platform/AutoUpdater.cs`）在运行时比较「当前安装证书」与「下载 APK 证书」的 SHA-256，**没有硬编码旧证书指纹**，因此换用 `release.keystore` 后，1.0.15 及后续版本之间的自动更新校验会正常工作。
-- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 3.0。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
-- **从 1.0.15–2.0.01 升级到当前 3.0**：沿用同一把 `release.keystore` 与同包名，可直接覆盖安装 `CheckinHub-3.0.apk`，无需卸载，应用数据保留。**更新通道**：v1.1–v1.4 先查 Gitee 并优先下载，失败才回退 GitHub；自 v1.5 起还要求官方 `CheckinHub-update.json` 的字节数、SHA-256、版本代码与签名校验（旧版内置代码没有新门禁，需手动装带门禁的版本；本次 v3.0 同证书可手动覆盖）；v1.0.15–1.0.24 仍只认 GitHub，若网络打不开 GitHub，请在手机浏览器打开 Gitee 发行版手动下载 v1.1（或当前版）覆盖一次，之后即可从 Gitee 更新。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。**1.0.24 更正奖励口径**：同一账号的社区每日打卡（1034 未完成、待安全验证）与游戏签到福利（`is_sign=true`、已完成且奖励确实到账）分别显示；已完成游戏签到显示「今日签到奖励」，撤销 v1.0.23 的“仅排期预览”错误文案。自动签到与自动检查更新默认关闭，被要求验证后停止继续自动提交；派遣首次展开、告警与图标修复继续保留。详见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)。1.0.22 的加载动效、签到分组、到期摘要与设置图标继续保留，历史证据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md)、[图标 v5](docs/design/app-icon-v5/README.md)、[1.0.21 发布说明](docs/release-notes-1.0.21.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
+- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 3.1。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
+- **从 1.0.15–3.0 升级到当前 3.1**：沿用同一把 `release.keystore` 与同包名，可直接覆盖安装 `CheckinHub-3.1.apk`，无需卸载，应用数据保留。**更新通道**：v1.1–v1.4 先查 Gitee 并优先下载，失败才回退 GitHub；自 v1.5 起还要求官方 `CheckinHub-update.json` 的字节数、SHA-256、版本代码与签名校验（旧版内置代码没有新门禁，需手动装带门禁的版本；本次 v3.1 同证书可手动覆盖）；v1.0.15–1.0.24 仍只认 GitHub，若网络打不开 GitHub，请在手机浏览器打开 Gitee 发行版手动下载 v1.1（或当前版）覆盖一次，之后即可从 Gitee 更新。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。**1.0.24 更正奖励口径**：同一账号的社区每日打卡（1034 未完成、待安全验证）与游戏签到福利（`is_sign=true`、已完成且奖励确实到账）分别显示；已完成游戏签到显示「今日签到奖励」，撤销 v1.0.23 的“仅排期预览”错误文案。自动签到与自动检查更新默认关闭，被要求验证后停止继续自动提交；派遣首次展开、告警与图标修复继续保留。详见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)。1.0.22 的加载动效、签到分组、到期摘要与设置图标继续保留，历史证据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md)、[图标 v5](docs/design/app-icon-v5/README.md)、[1.0.21 发布说明](docs/release-notes-1.0.21.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
 
 构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile dist\android\CheckinHub-3.0.apk
+keytool -printcert -jarfile dist\android\CheckinHub-3.1.apk
 ```
 
 也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-3.0.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-3.1.apk
 ```
 
 **4. 下载页与安装指引**
@@ -148,7 +149,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-3.0.apk
 - 静态下载页：[index.html](index.html)（Gitee 发行版为国内直连主入口；GitHub Pages 作为备用镜像页）
 - Gitee 主源地址：<https://gitee.com/whyatt/checkin-hub>；GitHub 备用镜像：<https://github.com/Read-More-Books/CheckinHub>
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
-- 当前 3.0：[发布说明](docs/release-notes-3.0.md) · [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md) · [总览合成预览（非真机截图）](docs/design/mossletter-v3.0/preview-overview.png) · [版本递增规则](docs/versioning.md) · [官方资产来源](docs/THIRD_PARTY_NOTICES.md)。上一版 2.0.01 的官方出金美术、星铁单池修复与获取调研：[2.0.01 发布说明](docs/release-notes-2.0.01.md) · [抽卡记录获取网络复核](docs/android-gacha-acquisition-research-2.0.01.md)。v2.0 的 47 枚圆角双相图标是历史里程碑：[2.0 发布说明](docs/release-notes-2.0.md) · [图标系统审阅板](docs/android-icon-system-v2.0.md)。
+- 当前 3.1：[发布说明](docs/release-notes-3.1.md) · [版本递增规则](docs/versioning.md) · [米游社1034研究报告](docs/mihoyo-1034-risk-control-research.md)。上一版 3.0：[发布说明](docs/release-notes-3.0.md) · [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md) · [总览合成预览（非真机截图）](docs/design/mossletter-v3.0/preview-overview.png)。v2.0.01 的官方出金美术、星铁单池修复与获取调研：[2.0.01 发布说明](docs/release-notes-2.0.01.md) · [抽卡记录获取网络复核](docs/android-gacha-acquisition-research-2.0.01.md)。v2.0 的图标为历史里程碑：[2.0 发布说明](docs/release-notes-2.0.md) · [图标系统审阅板](docs/android-icon-system-v2.0.md)。
 - 1.5 修复说明：[docs/release-notes-1.5.md](docs/release-notes-1.5.md)；v1.4 真机拒装的打包回归（329 个非运行依赖元数据）、启动图标/动画偏离整屏中心、更新固定缓存名与缺 SHA-256/versionCode 门禁的根因、修复与未真机边界见该说明。v1.4 已撤回但保留历史界面说明：[1.4 发布说明](docs/release-notes-1.4.md)（游戏优先抽卡页、图形化详情、角色蓝/武器金、原神双 UP、设置导航）；为什么星铁仍不能登录直读、链接时效取舍、武器解析证据见 [1.4 调研](docs/android-gacha-research-1.4.md)；[1.3 发布说明](docs/release-notes-1.3.md) 与 [1.3 调研](docs/android-gacha-research-1.3.md) 保留水印/去重/登录签发/文件标准，v1.2 的图源/统计背景见 [1.2 发布说明](docs/release-notes-1.2.md) 与 [1.2 调研](docs/android-gacha-research-1.2.md)。
 - 1.1 历史 Release 说明：[docs/release-notes-1.1.md](docs/release-notes-1.1.md)；Gitee 更新主源、GitHub 回退、老用户迁移、实测下载与未验证边界见该说明。
 - 历史 1.0.24 Release 说明：[docs/release-notes-1.0.24.md](docs/release-notes-1.0.24.md)；更正“游戏签到奖励确实到账、社区打卡未完成”的口径、跨渠道完成计数、导出与验证边界见该说明。1.0.23 的数字三态解析、默认关闭、派遣与图标修复见 [1.0.23 发布说明](docs/release-notes-1.0.23.md)（其中奖励“仅排期预览”段已注明更正）。1.0.22 的加载页、分组、排版与设置依据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)；1.0.21 提示降噪见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析与集成修复见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。

@@ -966,12 +966,18 @@ public partial class MainActivity
             content.AddView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
-        if (stat.Max > 0)
+        // A · 分段打卡轨：仅替换实时信息普通进度行的指示器；状态文案、领奖口径、周期与期限等原样保留。
+        var railPlan = ProgressRailPresenter.Build(stat, presentation, isEvent, startsFuture);
+        if (railPlan.Visible)
         {
-            var progress = BuildInfoProgress(stat.Current, stat.Max, ToneColor(presentation.BarTone));
-            content.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(5))
+            var animateRail = _animateProgressBarsOnce && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
+                              && !_validating && !_infoLoading && !_battleLoading && stat.Current > 0;
+            var rail = new ProgressRailView(this, railPlan,
+                ProgressRailPresenter.AccessibilityText(stat, presentation, isEvent, startsFuture), animateRail);
+            var railHeight = railPlan.Style == ProgressRailStyle.Segmented ? ProgressRailView.SegmentedHeightDp : ProgressRailView.ContinuousHeightDp;
+            content.AddView(rail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(railHeight))
             {
-                TopMargin = UiKit.Dp(7),
+                TopMargin = UiKit.Dp(8),
             });
         }
 
@@ -1102,6 +1108,7 @@ public partial class MainActivity
         _ => null,
     };
 
+    /// <summary>资源主卡与战绩模式等既有指标继续使用原连续条；本轮 A 分段轨只替换实时信息普通进度行。</summary>
     private ProgressBar BuildInfoProgress(int current, int max, Color color)
     {
         var safeMax = Math.Max(1, max);
@@ -1113,7 +1120,7 @@ public partial class MainActivity
         progress.Progress = Math.Clamp(current, 0, safeMax);
         progress.ProgressTintList = ColorStateList.ValueOf(color);
         progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(18));
-        // 进度条过渡只在首次出现时播一次；低端机/后续增量更新直接显示最终数值，不再为每根进度条创建动画器。
+        // 原指标的一次性补间保留；低端机/后续增量更新直接显示最终数值，不为每根进度条创建动画器。
         if (_animateProgressBarsOnce && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
             && !_validating && !_infoLoading && !_battleLoading && current > 0)
         {

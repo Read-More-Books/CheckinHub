@@ -94,7 +94,7 @@ public sealed class GachaService
     }
 
     /// <summary>
-    /// 导入 UIGF/SRGF 离线备份：按文件里的游戏与 UID 合并到本机现有记录，不联网、不修改原有完整度证明。
+    /// 导入 UIGF/SRGF 离线备份或本应用的 CheckinHub 长期档案：按游戏与 UID 合并到本机现有记录，不联网、不修改原有完整度证明。
     /// 新文件不是官方全量证明，所以新账号的 Complete 保持 false；下次联网读取仍会全量补齐。
     /// </summary>
     public List<GachaImportOutcome> ImportExternal(GachaFileParseResult parsed)
@@ -104,15 +104,17 @@ public sealed class GachaService
         foreach (var set in parsed.Sets)
         {
             var rule = GachaGameCatalog.Get(set.GameKey);
-            if (rule == null || rule.AuthKind != "mihoyo" || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
+            if (rule == null || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
             var incoming = set.Records.Select(r => new GachaRecord
             {
-                Id = r.Id, PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType),
+                Id = r.Id ?? string.Empty,
+                PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType),
                 Name = r.Name, ItemType = r.ItemType, Rank = r.Rank, Time = r.Time, ResourceId = r.ResourceId, Uid = set.Uid,
             }).ToList();
             var stored = _store.Load(set.GameKey, set.Uid) ?? new GachaStoredData { GameKey = set.GameKey, Uid = set.Uid };
             var before = stored.Records.Count;
-            stored.Records = MergeMiHoYo(stored.Records, incoming);
+            // UIGF/SRGF 只产出 mihoyo；本应用自己的档案还可含鸣潮（六元组计数合并），两种都只增不删并保留 Complete 证明。
+            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
             stored.UpdatedAt = DateTimeOffset.Now;
             _store.Save(stored);
             outcomes.Add(new GachaImportOutcome
@@ -126,6 +128,13 @@ public sealed class GachaService
         }
         return outcomes;
     }
+
+    /// <summary>本机是否有可导出的真实抽卡记录（任一游戏、任一 UID）。</summary>
+    public bool HasLocalArchive() => _store.LoadAll().Any(d => d.Records.Count > 0);
+
+    /// <summary>把本机全部 UID 的游戏记录导出为自有的长期档案 JSON；不含授权、链接或账号凭据。</summary>
+    public string ExportArchiveJson(DateTimeOffset exportedAt)
+        => GachaArchiveFormat.Serialize(_store.LoadAll(), exportedAt);
 
     public GachaSummary? LoadLatestSummary(string gameKey)
     {

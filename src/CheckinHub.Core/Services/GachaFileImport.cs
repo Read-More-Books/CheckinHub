@@ -40,6 +40,8 @@ public static class GachaFileImport
         try { rootNode = JsonNode.Parse(json.TrimStart('\uFEFF')); }
         catch (JsonException) { return Fail("这不是有效的 JSON 备份文件，可能选错了文件或内容损坏。"); }
         if (rootNode is not JsonObject root) return Fail("无法识别的抽卡记录备份：根节点应为 UIGF/SRGF JSON 对象。");
+        if (string.Equals(Scalar(root["format"]).Trim(), GachaArchiveFormat.FormatName, StringComparison.Ordinal))
+            return ParseArchive(root);
         var info = root["info"] as JsonObject;
         var isSrgf = false;
         var sv = string.Empty;
@@ -84,6 +86,61 @@ public static class GachaFileImport
             }
         }
         return Finish(sets, skipped, string.IsNullOrWhiteSpace(version) ? "UIGF v4" : "UIGF " + version.Trim(), skipped > 0 && sets.Count == 0 ? "UIGF 文件里没有格式合规的抽卡条目。" : string.Empty);
+    }
+
+    /// <summary>仅接受本应用导出的 checkinhub-gacha-archive；不是 UIGF 扩展，不把鸣潮私有 JSON 冒充标准。</summary>
+    private static GachaFileParseResult ParseArchive(JsonObject root)
+    {
+        var schema = Scalar(root["schema"]).Trim();
+        if (schema != GachaArchiveFormat.SchemaVersion.ToString(CultureInfo.InvariantCulture))
+            return Fail("这不是受支持的 CheckinHub 抽卡档案版本；请使用当前应用重新导出备份。");
+        if (root["sets"] is not JsonArray setsNode)
+            return Fail("CheckinHub 抽卡档案缺少 sets 记录集合。");
+        var sets = new List<GachaImportSet>();
+        var skipped = 0;
+        foreach (var setNode in setsNode)
+        {
+            if (setNode is not JsonObject set) { skipped++; continue; }
+            var gameKey = Scalar(set["gameKey"]).Trim();
+            var rule = GachaGameCatalog.Get(gameKey);
+            var uid = CleanUid(Scalar(set["uid"]));
+            if (rule == null || !ValidUid(uid) || set["records"] is not JsonArray items) { skipped++; continue; }
+            var records = new List<GachaRecord>();
+            foreach (var recordNode in items)
+            {
+                if (recordNode is not JsonObject record) { skipped++; continue; }
+                var id = Scalar(record["id"]).Trim();
+                var time = Scalar(record["time"]).Trim();
+                var pool = Scalar(record["poolType"]).Trim();
+                var name = Scalar(record["name"]).Trim();
+                var itemType = Scalar(record["itemType"]).Trim();
+                var resourceId = Scalar(record["resourceId"]).Trim();
+                var rankText = Scalar(record["rank"]).Trim();
+                var idOk = rule.AuthKind == "wuwa" ? id.Length == 0 || IsDigits(id) : IsDigits(id) && id.Length <= 30;
+                // 星铁/原神/绝区零的档案必须保留原始数值 ID 才能跨文件去重；鸣潮原生 ID 为空，用六元组合并。
+                if (!idOk || !IsValidTime(time) || pool.Length == 0 || name.Length == 0 || itemType.Length == 0
+                    || resourceId.Length == 0 || !int.TryParse(rankText, NumberStyles.None, CultureInfo.InvariantCulture, out var rank)
+                    || rank < 1 || rank > 9)
+                {
+                    skipped++;
+                    continue;
+                }
+                records.Add(new GachaRecord
+                {
+                    Id = id,
+                    PoolType = GachaGameCatalog.NormalizePoolType(gameKey, pool),
+                    Name = name,
+                    ItemType = itemType,
+                    Rank = rank,
+                    Time = time,
+                    ResourceId = resourceId,
+                    Uid = uid,
+                });
+            }
+            if (records.Count > 0)
+                sets.Add(new GachaImportSet { GameKey = gameKey, Uid = uid, Records = records });
+        }
+        return Finish(sets, skipped, GachaArchiveFormat.DisplayName, skipped > 0 && sets.Count == 0 ? "抽卡档案里没有格式合规的记录。" : string.Empty);
     }
 
     private static GachaFileParseResult Finish(List<GachaImportSet> sets, int skipped, string format, string explicitError)

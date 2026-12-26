@@ -13,6 +13,8 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private const int GachaImportFileRequestCode = 0x4741;
+    private const int GachaExportFileRequestCode = 0x4742;
+    private string? _gachaPendingExportJson;
 
     private void OpenGachaImportFilePicker()
     {
@@ -38,6 +40,14 @@ public partial class MainActivity
         {
             if (resultCode == Result.Ok && data?.Data != null)
                 _ = ImportGachaFileFromUriAsync(data.Data);
+            return;
+        }
+        if (requestCode == GachaExportFileRequestCode)
+        {
+            var pending = _gachaPendingExportJson;
+            _gachaPendingExportJson = null;
+            if (resultCode == Result.Ok && data?.Data != null && pending != null)
+                _ = WriteGachaArchiveToUriAsync(data.Data, pending);
             return;
         }
         base.OnActivityResult(requestCode, resultCode, data);
@@ -86,7 +96,7 @@ public partial class MainActivity
                 $"{GachaGameCatalog.Get(o.GameKey)?.DisplayName ?? o.GameKey} UID {o.Uid}：新增 {o.AddedCount}，共 {o.TotalCount}")));
             if (parsed.SkippedRecords > 0)
                 sb.Append($"；跳过 {parsed.SkippedRecords} 条不完整记录");
-            sb.Append("。");
+            sb.Append("。记录已写入本机长期档案，来源授权过期不影响查看；以后新增的记录可再次导入合并。");
             _gachaMessage = sb.ToString();
             _gachaMessageError = false;
             if (!outcomes.Any(o => o.GameKey == _gachaGame))
@@ -95,7 +105,7 @@ public partial class MainActivity
             _gachaShowAllMonths = false;
             SetStatus($"已从本地备份导入 {outcomes.Sum(o => o.AddedCount)} 条新记录");
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
-            ShowToast("已导入，记录仅保存在本机");
+            ShowToast("已导入并保存在本机长期档案");
         }
         catch (Exception ex)
         {
@@ -108,6 +118,79 @@ public partial class MainActivity
             _gachaFetching = false;
             _gachaProgressText = string.Empty;
             _gachaProgressLabel = null;
+            if (_page == AppPage.Gacha)
+            {
+                UpdateStatusBar();
+                RenderPage();
+            }
+        }
+    }
+
+    /// <summary>本机所有 UID 的真实记录 → 用户选择保存位置的独立 JSON；系统文件选择器负责写入授权，不请求存储权限。</summary>
+    private void StartGachaArchiveExport()
+    {
+        if (_gachaFetching) return;
+        EnsureGachaService();
+        try
+        {
+            if (!_gachaService!.HasLocalArchive())
+            {
+                _gachaMessage = "本机还没有可导出的抽卡记录。";
+                _gachaMessageError = true;
+                RenderPage();
+                return;
+            }
+            _gachaPendingExportJson = _gachaService.ExportArchiveJson(DateTimeOffset.Now);
+            var intent = new Intent(Intent.ActionCreateDocument);
+            intent.AddCategory(Intent.CategoryOpenable);
+            intent.SetType("application/json");
+            intent.PutExtra(Intent.ExtraTitle, "CheckinHub-gacha-archive-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".json");
+            StartActivityForResult(intent, GachaExportFileRequestCode);
+        }
+        catch (Exception ex)
+        {
+            _gachaPendingExportJson = null;
+            _gachaMessage = "暂时无法导出本机档案：" + ex.Message;
+            _gachaMessageError = true;
+            RenderPage();
+        }
+    }
+
+    private async Task WriteGachaArchiveToUriAsync(global::Android.Net.Uri uri, string json)
+    {
+        if (_gachaFetching) return;
+        _gachaFetching = true;
+        _gachaMessage = string.Empty;
+        _gachaMessageError = false;
+        _gachaProgressText = "正在写出本机长期档案…";
+        RenderPage();
+        try
+        {
+            var bytes = new UTF8Encoding(false).GetBytes(json);
+            await Task.Run(() =>
+            {
+                using var stream = Application.Context.ContentResolver?.OpenOutputStream(uri, "wt")
+                                   ?? throw new InvalidOperationException("系统没有返回可写入的文件流");
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush();
+            });
+            _gachaProgressText = string.Empty;
+            _gachaMessage = "已导出本机抽卡档案。以后可通过「导入抽卡档案」恢复并合并；文件不含授权链接或登录态，可长期保存。";
+            _gachaMessageError = false;
+            SetStatus("已导出抽卡长期档案");
+            UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
+            ShowToast("本机抽卡档案已导出");
+        }
+        catch (Exception ex)
+        {
+            _gachaProgressText = string.Empty;
+            _gachaMessage = "写出档案失败：" + ex.Message;
+            _gachaMessageError = true;
+        }
+        finally
+        {
+            _gachaFetching = false;
+            _gachaProgressText = string.Empty;
             if (_page == AppPage.Gacha)
             {
                 UpdateStatusBar();

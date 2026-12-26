@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 3.1（versionCode 35）— A 分段打卡轨、四游戏长期抽卡档案
+
+**版本判定：中改／功能迭代，v3.0 → v3.1（次版本 +0.1），versionCode 固定 34→35。** 两项实质用户能力：选定方向 A 的实时进度轨完整实现；共享抽卡记录模块新增长期备份导出与恢复（含鸣潮离线导入）。未达到全量视觉体系／主要信息架构重做的大改边界；主版本仍只在真正大改时 +1。详见 [3.1 发布说明](docs/release-notes-3.1.md)。
+
+- **A 分段打卡轨**：仅实时信息普通活动/日常/周常进度行，替换5dp原生条。Reward/Finished/Cleared/Accumulation 在真实 `1≤max≤6` 逐格画：未完成空槽有完整描边，完成格填 Accent→Info 渐变并带勾；仅显式 Claimable 提亮并显示既有「可领取」，Claimed 保留勾但降对比。4/4 但 Reward Unknown 不冒充可领。max>6 用12dp连续渐变胶囊，不给假刻度；显式满额可领取/已达成才有柔和终点。
+- **不误读其它数值**：Counter 始终连续、不勾不终点，不写「还差／已达标」；QuotaRemaining / RewardChancesRemaining 前N个蓝实色格表示仍可用，0格表示没额度，不用成功绿、不盖完成勾；Unknown/Status/缺分母不画轨道。未改适配器、资源主卡、战绩模式及领奖逻辑。Core纯规则 `ProgressRailPresenter`；自绘 `ProgressRailView` 20/12dp、首次200ms一次性揭示，减少动态/低端机终态，无循环、无点击、整轨一句读屏描述。
+- **抽卡记录长期保存更明确**：过期的是官方链接授权，不是已读记录；读取后的记录本来已无TTL写入应用私有 `gacha-records`。本版新增「导出本机抽卡档案（长期备份）」，经系统创建文档选位置导出四游戏、全UID的自有 schema1 JSON（不含 authkey/record_id/URL/Cookie），可跨重装/换机由同一文件恢复。仅快照，不是实时同步：之后的新抽只在下一次官方快照/链接读取后增量出现，不需每天导入。
+- **鸣潮离线导入与合并**：鸣潮新增可见的 CheckinHub 抽卡档案导入入口；文件是自有的值快照，不冒充 UIGF4.2，也未改标准解析范围。米游社系按 ID、鸣潮按六元组计数取并集；只增不删、重复幂等、不截断旧数据、不冒用 Complete 完整度。导出/导入写入仅用户明确选择的 URI，无新权限或网络。
+- **验证与产物**：**RESULT passed=167 failed=0**（原160保留＋Round16七组状态/导出/恢复/合并/校验回归）；Release **0 errors / 113 warnings**。APK **22,672,093 bytes**，SHA-256 `e9c6ecf383de2b6c2977488d8de55e1daff4a14f23e35c1251730307b162c6da`；216-byte清单 SHA-256 `b4efd7319a9e6f46161562fa1f33a7a32a026a273428d2045f5940442444dd83`，绑定3.1/v3.1/35/size/hash。zipalign、apksigner v2/v3同正式证书、aapt2 versionCode35/name3.1通过；800条目CRC无坏项，519官方WebP保留。无真机/模拟器：分段栅格化与200ms手感、SAF写云盘/重装恢复实际交互仍待设备验收。
+
 ## 3.0（versionCode 34）— 青笺苔墨：暖纸水彩视觉、五栏手机导航与真实日签环
 
 **版本判定：大改 / 里程碑，主版本 +1、低位归零：v2.0.01 → v3.0；versionCode 仅固定 33→34。** 跨模块共用色板/卡片/按钮/标题/背景换代，手机主导航从旧通用顶栏与操作 dock 改为页内标题＋常驻五栏；不是 +0.1 的新功能或 +0.01 的局部修饰。功能、数据协议、账号安全不变，未新增依赖/权限。详见 [3.0 发布说明](docs/release-notes-3.0.md) 与 [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md)。
