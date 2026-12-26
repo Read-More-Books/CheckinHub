@@ -264,6 +264,21 @@ public partial class MainActivity
         return row;
     }
 
+    /// <summary>部分读取失败（例如便笺被风控、活动日历可用）时的可见告警；不能把缺失误呈现为没有数据。</summary>
+    private View BuildInfoPartialNotice(string rawError)
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(9));
+        row.SetGravity(GravityFlags.Top);
+        row.Background = UiKit.RoundRect(Palette.Alpha(Palette.Warning, 18/255f), 10);
+        var icon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 16f, Palette.Warning);
+        row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { TopMargin = UiKit.Dp(2), RightMargin = UiKit.Dp(8) });
+        var label = UiKit.Text(this, "实时便笺未完整读取：" + UserCopy.Error(rawError) + " 体力、探索派遣等实时项目本次暂缺；下面只展示已成功读取的内容，缺失不等于 0 或已完成。", 11.5f, Palette.Warning);
+        label.SetLineSpacing(0, 1.4f);
+        row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        return row;
+    }
+
     /// <summary>RF05 重试按钮：原位换文案 + 14dp spinner，不改变宽度；低端/关闭静态 spinner / 瞬时换文案。</summary>
     private AuroraButton BuildInfoRetryButton(string statusText, Func<Task> action, int minWidthDp)
     {
@@ -375,7 +390,8 @@ public partial class MainActivity
         // 头部只负责身份：大图标贯穿游戏名与角色/区服两行；数值另起一个视觉区块。
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 38));
+        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 46),
+            new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         col.SetPadding(UiKit.Dp(11), 0, 0, 0);
         var game = UiKit.Text(this, snapshot.Game, 15f, Palette.Text, bold: true);
@@ -510,33 +526,32 @@ public partial class MainActivity
 
     private View BuildInfoFailureRow(GameInfoSnapshot snapshot)
     {
-        var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        row.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
-
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.Top);
+        row.SetPadding(UiKit.Dp(12), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(11));
+        // 失败态也使用与正常卡片一致的 40 dp 游戏图标；右列承载标题、重试、角色与原因。
+        row.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40),
+            new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { TopMargin = UiKit.Dp(2) });
+        var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        col.SetPadding(UiKit.Dp(11), 0, 0, 0);
         var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         top.SetGravity(GravityFlags.CenterVertical);
-        top.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 18));
-        var titleView = Hierarchy.Truncate(UiKit.Text(this, snapshot.Game, 12.5f, Palette.Text, bold: true));
-        titleView.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(6), 0);
+        var titleView = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
         top.AddView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-
-        top.AddView(BuildInfoRetryButton(
-            $"正在重新获取 {snapshot.Game} 数据…",
-            () => LoadGameInfoAsync(force: true), 78));
-        row.AddView(top);
-
+        top.AddView(BuildInfoRetryButton($"正在重新获取 {snapshot.Game} 数据…", () => LoadGameInfoAsync(force: true), 78));
+        col.AddView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var subtitle = RoleSubtitle(snapshot);
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
-            var subLine = Hierarchy.Truncate(UiKit.Text(this, subtitle, 10.5f, Palette.Text2, mono: true));
-            subLine.SetPadding(UiKit.Dp(24), UiKit.Dp(2), 0, 0);
-            row.AddView(subLine);
+            var subLine = UiKit.Text(this, subtitle, 11f, Palette.Text2, mono: true);
+            subLine.SetLineSpacing(0f, 1.3f);
+            col.AddView(subLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
         }
-
-        var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 11f, Palette.Danger);
+        var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 11.5f, Palette.Danger);
         error.SetLineSpacing(0, 1.4f);
-        error.SetPadding(UiKit.Dp(24), UiKit.Dp(5), 0, 0);
-        row.AddView(error);
+        var errLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) };
+        col.AddView(error, errLp);
+        row.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         // ER01：加载失败行 140ms 淡入；不抖动、不闪红。
         AnimatorUtil.FadeIn(row, 140, 0f, 100);
         return row;
@@ -788,10 +803,13 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(6));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 30));
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 42),
+            new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)));
         var heading = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        heading.SetPadding(UiKit.Dp(10), 0, 0, 0);
-        heading.AddView(Hierarchy.Truncate(UiKit.Text(this, snapshot.Game, 15f, Palette.Text, bold: true)));
+        heading.SetPadding(UiKit.Dp(11), 0, 0, 0);
+        var gameHeading = UiKit.Text(this, snapshot.Game, 16f, Palette.Text, bold: true);
+        gameHeading.SetLineSpacing(0f, 1.22f);
+        heading.AddView(gameHeading, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var subtitle = RoleSubtitle(snapshot);
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
@@ -810,6 +828,11 @@ public partial class MainActivity
             note.SetPadding(UiKit.Dp(50), 0, UiKit.Dp(12), UiKit.Dp(6));
             section.AddView(note);
         }
+
+        // 实时便笺失败但活动日历仍可用时，过去这里只画日历活动，把便笺错误吞掉了。
+        // 现在在活动区内保留可见告警，解释为何体力/探索派遣等实时项目缺失，且不把它们显示为 0 或已完成。
+        if (snapshot.State != InfoState.Ok && !string.IsNullOrWhiteSpace(snapshot.Error))
+            section.AddView(BuildInfoPartialNotice(snapshot.Error));
 
         var unixNow = now.ToUnixTimeSeconds();
         var activities = ProgressOrdering.OrderActivities(snapshot.Activities
@@ -882,11 +905,11 @@ public partial class MainActivity
         var details = new LinearLayout(this) { Orientation = Orientation.Vertical };
         details.Visibility = expanded ? ViewStates.Visible : ViewStates.Gone;
         details.SetPadding(UiKit.Dp(4), UiKit.Dp(3), UiKit.Dp(4), UiKit.Dp(4));
-        if (expanded)
-        {
-            foreach (var item in group.Items)
-                details.AddView(BuildProgressRow(item, isEvent));
-        }
+        // v1.0.23 修复：明细必须在创建时就填充。之前只在默认展开时创建子行，
+        // 首次点击虽然把空容器设为 Visible，却没有任何角色/栏位内容，造成“派遣读取不到、点开也是空的”假象。
+        // 折叠只控制可见性，不丢弃、不延迟创建已解析的真实条目。
+        foreach (var item in group.Items)
+            details.AddView(BuildProgressRow(item, isEvent));
         head.Click += (_, _) =>
         {
             var open = details.Visibility != ViewStates.Visible;

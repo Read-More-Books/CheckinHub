@@ -27,13 +27,9 @@ public sealed class CheckinRun
         {
             if (Outcomes.Count == 0)
                 return "无签到结果";
-            var accounts = Outcomes.Select(o => o.AccountId).Distinct().Count();
-            var failed = Outcomes.Count(o => !o.Success);
-            var settledAccounts = Outcomes.GroupBy(o => o.AccountId)
-                .Count(g => g.All(o => o.Success));
-            if (failed == 0)
-                return $"{accounts} 个账号落定 · {Outcomes.Count} 项结果";
-            return $"{accounts} 个账号 · {settledAccounts} 个落定 · {failed} 个失败项";
+            var n = CheckinResultPresentation.Count(Outcomes);
+            var suffix = n.VerificationRequired > 0 ? $" · 其中 {n.VerificationRequired} 项待安全验证" : string.Empty;
+            return $"已完成 {n.Completed} 项 · 未完成 {n.Unfinished} 项{suffix}";
         }
     }
 }

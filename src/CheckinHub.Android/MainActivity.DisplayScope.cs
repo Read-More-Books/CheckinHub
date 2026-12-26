@@ -170,9 +170,9 @@ public partial class MainActivity
                 var accHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 accHead.SetGravity(GravityFlags.CenterVertical);
                 accHead.SetPadding(UiKit.Dp(2), UiKit.Dp(8), UiKit.Dp(4), UiKit.Dp(4));
-                accHead.AddView(new CommunityIconView(this, account.Community, 18));
-                var accName = UiKit.Text(this, $"{account.Community.DisplayName()} · {AccountName(account)}", 11.5f, Palette.Text2, bold: true);
-                accName.SetPadding(UiKit.Dp(7), 0, 0, 0);
+                accHead.AddView(new CommunityIconView(this, account.Community, 30), new LinearLayout.LayoutParams(UiKit.Dp(30), UiKit.Dp(30)));
+                var accName = UiKit.Text(this, $"{account.Community.DisplayName()} · {AccountName(account)}", 12.5f, Palette.Text2, bold: true);
+                accName.SetPadding(UiKit.Dp(9), 0, 0, 0);
                 accHead.AddView(accName);
                 list.AddView(accHead);
 
@@ -186,10 +186,10 @@ public partial class MainActivity
                     var parent = new CheckBoxView(this);
                     parent.SetMotion(_motionEnabled);
                     gameRow.AddView(parent);
-                    gameRow.AddView(new GameIconView(this, GameCatalog.IconKeyFor(groupRoles[0].Game, groupRoles[0].GameKey), 20),
-                        new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { LeftMargin = UiKit.Dp(8) });
-                    var gname = UiKit.Text(this, gameName, 12.5f, Palette.Text, bold: true);
-                    gname.SetPadding(UiKit.Dp(7), 0, 0, 0);
+                    gameRow.AddView(new GameIconView(this, GameCatalog.IconKeyFor(groupRoles[0].Game, groupRoles[0].GameKey), 36),
+                        new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)) { LeftMargin = UiKit.Dp(6) });
+                    var gname = UiKit.Text(this, gameName, 14f, Palette.Text, bold: true);
+                    gname.SetPadding(UiKit.Dp(9), 0, 0, 0);
                     gameRow.AddView(gname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
                     var count = UiKit.Text(this, string.Empty, 10f, Palette.Text3, mono: true);
                     gameRow.AddView(count);
@@ -198,7 +198,7 @@ public partial class MainActivity
                     foreach (var role in groupRoles)
                     {
                         var roleRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
-                        roleRow.SetPadding(UiKit.Dp(38), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
+                        roleRow.SetPadding(UiKit.Dp(72), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
                         var roleName = string.IsNullOrWhiteSpace(role.Name) ? "角色" : role.Name;
                         var nameView = Hierarchy.Truncate(UiKit.Text(this, roleName, 11.5f, Palette.Text));
                         roleRow.AddView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));

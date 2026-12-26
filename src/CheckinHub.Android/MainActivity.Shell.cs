@@ -115,6 +115,16 @@ public partial class MainActivity
             _profile = new AppProfile();
         }
 
+        // 旧版可能保存了 AutoCheckinOnStartup=true：升级后一次性默认关闭，避免启动即自动请求签到。
+        // 迁移只做一次；用户之后在设置里主动打开的值不会被覆盖。
+        if (!_profile.Settings.AutoStartDefaultsMigrated)
+        {
+            _profile.Settings.AutoCheckinOnStartup = false;
+            _profile.Settings.AutoStartDefaultsMigrated = true;
+            try { _store.Save(_profile); }
+            catch { /* 读取成功即可启动；保存失败不阻止本次关闭自动签到 */ }
+        }
+
         if (_profile.Accounts.Count == 0)
             _launchView.SetCaption("准备第一张日签");
 

@@ -196,11 +196,11 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(4));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 17));
-        var title = Hierarchy.Truncate(UiKit.Text(this, snapshot.Game, 12.5f, Palette.Text, bold: true));
-        title.SetPadding(UiKit.Dp(6), 0, 0, 0);
-        head.AddView(title);
-        head.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 40),
+            new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { RightMargin = UiKit.Dp(11) });
+        var title = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
+        title.SetLineSpacing(0f, 1.22f);
+        head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (snapshot.State != InfoState.Ok && !_battleLoading)
         {
             var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
@@ -214,7 +214,7 @@ public partial class MainActivity
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
             var subLine = BuildUidCopyLine(subtitle, snapshot.Uid, snapshot.Game, 10.5f);
-            subLine.SetPadding(UiKit.Dp(35), 0, UiKit.Dp(12), UiKit.Dp(3));
+            subLine.SetPadding(UiKit.Dp(64), 0, UiKit.Dp(12), UiKit.Dp(3));
             section.AddView(subLine);
         }
 
@@ -222,7 +222,7 @@ public partial class MainActivity
         {
             var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.4f);
-            error.SetPadding(UiKit.Dp(35), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
+            error.SetPadding(UiKit.Dp(64), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
             section.AddView(error);
             return section;
         }
@@ -230,7 +230,7 @@ public partial class MainActivity
         if (!string.IsNullOrWhiteSpace(snapshot.Error) && snapshot.State == InfoState.Partial)
         {
             var warn = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10f, Palette.Warning);
-            warn.SetPadding(UiKit.Dp(35), UiKit.Dp(1), UiKit.Dp(12), UiKit.Dp(3));
+            warn.SetPadding(UiKit.Dp(64), UiKit.Dp(1), UiKit.Dp(12), UiKit.Dp(3));
             warn.SetLineSpacing(0, 1.3f);
             section.AddView(warn);
         }

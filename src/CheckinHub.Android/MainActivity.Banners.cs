@@ -220,11 +220,13 @@ public partial class MainActivity
                 var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 head.SetGravity(GravityFlags.CenterVertical);
                 head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(6));
-                var gameIcon = new GameIconView(this, GameCatalog.IconKeyFor(first.Game, first.GameKey), 17);
-                head.AddView(gameIcon, new LinearLayout.LayoutParams(UiKit.Dp(17), UiKit.Dp(17)) { RightMargin = UiKit.Dp(6) });
+                var gameIcon = new GameIconView(this, GameCatalog.IconKeyFor(first.Game, first.GameKey), 40);
+                head.AddView(gameIcon, new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { RightMargin = UiKit.Dp(11) });
                 var gameKey = ActivityGameKey(first);
                 var repeatedGame = !renderedGames.Add(gameKey);
-                head.AddView(UiKit.Text(this, repeatedGame ? first.Game + " · 即将开始" : first.Game, 12f, Palette.Text, bold: true));
+                var gameTitle = UiKit.Text(this, repeatedGame ? first.Game + " · 即将开始" : first.Game, 14.5f, Palette.Text, bold: true);
+                gameTitle.SetLineSpacing(0f, 1.22f);
+                head.AddView(gameTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
                 section.AddView(head);
 
                 foreach (var (snapshot, banner) in group)

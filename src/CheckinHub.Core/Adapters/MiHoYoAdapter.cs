@@ -40,6 +40,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     private const string MiscVerifyVerificationUrl = BbsBase + "/misc/api/verifyVerification";
     private const string MiscBbsVersion = "2.121.0";
 
+    // 一次手动签到里，连续提交社区打卡/游戏签到之间留出间隔；遇到安全验证立即停止后续提交，不自动重试。
+    private const int SignWriteSpacingMs = 900;
+
     private static readonly TimeSpan NoteChallengeReuseWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan NoteVerifiedSuppressWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan NotePromptCooldown = TimeSpan.FromMinutes(3);
@@ -781,15 +784,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             .ToList();
 
         // 第一步：米游社社区签到（每个已选游戏的社区版块各一次）
+        var verificationBlocked = false;
+        var writeRequests = 0;
         var bbsGames = selectedGames.Where(g => !string.IsNullOrEmpty(g.BbsId)).ToList();
         if (bbsGames.Count > 0)
         {
             var bbsCookie = BuildBbsCookie(account, cookie);
             var stoken = Pick(ParseCookie(bbsCookie), "stoken_v2", "stoken");
             var pointsBefore = await ReadBbsPointsAsync(bbsCookie, deviceId, deviceFp, cancellationToken);
-            var results = new List<(GameDef Game, bool Ok, bool Already, string Message, string Rewards)>();
+            var results = new List<(GameDef Game, bool Ok, bool Already, string Message, string Rewards, bool NeedsVerify)>();
 
-            async Task<(bool Ok, bool Already, string Message, string Rewards)> TryBbsSignAsync(GameDef game)
+            async Task<(bool Ok, bool Already, string Message, string Rewards, bool NeedsVerify)> TryBbsSignAsync(GameDef game)
             {
                 try
                 {
@@ -797,20 +802,36 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     return await BbsSignAsync(bbsCookie, game.BbsId, stoken, deviceId, deviceFp,
                         anySucceeded, cancellationToken);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
-                    return (false, false, $"社区签到请求失败：{ex.Message}", string.Empty);
+                    return (false, false, $"社区签到请求失败：{ex.Message}", string.Empty, false);
                 }
             }
 
-            // 每个已选游戏的社区版块独立签到、独立报告结果，不因某个版块的返回码推断其它版块状态。
+            // 每个已选游戏的社区版块独立判断；只有尚未提交的后续版块会被熔断，已完成/已签到的结果保留。
             foreach (var game in bbsGames)
             {
+                if (verificationBlocked)
+                {
+                    results.Add((game, false, false,
+                        "未完成 · 未自动尝试：本账号前面的版块已触发安全验证，为避免继续提交加重风控，本次未请求此版块。请先在米游社 App 完成验证并手动签到。",
+                        string.Empty, false));
+                    continue;
+                }
+                if (writeRequests > 0)
+                    await Task.Delay(SignWriteSpacingMs, cancellationToken).ConfigureAwait(false);
+                writeRequests++;
                 var result = await TryBbsSignAsync(game);
-                results.Add((game, result.Ok, result.Already, result.Message, result.Rewards));
+                results.Add((game, result.Ok, result.Already, result.Message, result.Rewards, result.NeedsVerify));
+                if (result.NeedsVerify)
+                    verificationBlocked = true;
             }
 
-            if (pointsBefore.HasValue && results.Any(r => r.Ok && !r.Already))
+            if (pointsBefore.HasValue && results.Any(r => r.Ok && !r.Already) && !verificationBlocked)
             {
                 var pointsAfter = await ReadBbsPointsAsync(bbsCookie, deviceId, deviceFp, cancellationToken);
                 if (pointsAfter.HasValue && pointsAfter.Value > pointsBefore.Value)
@@ -823,14 +844,14 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                         var rewardText = first.Rewards.Length > 0
                             ? $"{first.Rewards}、米游币 ×{delta}"
                             : $"米游币 ×{delta}";
-                        results[firstIndex] = (first.Game, first.Ok, first.Already, first.Message, rewardText);
+                        results[firstIndex] = (first.Game, first.Ok, first.Already, first.Message, rewardText, first.NeedsVerify);
                     }
                 }
             }
 
             foreach (var result in results)
                 outcomes.Add(Outcome(account, "社区签到", result.Game.Name, string.Empty,
-                    result.Ok, result.Already, result.Message, result.Rewards));
+                    result.Ok, result.Already, result.Message, result.Rewards, needsVerification: result.NeedsVerify));
         }
 
         // 第二步：游戏签到福利
@@ -858,10 +879,20 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
             if (info.RetCode != 0)
             {
-                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    IsAuthError(info.RetCode)
-                        ? "登录状态已过期，需要重新登录"
-                        : $"查询签到状态失败：{Describe(info)}"));
+                if (info.RetCode is 1034 or 10035)
+                {
+                    verificationBlocked = true;
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                        $"未完成 · 需要安全验证：查询游戏签到状态时被拦截（retcode {info.RetCode}），无法确认今日状态。请先在米游社 App 完成验证，再回来刷新或手动签到。",
+                        needsVerification: true));
+                }
+                else
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                        IsAuthError(info.RetCode)
+                            ? "未完成 · 登录状态已过期，需要重新登录"
+                            : $"未完成 · 查询签到状态失败：{Describe(info)}"));
+                }
                 continue;
             }
 
@@ -877,17 +908,29 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
             if (isSign)
             {
-                // 已签到：awards 下标 = 本月第 N 天 - 1（与 MihoyoBBSTools 的 sign_days - 1 一致）
-                var reward = total > 0
+                // 只有便笺/签到状态接口明确返回 is_sign=true 才算已签到；奖励日历只作排期预览，绝不参与成功判定。
+                // awards 下标 = 本月第 N 天 - 1（与 MihoyoBBSTools 的 sign_days - 1 一致）。
+                var reward = !verificationBlocked && total > 0
                     ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
                     : string.Empty;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true,
-                    "游戏签到：今日已签到",
+                    "游戏签到：服务端确认今日已签到",
                     rewards: reward,
-                    progress: total > 0 ? $"本月第 {total} 天" : string.Empty));
+                    progress: total > 0 ? $"本月第 {total} 天" : string.Empty,
+                    rewardIsCalendar: reward.Length > 0));
                 continue;
             }
 
+            if (verificationBlocked)
+            {
+                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                    "未完成 · 未自动尝试：本账号前面的步骤已要求安全验证，本次未再提交游戏签到。请先在米游社 App 完成验证并手动签到。"));
+                continue;
+            }
+
+            if (writeRequests > 0)
+                await Task.Delay(SignWriteSpacingMs, cancellationToken).ConfigureAwait(false);
+            writeRequests++;
             var sign = await LunaAsync(
                 HttpMethod.Post, game, "sign", string.Empty,
                 new SignBody(game.ActId, role.Region, role.Uid), cookie, deviceId, deviceFp, cancellationToken);
@@ -895,26 +938,39 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             if (sign.RetCode == 0)
             {
                 var signData = sign.Json?["data"];
-                // 米游社游戏签到：retcode==0 且 data.success==1 表示触发验证码/风控（未签到成功），
-                // 只有 data.success==0 才是真的签到成功（见 MihoyoBBSTools gamecheckin.py）。
-                if (ReadBool(signData?["success"]))
+                // 米游社游戏签到：retcode==0 且 data.success 为真（通常是数字 1，也可能是布尔 true）
+                // 表示触发验证码/风控，本次没有签到成功。v1.0.23 修复：旧 ReadBool 只认同 bool/字符串 true，
+                // 数字 1 被误读成 false，导致风控未完成被显示为“成功”并附上奖励日历里的道具。
+                // 只有明确识别为 false/0 才可记为成功；缺失或未知标记必须报告无法确认，不能默认为成功。
+                var challengeMarker = ReadOptionalBool(signData?["success"]);
+                if (challengeMarker == true)
                 {
+                    verificationBlocked = true;
                     outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                        "游戏签到触发验证码/风控（success=1），今日未完成签到，请到米游社 App 手动签到"));
+                        "未完成 · 需要安全验证：米游社要求完成验证码/人机校验，本次没有签到成功。请先在米游社 App 完成验证并手动签到。",
+                        needsVerification: true));
                 }
-                else
+                else if (challengeMarker == false)
                 {
                     var reward = ReadReward(signData);
+                    var rewardFromCalendar = false;
                     if (reward.Length == 0 && total > 0)
                     {
-                        // 新签到成功：今天对应的奖励下标 = 签到前的累计天数
+                        // 仅作今日排期预告；真正奖励明细只认本次 sign 响应直接给出的内容。
                         reward = await TodayGameRewardAsync(game, total, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+                        rewardFromCalendar = reward.Length > 0;
                     }
 
                     outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, false,
                         "游戏签到成功",
                         rewards: reward,
-                        progress: total > 0 ? $"本月第 {total + 1} 天" : string.Empty));
+                        progress: total > 0 ? $"本月第 {total + 1} 天" : string.Empty,
+                        rewardIsCalendar: rewardFromCalendar));
+                }
+                else
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
+                        "未完成 · 无法确认签到成功：服务端响应缺少可识别的 success 标记，本次不计为成功。请到米游社或游戏内核对是否已领取。"));
                 }
             }
             else if (sign.RetCode == -5003 || LooksAlreadySigned(sign.Message))
@@ -923,29 +979,34 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
                     : string.Empty;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true,
-                    "游戏签到：今日已签到",
+                    "游戏签到：服务端确认今日已签到",
                     rewards: reward,
-                    progress: total > 0 ? $"本月第 {total} 天" : string.Empty));
+                    progress: total > 0 ? $"本月第 {total} 天" : string.Empty,
+                    rewardIsCalendar: reward.Length > 0));
             }
             else if (IsAuthError(sign.RetCode))
             {
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    "登录状态已过期，需要重新登录"));
+                    "未完成 · 登录状态已过期，需要重新登录后再签到"));
             }
             else if (sign.Json?["data"]?["gt"] != null || sign.Json?["data"]?["challenge"] != null)
             {
+                verificationBlocked = true;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    "签到需要验证码/风控验证，暂不支持自动通过"));
+                    "未完成 · 需要安全验证：服务端返回了验证码/风控挑战，本次没有签到成功。请先在米游社 App 完成验证并手动签到。",
+                    needsVerification: true));
             }
-            else if (sign.RetCode == 1034)
+            else if (sign.RetCode is 1034 or 10035)
             {
+                verificationBlocked = true;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    $"触发风控限制：{Describe(sign)}"));
+                    $"未完成 · 需要安全验证：米游社拦截了本次游戏签到（retcode {sign.RetCode}）。请先在米游社 App 完成验证并手动签到。",
+                    needsVerification: true));
             }
             else
             {
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    $"签到失败：{Describe(sign)}"));
+                    $"未完成 · 游戏签到失败：{Describe(sign)}"));
             }
         }
 
@@ -3338,7 +3399,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     }
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
-        bool success, bool already, string message, string rewards = "", string progress = "") => new()
+        bool success, bool already, string message, string rewards = "", string progress = "",
+        bool needsVerification = false, bool rewardIsCalendar = false) => new()
     {
         AccountId = account.Id,
         Community = Community,
@@ -3348,8 +3410,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         Role = role,
         Success = success,
         AlreadySigned = already,
+        RequiresVerification = !success && needsVerification,
         Message = message,
         Rewards = rewards,
+        RewardIsCalendar = rewardIsCalendar,
         Progress = progress,
     };
 
@@ -3499,7 +3563,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         };
     }
 
-    private async Task<(bool ok, bool already, string message, string rewards)> BbsSignAsync(
+    private async Task<(bool ok, bool already, string message, string rewards, bool needsVerification)> BbsSignAsync(
         string cookie, string gids, string stoken, string deviceId, string deviceFp,
         bool anyBoardSucceeded, CancellationToken cancellationToken)
     {
@@ -3513,23 +3577,23 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         if (code == 0)
         {
             var reward = ReadReward(response.Json?["data"]);
-            return (true, false, "社区签到成功", reward);
+            return (true, false, "社区签到成功", reward, false);
         }
         if (code == 1008 || code == -5003 || LooksAlreadySigned(msg))
-            return (true, true, "今日已打卡", string.Empty);
+            return (true, true, "服务端确认今日已签到", string.Empty, false);
         if (IsAuthError(code))
         {
             // 只按本次真实返回码报告本版块未完成，不推断其它版块，也不把鉴权失败一律归因于缺少 stoken。
             var detail = string.IsNullOrEmpty(msg) ? $"retcode {code}" : $"{msg}（retcode {code}）";
             if (string.IsNullOrEmpty(stoken))
-                return (false, false, $"本版块社区签到未完成：{detail}；可重新登录获取完整社区凭据后再试", string.Empty);
+                return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；可重新登录获取完整社区凭据后再试", string.Empty, false);
             if (anyBoardSucceeded)
-                return (false, false, $"本版块社区签到未完成：{detail}；其余已完成版块与游戏签到不受影响", string.Empty);
-            return (false, false, $"本版块社区签到未完成：{detail}；游戏签到不受影响", string.Empty);
+                return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；此前已成功/已签到的版块仍有效", string.Empty, false);
+            return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；可稍后重试", string.Empty, false);
         }
-        if (code == 1034)
-            return (false, false, $"触发风控/人机验证（1034）：{msg}，请在米游社 App 中手动完成签到或验证", string.Empty);
-        return (false, false, $"社区签到失败：{(string.IsNullOrEmpty(msg) ? $"HTTP {response.StatusCode}" : msg)}（{code}）", string.Empty);
+        if (code is 1034 or 10035)
+            return (false, false, $"未完成 · 需要安全验证：米游社拦截了本版块社区签到（retcode {code}）。请先在米游社 App 完成弹出的验证，再回来手动重试；本次不会自动重试或继续提交后续版块。", string.Empty, true);
+        return (false, false, $"未完成 · 社区签到失败：{(string.IsNullOrEmpty(msg) ? $"HTTP {response.StatusCode}" : msg)}（{code}）", string.Empty, false);
     }
 
     private static string BuildBbsCookie(AccountRecord account, string cookie)
@@ -4025,19 +4089,39 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         }
     }
 
-    private static bool ReadBool(JsonNode? node)
+    /// <summary>读取布尔语义；明确返回 null 表示字段缺失或值无法识别，调用方不能把它当成 false（未触发）。</summary>
+    private static bool? ReadOptionalBool(JsonNode? node)
     {
         if (node == null)
-            return false;
+            return null;
         try
         {
-            return node.GetValue<bool>();
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue<bool>(out var boolValue))
+                    return boolValue;
+                if (value.TryGetValue<int>(out var intValue))
+                    return intValue != 0;
+                if (value.TryGetValue<long>(out var longValue))
+                    return longValue != 0;
+                if (value.TryGetValue<double>(out var doubleValue))
+                    return Math.Abs(doubleValue) > double.Epsilon;
+                if (value.TryGetValue<string>(out var textValue))
+                {
+                    var normalized = textValue.Trim();
+                    if (normalized.Equals("true", StringComparison.OrdinalIgnoreCase) || normalized == "1") return true;
+                    if (normalized.Equals("false", StringComparison.OrdinalIgnoreCase) || normalized == "0") return false;
+                }
+            }
         }
         catch
         {
-            return node.ToString() is "true" or "True";
+            // 非标量或无法转换的值由调用方按未知处理。
         }
+        return null;
     }
+
+    private static bool ReadBool(JsonNode? node) => ReadOptionalBool(node) ?? false;
 
     private static int ReadInt(JsonNode? node)
     {

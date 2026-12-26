@@ -123,7 +123,8 @@ public partial class MainActivity : Activity
     private string _themeMode = "light";
     private string _roleLayout = "a";
     private bool _hapticsEnabled = true;
-    private bool _autoUpdateEnabled = true;
+    private bool _autoUpdateEnabled;
+    private const int PrefSchemaCurrent = 2;
     private bool _entranceAnimate;
     private bool _lowRamDevice;
     private bool _memoryPressure;
@@ -156,7 +157,18 @@ public partial class MainActivity : Activity
         _hapticsEnabled = _prefs.GetBoolean("haptics", true);
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
         _showUnopenedActivities = _prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
-        _autoUpdateEnabled = _prefs.GetBoolean("auto_update", true);
+        // 1.0.22 及更早版本默认开启且每次保存都会把 true 写回。schema<2 时执行一次迁移，
+        // 尊重用户本次升级后的主动选择：之后只在用户自己打开设置开关时启用。
+        var prefSchema = _prefs.GetInt("pref_schema", 0);
+        if (prefSchema < PrefSchemaCurrent)
+        {
+            _autoUpdateEnabled = false;
+            _prefs.Edit()!.PutBoolean("auto_update", false)!.PutInt("pref_schema", PrefSchemaCurrent)!.Apply();
+        }
+        else
+        {
+            _autoUpdateEnabled = _prefs.GetBoolean("auto_update", false);
+        }
         RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
         // 按反馈要求：重启后固定进入总览，不沿用上次停留的页面。
@@ -917,6 +929,7 @@ public partial class MainActivity : Activity
             .PutBoolean("completion_notice", _completionNotice)!
             .PutBoolean(ProgressVisibility.PreferenceKey, _showUnopenedActivities)!
             .PutBoolean("auto_update", _autoUpdateEnabled)!
+            .PutInt("pref_schema", PrefSchemaCurrent)!
             .PutString("theme", _themeMode)!
             .PutString("role_layout", _roleLayout)!
             .PutString("page", _page.ToString())!

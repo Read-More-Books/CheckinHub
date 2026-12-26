@@ -98,7 +98,11 @@ public sealed class AccountRecord
 
 public sealed class AppSettings
 {
+    /// <summary>启动后自动开始签到。默认关闭；只有用户主动开启才执行。</summary>
     public bool AutoCheckinOnStartup { get; set; }
+
+    /// <summary>v1.0.23 起一次性关闭旧版沿用的自动启动签到；完成后记住用户之后主动选择的值。</summary>
+    public bool AutoStartDefaultsMigrated { get; set; }
 
     public string DeviceId { get; set; } = string.Empty;
 }
@@ -192,10 +196,16 @@ public sealed class CheckinOutcome
 
     public bool AlreadySigned { get; init; }
 
+    /// <summary>服务端明确要求人机/安全验证；此时本次操作没有完成，不能当作成功或普通网络失败。</summary>
+    public bool RequiresVerification { get; init; }
+
     public string Message { get; init; } = string.Empty;
 
-    /// <summary>本次获得的奖励明细（道具名称 ×数量、通宝等）；接口未提供时为空。</summary>
+    /// <summary>奖励信息（道具名称 ×数量、通宝等）。是否只是奖励日历排期见 RewardIsCalendar；为空表示接口未提供。</summary>
     public string Rewards { get; init; } = string.Empty;
+
+    /// <summary>Rewards 来自公开奖励日历的当日排期，不是服务端对本次已发放/已领取奖励的确认。</summary>
+    public bool RewardIsCalendar { get; init; }
 
     /// <summary>签到进度（如本月第 N 天、累计签到 N 天）；接口未提供时为空。</summary>
     public string Progress { get; init; } = string.Empty;

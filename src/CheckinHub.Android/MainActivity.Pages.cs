@@ -649,15 +649,15 @@ public partial class MainActivity
         {
             var pill = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             pill.SetGravity(GravityFlags.CenterVertical);
-            pill.SetPadding(UiKit.Dp(5), 0, UiKit.Dp(9), 0);
+            pill.SetPadding(UiKit.Dp(6), 0, UiKit.Dp(11), 0);
             pill.Background = UiKit.RoundRect(Palette.Surface, 999, Palette.Line, 1);
-            pill.AddView(new GameIconView(this, game.IconKey, 16));
-            var name = UiKit.Text(this, game.Name, 10.5f, Palette.Text2);
-            name.SetPadding(UiKit.Dp(5), 0, 0, 0);
+            pill.AddView(new GameIconView(this, game.IconKey, 24), new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)));
+            var name = UiKit.Text(this, game.Name, 11.5f, Palette.Text2);
+            name.SetPadding(UiKit.Dp(6), 0, 0, 0);
             pill.AddView(name);
-            var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(28));
-            lp.RightMargin = UiKit.Dp(5);
-            lp.BottomMargin = UiKit.Dp(5);
+            var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(36));
+            lp.RightMargin = UiKit.Dp(6);
+            lp.BottomMargin = UiKit.Dp(6);
             pill.LayoutParameters = lp;
             flow.AddView(pill);
         }
@@ -778,7 +778,7 @@ public partial class MainActivity
                 _filterTransition = true;
                 RenderPage();
             }),
-            BuildFilterChipSmall("只看失败", _recordFilterFailed, () =>
+            BuildFilterChipSmall("只看未完成", _recordFilterFailed, () =>
             {
                 _recordFilterFailed = true;
                 _filterTransition = true;
@@ -804,7 +804,7 @@ public partial class MainActivity
                 _filterTransition = true;
                 RenderPage();
             }));
-            var failedChip = BuildFilterChipSmall("只看失败", _recordFilterFailed, () =>
+            var failedChip = BuildFilterChipSmall("只看未完成", _recordFilterFailed, () =>
             {
                 _recordFilterFailed = true;
                 _filterTransition = true;
@@ -828,8 +828,8 @@ public partial class MainActivity
         {
             var empty = UiKit.GlassPanel(this);
             empty.AddView(BuildEmptyState(Resource.Drawable.ic_history, Palette.Text4,
-                _recordFilterFailed ? "没有失败记录" : "还没有签到记录",
-                _recordFilterFailed ? "最近 90 天的签到运行里没有失败项。" : "完成一次签到后，结果会保存在这里。", 180));
+                _recordFilterFailed ? "没有未完成记录" : "还没有签到记录",
+                _recordFilterFailed ? "最近 90 天的签到运行里没有未完成项。" : "完成一次签到后，结果会保存在这里。", 180));
             AddWithTopMargin(content, empty, 12);
             return;
         }
@@ -862,10 +862,12 @@ public partial class MainActivity
                 head.AddView(scope);
                 var sp = new View(this);
                 head.AddView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-                var failed = run.Outcomes.Count(o => !o.Success);
-                if (failed > 0)
+                var unfinishedRows = run.Outcomes.Where(o => !o.Success).ToList();
+                if (unfinishedRows.Count > 0)
                 {
-                    var badge = BuildBadge($"{failed} 失败", false, Palette.Danger);
+                    var allPendingVerification = unfinishedRows.All(o => o.RequiresVerification);
+                    var badge = BuildBadge(allPendingVerification ? $"{unfinishedRows.Count} 项待验证" : $"{unfinishedRows.Count} 项未完成",
+                        false, allPendingVerification ? Palette.Warning : Palette.Danger);
                     head.AddView(badge);
                 }
 
@@ -911,14 +913,16 @@ public partial class MainActivity
     private void ExportHistory()
     {
         var builder = new StringBuilder();
-        builder.AppendLine("时间,账号,社区,步骤,游戏,角色,结果,说明,奖励明细,进度");
+        builder.AppendLine("时间,账号,社区,步骤,游戏,角色,结果,说明,奖励信息,进度");
         var hasRows = false;
         foreach (var run in _history.Runs)
         {
             foreach (var o in run.Outcomes)
             {
                 hasRows = true;
-                var result = !o.Success ? "失败" : o.AlreadySigned ? "已签到" : "成功";
+                var result = !o.Success ? (o.RequiresVerification ? "未完成（待安全验证）" : "未完成") : o.AlreadySigned ? "已完成（已签到）" : "已完成（本次成功）";
+                var calendarOnly = o.RewardIsCalendar || (o.AlreadySigned && o.Community == Community.MiHoYo);
+                var rewardCell = string.IsNullOrWhiteSpace(o.Rewards) ? string.Empty : calendarOnly ? "[奖励日历排期预览，非本次领取凭证] " + o.Rewards : o.Rewards;
                 builder.AppendLine(string.Join(",",
                     Csv(o.Time.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")),
                     Csv(o.AccountName),
@@ -928,7 +932,7 @@ public partial class MainActivity
                     Csv(o.Role),
                     Csv(result),
                     Csv(o.Message),
-                    Csv(o.Rewards),
+                    Csv(rewardCell),
                     Csv(o.Progress)));
             }
         }
@@ -1067,7 +1071,7 @@ public partial class MainActivity
             SetStatus($"启动时自动签到已{(_profile.Settings.AutoCheckinOnStartup ? "开启" : "关闭")}");
             UpdateStatusBar();
         };
-        AddSettingRow(signGroup, "启动时自动签到", "打开应用后自动签到已选角色。", autoSwitch);
+        AddSettingRow(signGroup, "启动时自动签到", "默认关闭。开启后，每次打开应用会自动签到已选角色。", autoSwitch);
         AddSettingRow(signGroup, "启动时校验登录状态", "打开应用时刷新登录状态。", BuildBadge("始终开启", true));
         var noticeSwitch = new ToggleSwitch(this);
         noticeSwitch.SetMotion(_motionEnabled);
@@ -1171,7 +1175,7 @@ public partial class MainActivity
             SetStatus($"自动检查更新已{(_autoUpdateEnabled ? "开启" : "关闭")}");
             UpdateStatusBar();
         };
-        AddSettingRow(updateGroup, "自动检查更新", "启动时检查新版本。", updateSwitch);
+        AddSettingRow(updateGroup, "自动检查更新", "默认关闭。开启后，启动时检查新版本。", updateSwitch);
         var wifiSwitch = new ToggleSwitch(this);
         wifiSwitch.SetMotion(_motionEnabled);
         wifiSwitch.SetOn(ReminderPrefs.UpdateWifiOnly(this));

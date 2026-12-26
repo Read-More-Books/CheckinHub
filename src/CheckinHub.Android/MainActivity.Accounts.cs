@@ -80,10 +80,10 @@ public partial class MainActivity
                 BottomMargin = UiKit.Dp(6),
             };
             row.LayoutParameters = lp;
-            row.AddView(new CommunityIconView(this, community, 26));
+            row.AddView(new CommunityIconView(this, community, 34), new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34)));
             var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            col.SetPadding(UiKit.Dp(9), 0, 0, 0);
-            col.AddView(UiKit.Text(this, $"添加{community.DisplayName()}账号", 12.5f, Palette.Text, bold: true));
+            col.SetPadding(UiKit.Dp(10), 0, 0, 0);
+            col.AddView(UiKit.Text(this, $"添加{community.DisplayName()}账号", 13.5f, Palette.Text, bold: true));
             col.AddView(UiKit.Text(this, community.Subtitle(), 10f, Palette.Text3));
             row.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             row.AddView(UiKit.Icon(this, Resource.Drawable.ic_arrow_right, 16, Palette.Text3));
@@ -149,7 +149,7 @@ public partial class MainActivity
         }
 
         parent.AddView(chevronWrap);
-        parent.AddView(new CommunityIconView(this, account.Community, 24));
+        parent.AddView(new CommunityIconView(this, account.Community, 32), new LinearLayout.LayoutParams(UiKit.Dp(32), UiKit.Dp(32)));
 
         var info = new LinearLayout(this) { Orientation = Orientation.Vertical };
         info.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(6), 0);
@@ -787,9 +787,9 @@ public partial class MainActivity
                 parentCheck.SetMotion(_motionEnabled);
                 gameRow.AddView(parentCheck);
                 var iconKey = GameCatalog.IconKeyFor(roles[0].Game, roles[0].GameKey);
-                gameRow.AddView(new GameIconView(this, iconKey, 20));
-                var gname = UiKit.Text(this, gameName, 12.5f, Palette.Text, bold: true);
-                gname.SetPadding(UiKit.Dp(7), 0, 0, 0);
+                gameRow.AddView(new GameIconView(this, iconKey, 38), new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { LeftMargin = UiKit.Dp(4) });
+                var gname = UiKit.Text(this, gameName, 14f, Palette.Text, bold: true);
+                gname.SetPadding(UiKit.Dp(9), 0, 0, 0);
                 gameRow.AddView(gname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
                 var countView = UiKit.Text(this, string.Empty, 10f, Palette.Text3, mono: true);
                 gameRow.AddView(countView);
@@ -798,7 +798,8 @@ public partial class MainActivity
                 foreach (var role in roles)
                 {
                     var roleRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
-                    roleRow.SetPadding(UiKit.Dp(32), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
+                    // 与 38 dp 游戏图标右缘自然对齐；角色/区服仍各占自己的行。
+                    roleRow.SetPadding(UiKit.Dp(66), UiKit.Dp(4), UiKit.Dp(8), UiKit.Dp(4));
                     var roleName = string.IsNullOrWhiteSpace(role.Name) ? "角色" : role.Name;
                     roleRow.AddView(Hierarchy.Truncate(UiKit.Text(this, roleName, 11.5f, Palette.Text)),
                         new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
