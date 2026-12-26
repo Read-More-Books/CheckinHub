@@ -61,4 +61,8 @@ v2.0.01 在 `gameKey == "hsr"` 的补图前先核对官方 Wiki 当期单池事�
 
 ## 6. 发布记录（桌面匿名回验，不是真机验收）
 
-__
+- **发布源码**：功能提交 `22a94ca1b39062141088152446d1e19a7a026746` 已推 GitHub main / Gitee master；annotated tag `v2.0.01` 对象 `58478f125a0b71e0059618ad26c4c1b0da61a091` 指向该提交并推两端。
+- **Gitee 主源**：Release **1519728**（非预发行，tag v2.0.01，target `22a94ca…`），上传回执 APK 附件 id **4372650**、大小 **22,590,173 bytes**；清单附件 id **4372651**、大小 **225 bytes**。匿名 `/releases/latest` 读回 v2.0.01 并列出 API 附件、APK、完整性清单与自动源码归档；公开直链 <https://gitee.com/whyatt/checkin-hub/releases/download/v2.0.01/CheckinHub-2.0.01.apk>。
+- **GitHub 镜像**：Release **498358609**（非草稿、非预发行、latest，tag v2.0.01），APK asset id **946183328**（state uploaded，size 22,590,173，API digest `sha256:d8936b2e3551b67948d9f0aee8c52cef15c579f5bef6af7bbf6a9f4ea32883d7`）；清单 asset id **946183331**（size 225，state uploaded）。公开直链 <https://github.com/Read-More-Books/CheckinHub/releases/download/v2.0.01/CheckinHub-2.0.01.apk>。
+- **桌面匿名回下载实测**：Gitee APK HTTP 200，TTFB **1.074776 s**，总 **11.905389 s**，约 **1,897,475 B/s（约 1.81 MiB/s）**；GitHub APK HTTP 200，TTFB **2.907664 s**，总 **10.168891 s**，约 **2,221,498 B/s（约 2.12 MiB/s）**。两端回下载均 **22,590,173 bytes**、SHA-256 `d8936b2e3551b67948d9f0aee8c52cef15c579f5bef6af7bbf6a9f4ea32883d7`，与本机归档逐字节一致（单次桌面观测，不代表所有网络/真机下载速度）。
+- **清单匿名回验**：Gitee 与 GitHub 回下载均 HTTP 200、**225 bytes**、SHA-256 `b127323d8749a964cc2039d5dfbd7690c7dc3c4304daec0a24520c53c6c3e37b`，与本地清单逐字节一致；解析绑定 `version==2.0.01 / tag==v2.0.01 / versionCode==33 / apk==CheckinHub-2.0.01.apk / size==22590173 / sha256==d893…83d7` 全部为真。发布文档随后以独立文档提交入库并同步两端 Release 说明；APK 本身不再改动。以上是桌面网络与文件校验，不是真机验收。
