@@ -19,8 +19,6 @@ public partial class MainActivity
 
     private bool AutoRefreshOnOpenEnabled() => ReminderPrefs.AutoRefreshOnOpen(this);
 
-    private bool AutoRefreshOnResumeEnabled() => ReminderPrefs.AutoRefreshOnResume(this);
-
     private void OnAppForegroundForReminders()
     {
         try
@@ -284,18 +282,9 @@ public partial class MainActivity
             ReminderPrefs.SaveBool(this, ReminderPrefs.KeyAutoRefreshOpen, openSwitch.IsOn);
             SetStatus($"打开应用自动刷新已{(openSwitch.IsOn ? "开启" : "关闭")}");
         };
-        AddSettingRow(group, "打开 App 自动刷新", "启动时自动刷新资源与活动。", openSwitch);
+        AddSettingRow(group, "打开 App 自动刷新", "仅当前页展示数据时，启动刷新该页可见的已勾选角色；不含战绩、不因回前台触发。", openSwitch);
 
-        var resumeSwitch = new ToggleSwitch(this);
-        resumeSwitch.SetMotion(_motionEnabled);
-        resumeSwitch.SetOn(ReminderPrefs.AutoRefreshOnResume(this));
-        resumeSwitch.Toggled += (_, _) =>
-        {
-            ReminderPrefs.SaveBool(this, ReminderPrefs.KeyAutoRefreshResume, resumeSwitch.IsOn);
-            SetStatus($"回前台自动刷新已{(resumeSwitch.IsOn ? "开启" : "关闭")}");
-        };
-        AddSettingRow(group, "回前台自动刷新", "回到应用时刷新；缓存有效期内跳过。", resumeSwitch);
-
+        // 「回前台自动刷新」已删除：不保留开关，不在任何生命周期入口发请求。旧偏好由默认迁移永久关闭。
         var bgSwitch = new ToggleSwitch(this);
         bgSwitch.SetMotion(_motionEnabled);
         bgSwitch.SetOn(ReminderPrefs.BackgroundRefreshEnabled(this));
@@ -303,9 +292,14 @@ public partial class MainActivity
         {
             ReminderPrefs.SaveBool(this, ReminderPrefs.KeyBgRefreshEnabled, bgSwitch.IsOn);
             StaminaReminderScheduler.Reschedule(this);
-            SetStatus($"后台刷新已{(bgSwitch.IsOn ? "开启" : "关闭")}");
+            var anyReminder = ReminderPrefs.StaminaReminderEnabled(this) || ReminderPrefs.ActivityReminderEnabled(this);
+            SetStatus(!bgSwitch.IsOn
+                ? "后台刷新已关闭，已有提醒不会在后台定时检查"
+                : anyReminder
+                    ? "后台刷新已开启：只查已勾选角色，验证/登录冷却账号会跳过"
+                    : "后台刷新已开启，还需主动开启满体提醒或活动提醒才会定时运行");
         };
-        AddSettingRow(group, "后台刷新", "按周期在后台检查体力和活动。", bgSwitch);
+        AddSettingRow(group, "后台刷新", "默认关闭；只在后台查询已勾选账号与角色。主动开启提醒时会一并打开。", bgSwitch);
 
         // 后台周期：预设 + 自定义时分
         var currentCycle = ReminderPrefs.CycleMinutes(this);
@@ -359,7 +353,7 @@ public partial class MainActivity
         var saveLp = new LinearLayout.LayoutParams(UiKit.Dp(58), UiKit.Dp(32)) { LeftMargin = UiKit.Dp(8) };
         customCycleRow.AddView(cycleSave, saveLp);
         cycleContent.AddView(customCycleRow);
-        AddSettingContent(group, "后台周期", "默认 6 小时；系统省电时可能延迟，最短 15 分钟。", cycleContent);
+        AddSettingContent(group, "后台周期", "默认 6 小时，仅后台刷新与提醒同时开启时生效；系统可能延迟，最短 15 分钟。", cycleContent);
 
         // 缓存有效期
         var cache = ReminderPrefs.InfoCacheMinutes(this);
@@ -373,7 +367,7 @@ public partial class MainActivity
             SetStatus($"缓存有效期已设为 {p.Label}");
             RenderPage();
         }))).ToList());
-        AddSettingContent(group, "缓存有效期", "有效期内重复进入不重复刷新。", cacheContent);
+        AddSettingContent(group, "缓存有效期", "按账号记录各自成功时间；有效期内启动不重复取资源。资源与战绩是独立缓存、分别手动刷新。", cacheContent);
         return group;
     }
 
@@ -390,13 +384,15 @@ public partial class MainActivity
         staminaSwitch.SetOn(ReminderPrefs.StaminaReminderEnabled(this));
         staminaSwitch.Toggled += (_, _) =>
         {
-            ReminderPrefs.SaveBool(this, ReminderPrefs.KeyStaminaReminderEnabled, staminaSwitch.IsOn);
+            var openedBackground = ReminderPrefs.EnableReminderWithBackground(this, ReminderPrefs.KeyStaminaReminderEnabled, staminaSwitch.IsOn);
             StaminaReminderScheduler.Reschedule(this);
-            SetStatus($"满体提醒已{(staminaSwitch.IsOn ? "开启" : "关闭")}");
+            SetStatus(staminaSwitch.IsOn
+                ? openedBackground ? "满体提醒已开启，并已主动打开后台刷新；只查已勾选角色" : "满体提醒已开启"
+                : "满体提醒已关闭");
             if (staminaSwitch.IsOn)
                 EnsureNotificationPermissionOnEnable();
         };
-        AddSettingRow(group, "满体提醒", "体力将满或已满时提醒，默认提前 30 分钟。", staminaSwitch);
+        AddSettingRow(group, "满体提醒", "默认关闭；开启时一并打开后台刷新，只查已勾选角色并记录各账号状态。", staminaSwitch);
 
         // 提前提醒分钟
         var advance = ReminderPrefs.AdvanceMinutes(this);
@@ -471,13 +467,15 @@ public partial class MainActivity
         activitySwitch.SetOn(ReminderPrefs.ActivityReminderEnabled(this));
         activitySwitch.Toggled += (_, _) =>
         {
-            ReminderPrefs.SaveBool(this, ReminderPrefs.KeyActivityReminderEnabled, activitySwitch.IsOn);
+            var openedBackground = ReminderPrefs.EnableReminderWithBackground(this, ReminderPrefs.KeyActivityReminderEnabled, activitySwitch.IsOn);
             StaminaReminderScheduler.Reschedule(this);
-            SetStatus($"活动到期提醒已{(activitySwitch.IsOn ? "开启" : "关闭")}");
+            SetStatus(activitySwitch.IsOn
+                ? openedBackground ? "活动到期提醒已开启，并已主动打开后台刷新；只查已勾选角色" : "活动到期提醒已开启"
+                : "活动到期提醒已关闭");
             if (activitySwitch.IsOn)
                 EnsureNotificationPermissionOnEnable();
         };
-        AddSettingRow(group, "活动到期提醒", "活动临近结束时按提前天数提醒。", activitySwitch);
+        AddSettingRow(group, "活动到期提醒", "默认关闭；开启时一并打开后台刷新，只查已勾选角色并记录各账号状态。", activitySwitch);
 
         var mask = ReminderPrefs.ActivityLeadMask(this);
         var leadItems = new List<(string, bool, Action)>
@@ -561,7 +559,7 @@ public partial class MainActivity
             batteryGranted ? "已允许后台运行。" : "未开启时省电策略可能延后刷新。", batteryTrailing);
 
         var tip = UiKit.Text(this,
-            "后台周期最短 15 分钟；同一游戏每天最多 2 条通知；多个游戏同时满合并为一条。",
+            "后台刷新与提醒默认关闭，主动开启提醒时才会一并打开后台；周期最短 15 分钟。只查已勾选角色；网络失败与平台验证/限流分开记录，验证或登录冷却账号自动跳过。",
             10.5f, Palette.Text3);
         tip.SetLineSpacing(0, 1.4f);
         tip.SetPadding(UiKit.Dp(14), UiKit.Dp(8), UiKit.Dp(14), UiKit.Dp(12));

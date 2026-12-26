@@ -1438,7 +1438,6 @@ public partial class MainActivity
             "界面动效" => (Resource.Drawable.ic_motion, Palette.Violet),
             "触感反馈" => (Resource.Drawable.ic_vibrate, Palette.Violet),
             "打开 App 自动刷新" or "后台刷新" => (Resource.Drawable.ic_refresh, Palette.Sky),
-            "回前台自动刷新" => (Resource.Drawable.ic_history, Palette.Sky),
             "后台周期" => (Resource.Drawable.ic_history, Palette.Sky),
             "缓存有效期" => (Resource.Drawable.ic_lock, Palette.Sky),
             "满体提醒" or "体力已满通知" => (Resource.Drawable.ic_bolt, Palette.Warning),

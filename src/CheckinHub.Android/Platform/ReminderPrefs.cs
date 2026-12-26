@@ -30,6 +30,7 @@ public static class ReminderPrefs
     public const string KeyLastBgRefresh = "last_bg_refresh_ts";
     public const string KeyBgFailureCount = "bg_failure_count";
     public const string KeyScheduledInterval = "scheduled_interval_minutes";
+    public const string KeyDefaultsV32Migrated = "refresh_defaults_v32_migrated";
 
     public static ISharedPreferences Prefs(Context context)
         => context.GetSharedPreferences(PrefsName, FileCreationMode.Private)!;
@@ -42,15 +43,49 @@ public static class ReminderPrefs
 
     public static bool AutoRefreshOnOpen(Context c) => Prefs(c).GetBoolean(KeyAutoRefreshOpen, true);
 
-    public static bool AutoRefreshOnResume(Context c) => Prefs(c).GetBoolean(KeyAutoRefreshResume, true);
+    /// <summary>回前台自动刷新已删除；保留键只为把旧版本保存的 true 一次性关闭，永不参与调度。</summary>
+    public static bool AutoRefreshOnResume(Context c) => false;
 
-    public static bool BackgroundRefreshEnabled(Context c) => Prefs(c).GetBoolean(KeyBgRefreshEnabled, true);
+    /// <summary>后台周期刷新默认关闭；只有用户主动开启提醒（或显式打开后台刷新）才允许运行。</summary>
+    public static bool BackgroundRefreshEnabled(Context c) => Prefs(c).GetBoolean(KeyBgRefreshEnabled, false);
+
+    /// <summary>用户主动开启任一提醒时一并打开后台刷新；返回是否由本次操作打开了后台刷新。关闭提醒不会偷偷把刷新重新打开。</summary>
+    public static bool EnableReminderWithBackground(Context c, string reminderKey, bool on)
+    {
+        var prefs = Prefs(c);
+        var opened = false;
+        var editor = prefs.Edit()!;
+        editor.PutBoolean(reminderKey, on);
+        if (on && !prefs.GetBoolean(KeyBgRefreshEnabled, false))
+        {
+            editor.PutBoolean(KeyBgRefreshEnabled, true);
+            opened = true;
+        }
+        editor.Apply();
+        return opened;
+    }
+
+    /// <summary>一次性迁移：旧版的 true 可能是默认值而非用户选择。升级后提醒与后台刷新全部回到关闭，需用户重新主动开启。</summary>
+    public static void MigrateDefaultsV32(Context c)
+    {
+        var prefs = Prefs(c);
+        if (prefs.GetBoolean(KeyDefaultsV32Migrated, false))
+            return;
+        prefs.Edit()!
+            .PutBoolean(KeyBgRefreshEnabled, false)
+            .PutBoolean(KeyAutoRefreshResume, false)
+            .PutBoolean(KeyStaminaReminderEnabled, false)
+            .PutBoolean(KeyActivityReminderEnabled, false)
+            .PutInt(KeyScheduledInterval, 0)
+            .PutBoolean(KeyDefaultsV32Migrated, true)
+            .Apply();
+    }
 
     public static int CycleMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyStaminaCycleMinutes, 360), 15, 1440);
 
     public static int InfoCacheMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyInfoCacheMinutes, 5), 1, 1440);
 
-    public static bool StaminaReminderEnabled(Context c) => Prefs(c).GetBoolean(KeyStaminaReminderEnabled, true);
+    public static bool StaminaReminderEnabled(Context c) => Prefs(c).GetBoolean(KeyStaminaReminderEnabled, false);
 
     public static int AdvanceMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyStaminaAdvanceMinutes, 30), 5, 240);
 
@@ -60,7 +95,7 @@ public static class ReminderPrefs
 
     public static int QuietEndMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyQuietEnd, 8 * 60), 0, 1439);
 
-    public static bool ActivityReminderEnabled(Context c) => Prefs(c).GetBoolean(KeyActivityReminderEnabled, true);
+    public static bool ActivityReminderEnabled(Context c) => Prefs(c).GetBoolean(KeyActivityReminderEnabled, false);
 
     /// <summary>bit0=当天，bit1=1 天前，bit2=3 天前；默认全选。</summary>
     public static int ActivityLeadMask(Context c) => Prefs(c).GetInt(KeyActivityLeadMask, 7);

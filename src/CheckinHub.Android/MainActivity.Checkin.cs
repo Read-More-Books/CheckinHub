@@ -164,6 +164,7 @@ public partial class MainActivity
                 if (globalToken.IsCancellationRequested)
                     throw new OperationCanceledException(globalToken);
                 SetSession(account.Id, SessionPhase.Failed, "校验超时");
+                RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, false, "读取登录状态超时", DateTimeOffset.Now));
                 return (ValidationOutcome.Timeout, "登录态校验");
             }
 
@@ -182,11 +183,13 @@ public partial class MainActivity
                     account.Meta.Remove("roleError");
                 }
                 SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, true, false, null, DateTimeOffset.Now));
                 return (ValidationOutcome.LoggedIn, "登录态校验");
             }
 
             SetSession(account.Id, SessionPhase.Expired, "登录已过期");
             account.LastCheckinSummary = check.Message;
+            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, true, check.Message, DateTimeOffset.Now));
             return (ValidationOutcome.Expired, "登录态校验");
         }
         catch (OperationCanceledException) when (globalToken.IsCancellationRequested)
@@ -196,12 +199,14 @@ public partial class MainActivity
         catch (OperationCanceledException)
         {
             SetSession(account.Id, SessionPhase.Failed, "校验超时");
+            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, false, "读取登录状态超时", DateTimeOffset.Now));
             return (ValidationOutcome.Timeout, "登录态校验");
         }
         catch (Exception ex)
         {
             SetSession(account.Id, SessionPhase.Failed, "校验失败");
             account.LastCheckinSummary = ex.Message;
+            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, false, ex.Message, DateTimeOffset.Now));
             return (ValidationOutcome.Failed, ex.Message);
         }
     }
@@ -612,25 +617,153 @@ public partial class MainActivity
     {
         if (IsBusy)
             return;
-        var failedIds = _currentOutcomes
+        var failed = _currentOutcomes
             .Where(o => !o.Success && (_pageCommunity == null || o.Community == _pageCommunity))
+            .ToList();
+        var blockedIds = failed
+            .Where(o => o.RequiresVerification || o.UpstreamVerificationBlocked)
             .Select(o => o.AccountId)
             .Distinct()
+            .ToList();
+        var failedIds = failed
+            .Select(o => o.AccountId)
+            .Distinct()
+            .Where(id => !blockedIds.Contains(id))
+            .Where(id => !_refreshHealth.IsCoolingDown(id, DateTimeOffset.Now))
             .ToHashSet();
         var accounts = _profile.Accounts.Where(a => failedIds.Contains(a.Id)).ToList();
         if (accounts.Count == 0)
         {
-            ShowToast("没有需要重试的失败项");
+            ShowToast(blockedIds.Count > 0
+                ? "平台验证/限流或登录冷却中的账号不重试。请先主动到官方 App 处理，完成后手动重试一次"
+                : "没有需要重试的普通失败项");
             return;
         }
 
-        await RunCheckinAsync(accounts, "重试失败项", _pageCommunity);
+        await RunCheckinAsync(accounts, "重试普通失败项", _pageCommunity);
     }
 
-    private async Task RunCheckinAsync(IReadOnlyList<AccountRecord> accounts, string scope, Community? community)
+    /// <summary>已确认完成的账号不直接发第二次写请求。默认动作是跳过；只有用户在明确风险提示后选择仍要重签才可继续。</summary>
+    private void PromptCompletedResign(IReadOnlyList<AccountRecord> requested, IReadOnlyList<AccountRecord> completed, string scope, Community? community)
+    {
+        var remaining = requested.Where(a => !completed.Any(c => c.Id == a.Id)).ToList();
+        var names = string.Join("、", completed.Select(AccountName));
+        var message = $"{names} 已由服务端确认完成今天的任务。重复签到不会增加今日奖励，反而可能增加平台频率限制/安全验证风险。\n\n默认跳过已完成账号和重复写请求。";
+        new global::Android.App.AlertDialog.Builder(this)
+            .SetTitle("今天已完成，仍要重新签到？")
+            .SetMessage(message)
+            .SetNegativeButton(remaining.Count > 0 ? $"跳过已完成，只签其余 {remaining.Count} 个" : "跳过，不重新签到", (_, _) =>
+            {
+                if (remaining.Count > 0)
+                {
+                    _ = RunCheckinAsync(remaining, remaining.Count == requested.Count ? scope : "仅未完成账号", community);
+                }
+                else
+                {
+                    SetStatus("已跳过：今天已确认完成，无需重复签到");
+                    UpdateStatusBar();
+                    ShowToast("今日已完成，已跳过重复签到");
+                }
+            })
+            .SetPositiveButton("仍要重新签到已完成项", (_, _) =>
+            {
+                // 用户已看到明确提示后仍主动选择；这是一次新的显式操作，仍受运行租约保护。
+                _ = RunCheckinAsync(completed, "重新签到（已确认）", community, allowCompletedResign: true);
+            })
+            .SetOnCancelListener(new DialogCancelListener(() =>
+            {
+                SetStatus("已跳过：今天已确认完成，无需重复签到");
+                UpdateStatusBar();
+            }))
+            .Show();
+    }
+
+    private sealed class DialogCancelListener : Java.Lang.Object, global::Android.Content.IDialogInterfaceOnCancelListener
+    {
+        private readonly Action _cancel;
+        public DialogCancelListener(Action cancel) => _cancel = cancel;
+        public void OnCancel(global::Android.Content.IDialogInterface? dialog) => _cancel();
+    }
+
+    private void PromptCooldownManualRetry(AccountRecord account)
+    {
+        _refreshHealth.TryGet(account.Id, out var health);
+        var kind = health?.LastFailureKind ?? RefreshFailureKind.PlatformVerificationOrRateLimit;
+        var isLogin = kind == RefreshFailureKind.LoginExpired;
+        var title = isLogin ? "登录已失效，自动任务已暂停" : "平台要求验证 / 频率限制，自动任务已暂停";
+        var message = isLogin
+            ? "该账号处于登录失效冷却，后台与启动自动任务会直接跳过。请重新登录并主动到官方 App 核对账号状态；恢复后只手动重试一次。"
+            : "该账号仍处于平台安全验证或频率限制冷却，应用不会自动弹验证，也不会周期性重试。请主动到米游社官方 App 完成验证并手动处理；确认完成后，只点一次下方手动重试。再次被拦截会继续暂停。";
+        var positive = isLogin ? "已重新登录，重试一次" : "已到官方 App 处理，重试一次";
+        new global::Android.App.AlertDialog.Builder(this)
+            .SetTitle(title)
+            .SetMessage(message)
+            .SetNegativeButton("先不重试", (_, _) =>
+            {
+                SetStatus("保留冷却，未发送任何重试请求");
+                UpdateStatusBar();
+            })
+            .SetPositiveButton(positive, (_, _) =>
+            {
+                _ = RunCheckinAsync(new[] { account }, "人工确认后重试一次", null, allowCoolingRetry: true);
+            })
+            .Show();
+    }
+
+    private async Task RunCheckinAsync(IReadOnlyList<AccountRecord> accounts, string scope, Community? community,
+        bool allowCompletedResign = false, bool allowCoolingRetry = false)
     {
         if (IsBusy || accounts.Count == 0)
             return;
+
+        // 双重保险：即使有新入口忘记过滤，自动启动也不得碰今日已完成或尚在验证/登录冷却的账号。
+        if (scope == "启动自动签到")
+        {
+            var snap = _todayCheckins.LoadToday();
+            accounts = accounts
+                .Where(a => !IsAccountCompletedToday(a, snap))
+                .Where(a => !_refreshHealth.IsCoolingDown(a.Id, DateTimeOffset.Now))
+                .ToList();
+            if (accounts.Count == 0)
+            {
+                SetStatus("自动签到已跳过：账号今日已完成或仍处于验证/登录冷却");
+                UpdateStatusBar();
+                RenderPage();
+                return;
+            }
+        }
+
+        if (!allowCompletedResign)
+        {
+            var completed = accounts.Where(a => IsAccountCompletedToday(a)).ToList();
+            if (completed.Count > 0)
+            {
+                PromptCompletedResign(accounts, completed, scope, community);
+                return;
+            }
+        }
+
+        if (!allowCoolingRetry)
+        {
+            var cooling = accounts.Where(a => _refreshHealth.IsCoolingDown(a.Id, DateTimeOffset.Now)).ToList();
+            if (cooling.Count > 0)
+            {
+                if (accounts.Count == 1)
+                {
+                    PromptCooldownManualRetry(cooling[0]);
+                    return;
+                }
+                accounts = accounts.Where(a => !cooling.Any(c => c.Id == a.Id)).ToList();
+                ShowToast($"已跳过 {cooling.Count} 个验证/登录冷却账号；不会向它们发送请求");
+                if (accounts.Count == 0)
+                {
+                    SetStatus("已跳过：账号仍在平台验证或登录失效冷却，请主动到官方 App 处理后手动重试一次");
+                    UpdateStatusBar();
+                    RenderPage();
+                    return;
+                }
+            }
+        }
 
         _running = true;
         _stopping = false;
@@ -753,6 +886,8 @@ public partial class MainActivity
                     run.Outcomes.Add(outcome);
                     _currentOutcomes.Add(outcome);
                 }
+                var recordedAt = DateTimeOffset.Now;
+                RecordRefreshHealth(ledger => ledger.RecordCheckin(account.Id, outcomes, recordedAt));
 
                 if (outcomes.Count > 0 && outcomes.All(o => o.Success))
                     successAccounts++;
@@ -807,7 +942,7 @@ public partial class MainActivity
         else if (run.Outcomes.Count == 0)
             SetStatus($"签到结束（{scope}）：没有产生结果 · {DateTime.Now:HH:mm}");
         else if (failedCount > 0)
-            SetStatus($"签到完成（{scope}）：{run.Outcomes.Count} 项结果 · {failedCount} 个失败项需处理 · {DateTime.Now:HH:mm}");
+            SetStatus($"签到完成（{scope}）：{run.Outcomes.Count} 项结果 · {failedCount} 个未完成项需处理 · {DateTime.Now:HH:mm}");
         else
             SetStatus($"签到完成（{scope}）：{successAccounts}/{accounts.Count} 个账号全部成功 · {DateTime.Now:HH:mm}");
         UpdateStatusBar();
@@ -825,16 +960,12 @@ public partial class MainActivity
         }
         else if (failedCount > 0 && !stopped)
         {
-            // CK04：失败不放庆祝印章、不弹错误 Toast；失败行与「重试失败项」按钮承接。
+            // CK04：失败不放庆祝印章、不弹错误 Toast；普通失败行与「重试普通失败项」按钮承接，验证/限流只显示人工指引。
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Error);
         }
 
-        if (run.Outcomes.Count > 0)
-        {
-            // 签到可能改变账号的日常/活动/福利领取进度：结束后自动强制重新拉取，不等用户手动下拉刷新。
-            _infoLoadedAt = null;
-            _ = LoadGameInfoAsync(force: true, silent: true);
-        }
+        // 签到结束不自动重拉资源，更不连锁刷新战绩。资源与战绩各有独立缓存和手动刷新，
+        // 同一账号的重复写入也不会因收尾刷新被放大。
 
         if (_retryValidationAfterRun)
         {
@@ -913,6 +1044,8 @@ public partial class MainActivity
             .Where(o => community == null || o.Community == community.Value)
             .ToList();
         var hasFailures = outcomes.Any(o => !o.Success);
+        var hasRetryableFailures = outcomes.Any(o => !o.Success && !o.RequiresVerification && !o.UpstreamVerificationBlocked
+            && !_refreshHealth.IsCoolingDown(o.AccountId, DateTimeOffset.Now));
         var title = community.HasValue ? "本社区签到" : "本次签到";
         _liveLabel = null;
 
@@ -932,9 +1065,10 @@ public partial class MainActivity
         tools.AddView(BuildFilterChip("已完成", ResultFilter.Completed, outcomes));
         var spacer = new View(this);
         tools.AddView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        if (hasFailures)
+        if (hasRetryableFailures)
         {
-            var retry = new AuroraButton(this, "重试失败项", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
+            // 只重试普通失败；验证/限流、登录冷却及被上游熔断未提交的行没有重试按钮，只显示官方 App 人工指引。
+            var retry = new AuroraButton(this, "重试普通失败项", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
             retry.SetMinimumWidth(UiKit.Dp(118));
             retry.Enabled = !IsBusy;
             retry.Click += async (_, _) =>
@@ -1133,7 +1267,9 @@ public partial class MainActivity
         // 奖励胶囊不再决定颜色语义：只有真正的成功状态才能显示「已完成」。
         var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
         row.SetPadding(UiKit.Dp(12), UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(10));
-        if (outcome.RequiresVerification)
+        var riskBlocked = outcome.RequiresVerification || outcome.UpstreamVerificationBlocked;
+        var failureKind = outcome.Success ? RefreshFailureKind.None : RefreshHealthLedger.ClassifyMessage(outcome.Message);
+        if (riskBlocked)
             row.Background = UiKit.Gradient(Palette.Alpha(Palette.Warning, 26/255f), Color.Transparent, 0);
         else if (!outcome.Success)
             row.Background = UiKit.Gradient(Palette.Alpha(Palette.Danger, 19/255f), Color.Transparent, 0);
@@ -1149,11 +1285,19 @@ public partial class MainActivity
             stateColor = Palette.Warning;
             stateLabel = "未完成 · 待安全验证";
         }
+        else if (outcome.UpstreamVerificationBlocked)
+        {
+            stateIcon = Resource.Drawable.ic_alert_triangle;
+            stateColor = Palette.Warning;
+            stateLabel = "未提交 · 验证保护";
+        }
         else if (!outcome.Success)
         {
             stateIcon = Resource.Drawable.ic_x_circle;
             stateColor = Palette.Danger;
-            stateLabel = "未完成";
+            stateLabel = failureKind == RefreshFailureKind.Network ? "未完成 · 网络失败"
+                : failureKind == RefreshFailureKind.PlatformVerificationOrRateLimit ? "未完成 · 平台验证 / 限流"
+                : "未完成";
         }
         else if (outcome.AlreadySigned)
         {
@@ -1212,7 +1356,7 @@ public partial class MainActivity
             content.AddView(roleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
-        var message = UiKit.Text(this, outcome.Message, 12f, outcome.Success ? Palette.Text2 : outcome.RequiresVerification ? Palette.Warning : Palette.Danger);
+        var message = UiKit.Text(this, outcome.Message, 12f, outcome.Success ? Palette.Text2 : riskBlocked ? Palette.Warning : Palette.Danger);
         message.SetPadding(0, UiKit.Dp(4), 0, 0);
         message.SetLineSpacing(0, 1.38f);
         if (!outcome.Success) message.SetTypeface(message.Typeface, global::Android.Graphics.TypefaceStyle.Bold);

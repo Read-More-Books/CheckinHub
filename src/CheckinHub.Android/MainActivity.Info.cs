@@ -33,7 +33,6 @@ public partial class MainActivity
     private bool _dataRenderPending;
     private int _dataRenderVersion;
     private long _lastRenderPageAt;
-    private bool _infoRefreshQueued;
 
     /// <summary>合并数据加载过程中的页面重绘：最小间隔限定 + 延迟合并，避免多次回调连续整页重建卡住主线程。</summary>
     private void RequestDataPageRender()
@@ -54,20 +53,37 @@ public partial class MainActivity
         }, delay);
     }
 
-    private async Task LoadGameInfoAsync(bool force, bool silent = false)
+    private void RecordRefreshHealth(Action<RefreshHealthLedger> record)
     {
-        if (_infoLoading)
+        try
         {
-            // 正在读取时（例如签到刚结束）要求强制刷新：标记排队，本轮结束后立即再拉一次，避免丢失刷新。
-            if (force)
-                _infoRefreshQueued = true;
-            return;
+            record(_refreshHealth);
+            _refreshHealthStore.Save(_refreshHealth);
         }
-        var accounts = _profile.Accounts.ToList();
+        catch
+        {
+            // 非敏感健康记录落盘失败不影响当前界面结果。
+        }
+    }
+
+    private async Task LoadGameInfoAsync(bool force, bool silent = false, Community? communityScope = null,
+        bool respectCooldown = false, IReadOnlyCollection<string>? onlyAccountIds = null)
+    {
+        // 一次只执行一个读取。正在读取时再次点击直接忽略，不排队补发第二次请求。
+        if (_infoLoading)
+            return;
+        var now = DateTimeOffset.Now;
+        var accounts = AccountRefreshScope.Select(_profile.Accounts, communityScope)
+            .Where(a => !respectCooldown || !_refreshHealth.IsCoolingDown(a.Id, now))
+            .Where(a => onlyAccountIds == null || onlyAccountIds.Contains(a.Id))
+            .ToList();
         if (accounts.Count == 0)
         {
-            _infoSnapshots.Clear();
-            _infoLoadedAt = null;
+            if (!respectCooldown && !_infoLoading)
+            {
+                _infoSnapshots.Clear();
+                _infoLoadedAt = null;
+            }
             return;
         }
 
@@ -113,10 +129,17 @@ public partial class MainActivity
                 return;
             _infoSnapshots = results.ToList();
             _infoLoadedAt = DateTimeOffset.Now;
+            var recordedAt = DateTimeOffset.Now;
+            RecordRefreshHealth(ledger => ledger.RecordInfo(_infoSnapshots, recordedAt));
+            if (!_running && !_validating)
+            {
+                foreach (var accountId in _infoSnapshots.Where(s => s.State is InfoState.Ok or InfoState.Partial).Select(s => s.AccountId).Distinct())
+                    SetSession(accountId, SessionPhase.LoggedIn, "已登录");
+            }
             if (_infoSnapshots.Any(s => s.State is InfoState.Ok or InfoState.Partial))
                 ReminderPrefs.MarkInfoRefreshSuccess(this);
             _store.Save(_profile);
-            var usable = _infoSnapshots.Count(s => s.HasData);
+            var usable = _infoSnapshots.Count(s => s.State is InfoState.Ok or InfoState.Partial && s.HasData);
             if (!silent)
                 SetStatus(usable > 0
                     ? $"资源与活动已更新：{usable} 个角色 · {DateTime.Now:HH:mm}"
@@ -136,8 +159,7 @@ public partial class MainActivity
             if (generation == _infoGeneration)
             {
                 _infoLoading = false;
-                // 先同步启动战绩刷新（不单独触发重绘），再统一重绘一次，避免「资源完成 + 战绩开始」连续两次整页重建。
-                _ = LoadBattleRecordsAsync(force, silent: true, skipInitialRender: true);
+                // 资源与战绩是独立缓存、独立手动刷新：这里绝不启动战绩请求，也不排队第二次资源请求。
                 if (ShouldRenderDataPanels())
                     RequestDataPageRender();
                 SyncAuroraState();
@@ -147,31 +169,39 @@ public partial class MainActivity
                     _networkSlowNotice = null;
                     UpdateSlowStrip();
                 }
-                if (_infoRefreshQueued)
-                {
-                    _infoRefreshQueued = false;
-                    _ = LoadGameInfoAsync(force: true, silent: true);
-                }
             }
         }
     }
 
-    private void MaybeAutoRefreshInfo()
+    private (bool Visible, Community? Community) StartupInfoVisibility() => _page switch
     {
-        OnAppForegroundForReminders();
-        if (_infoLoading || IsBusy)
+        AppPage.Overview or AppPage.Banners => (true, null),
+        AppPage.MiHoYo or AppPage.Kuro or AppPage.Skland or AppPage.Netease => (true, CommunityForPage(_page)),
+        _ => (false, null),
+    };
+
+    /// <summary>仅启动时调用：当前页必须真的展示资源/活动；只查询该页可见的社区、已选账号和已勾选角色。回前台/切页不再调用。</summary>
+    private async Task AutoRefreshVisibleInfoOnStartupAsync()
+    {
+        if (!AutoRefreshOnOpenEnabled() || _infoLoading || IsBusy)
             return;
-        if (_profile.Accounts.Count == 0)
+        var (visible, community) = StartupInfoVisibility();
+        if (!visible)
             return;
-        if (!AutoRefreshOnResumeEnabled())
+        var now = DateTimeOffset.Now;
+        var targets = AccountRefreshScope.Select(_profile.Accounts, community)
+            .Where(a => !_refreshHealth.IsCoolingDown(a.Id, now))
+            .Where(a => !_refreshHealth.TryGet(a.Id, out var health)
+                        || !health.LastInfoSuccessAt.HasValue
+                        || now - health.LastInfoSuccessAt.Value >= InfoCacheWindow
+                        // 成功时间是持久账本，但本进程若没有该账号的内存快照（冷启动/重建），缓存不能当作可展示数据。
+                        || !_infoSnapshots.Any(s => s.AccountId == a.Id))
+            .Select(a => a.Id).ToList();
+        if (targets.Count == 0)
             return;
-        var cache = InfoCacheWindow;
-        if (_infoLoadedAt.HasValue && DateTimeOffset.Now - _infoLoadedAt.Value < cache)
+        if (_infoLoadedAt.HasValue && DateTimeOffset.Now - _infoLoadedAt.Value < InfoCacheWindow)
             return;
-        var lastSuccess = ReminderPrefs.LastInfoRefreshUnix(this);
-        if (lastSuccess > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - lastSuccess < (long)cache.TotalSeconds)
-            return;
-        _ = LoadGameInfoAsync(force: false, silent: true);
+        await LoadGameInfoAsync(force: false, silent: true, communityScope: community, respectCooldown: true, onlyAccountIds: targets);
     }
 
     // ---------------- 资源面板 ----------------
@@ -238,7 +268,7 @@ public partial class MainActivity
             else if (allSnapshots.Any(s => !string.IsNullOrWhiteSpace(s.Error)))
             {
                 var firstError = allSnapshots.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Error))!;
-                body.AddView(BuildInfoNoticeRow(UserCopy.Error(firstError.Error), showRetry: true));
+                body.AddView(BuildInfoNoticeRow(RefreshFailurePresentation(firstError.State, firstError.Error), showRetry: true));
             }
             else
             {
@@ -273,7 +303,7 @@ public partial class MainActivity
         row.Background = UiKit.RoundRect(Palette.Alpha(Palette.Warning, 18/255f), 10);
         var icon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 16f, Palette.Warning);
         row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { TopMargin = UiKit.Dp(2), RightMargin = UiKit.Dp(8) });
-        var label = UiKit.Text(this, "部分实时数据未读到：" + UserCopy.Error(rawError) + "。以下仅显示已读取内容。", 11.5f, Palette.Warning);
+        var label = UiKit.Text(this, "部分实时数据未读到：" + RefreshFailurePresentation(InfoState.Partial, rawError) + "。以下仅显示已读取内容。", 11.5f, Palette.Warning);
         label.SetLineSpacing(0, 1.4f);
         row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         return row;
@@ -482,7 +512,7 @@ public partial class MainActivity
 
         if (!string.IsNullOrWhiteSpace(snapshot.Error))
         {
-            var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 11.5f, Palette.Danger);
+            var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error), 11.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.35f);
             error.SetPadding(0, UiKit.Dp(7), 0, 0);
             card.AddView(error);
@@ -547,7 +577,7 @@ public partial class MainActivity
             subLine.SetLineSpacing(0f, 1.3f);
             col.AddView(subLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
         }
-        var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 11.5f, Palette.Danger);
+        var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error), 11.5f, Palette.Danger);
         error.SetLineSpacing(0, 1.4f);
         var errLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) };
         col.AddView(error, errLp);

@@ -70,6 +70,8 @@ public partial class MainActivity : Activity
     private NeteaseAndroidExchange _neteaseExchange = null!;
     private HistoryStore _history = null!;
     private TodayCheckinStore _todayCheckins = null!;
+    private RefreshHealthStore _refreshHealthStore = null!;
+    private RefreshHealthLedger _refreshHealth = new();
     private ISharedPreferences _prefs = null!;
 
     private readonly Dictionary<string, SessionState> _sessionState = new();
@@ -285,7 +287,8 @@ public partial class MainActivity : Activity
         RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
         ResumePendingInstall();
-        MaybeAutoRefreshInfo();
+        // 回前台不刷新资源/活动/战绩；只做提醒调度、通知跳转与权限状态同步。
+        OnAppForegroundForReminders();
         if (_autoUpdateEnabled)
             _ = CheckForUpdatesAsync(manual: false);
     }
@@ -360,53 +363,71 @@ public partial class MainActivity : Activity
             return;
         }
 
-        // 启动时先读本地「今日已完成」记录；全部已确认完成则跳过登录校验与签到请求。
+        // 启动时的网络工作分两类且范围明确：
+        // 1) 只有用户显式开启了启动自动签到，才校验将被签到的已选账号；完成/冷却账号不请求。
+        // 2) 资源刷新只针对当前可见页面与已勾选角色；没有可见数据面板的页面不发资源请求。
+        // 默认不自动签到的普通启动只做 2)，不再全量 ValidateAll，也不刷新任何战绩。
+        var autoSigninOn = _profile.Settings.AutoCheckinOnStartup;
         var snapshot = _todayCheckins.LoadToday();
-        var pending = _profile.Accounts
-            .Where(account => !IsAccountCompletedToday(account, snapshot))
-            .ToList();
-        if (pending.Count == 0)
-        {
-            if (AutoRefreshOnOpenEnabled())
-                await LoadGameInfoAsync(force: false, silent: true);
-            SetStatus($"今日签到已完成（{_profile.Accounts.Count} 个账号）· 已跳过 · {DateTime.Now:HH:mm}");
-            UpdateStatusBar();
-            RenderPage();
-            return;
-        }
+        var now = DateTimeOffset.Now;
+        var dueCandidates = autoSigninOn
+            ? _profile.Accounts
+                .Where(a => a.Roles.Any(r => r.Selected))
+                .Where(a => !IsAccountCompletedToday(a, snapshot))
+                .Where(a => !_refreshHealth.IsCoolingDown(a.Id, now))
+                .ToList()
+            : new List<AccountRecord>();
 
-        SetStatus("正在恢复上次的登录状态…");
-        UpdateStatusBar();
-        await ValidateAccountsAsync(pending, silent: true);
-        if (_validationNotice is "timeout" or "offline")
+        if (autoSigninOn && dueCandidates.Count > 0)
         {
-            // 部分平台校验超时时仍尝试刷新资源/活动/战绩（各自有独立超时与失败快照），
-            // 失败会在区块内显示失败行 + 重试，而不是整块缺失。
-            if (_validationNotice == "timeout" && AutoRefreshOnOpenEnabled())
-                _ = LoadGameInfoAsync(force: false, silent: true);
-            SetStatus(_validationNotice == "offline"
-                ? "当前离线 · 已显示本地数据，已跳过自动签到"
-                : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
-            // ValidateAccountsAsync 结束时已重绘页面；这里只更新顶栏/提示条，避免紧接着重复整页重建。
+            SetStatus("正在恢复上次的登录状态…");
             UpdateStatusBar();
-            return;
-        }
+            await ValidateAccountsAsync(dueCandidates, silent: true);
+            if (_validationNotice is "timeout" or "offline")
+            {
+                SetStatus(_validationNotice == "offline"
+                    ? "当前离线 · 已显示本地数据，已跳过自动签到"
+                    : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
+                UpdateStatusBar();
+                return;
+            }
 
-        if (AutoRefreshOnOpenEnabled())
-            await LoadGameInfoAsync(force: false, silent: true);
-        if (_profile.Settings.AutoCheckinOnStartup)
-        {
             var refreshed = _todayCheckins.LoadToday();
-            var due = pending.Where(account => !IsAccountCompletedToday(account, refreshed)).ToList();
+            var due = dueCandidates
+                .Where(account => !IsAccountCompletedToday(account, refreshed))
+                .Where(account => !_refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now))
+                .ToList();
             if (due.Count > 0)
+            {
                 await RunCheckinAsync(due, "启动自动签到", null);
+            }
             else
             {
-                SetStatus($"今日签到已完成 · {DateTime.Now:HH:mm}");
+                var waiting = dueCandidates.Count(account => _refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now));
+                SetStatus(waiting > 0
+                    ? $"自动签到已跳过：{waiting} 个账号处于平台验证或登录失效冷却，请手动处理"
+                    : $"今日签到已完成 · {DateTime.Now:HH:mm}");
                 UpdateStatusBar();
                 RenderPage();
             }
         }
+        else if (autoSigninOn)
+        {
+            var waiting = _profile.Accounts.Count(a => a.Roles.Any(r => r.Selected) && _refreshHealth.IsCoolingDown(a.Id, now));
+            SetStatus(waiting > 0
+                ? $"自动签到已跳过：{waiting} 个账号处于平台验证或登录失效冷却，请手动处理"
+                : $"就绪 · 无需自动签到 · {DateTime.Now:HH:mm}");
+            UpdateStatusBar();
+            RenderPage();
+        }
+        else
+        {
+            SetStatus($"就绪 · {DateTime.Now:HH:mm}");
+            UpdateStatusBar();
+        }
+
+        // 只有当前页面真实展示资源且用户保留「打开 App 自动刷新」时才执行一次可见/选中范围读取。
+        await AutoRefreshVisibleInfoOnStartupAsync();
     }
 
     private bool IsAccountCompletedToday(
@@ -477,11 +498,7 @@ public partial class MainActivity : Activity
         RenderPage(animate: _motionEnabled);
         // 侧栏/抽屉切页后再次确保抽屉收起（含动画/遮罩残留）。
         CloseDrawerImmediate();
-        if (page != AppPage.Records && page != AppPage.Settings)
-        {
-            MaybeAutoRefreshInfo();
-            MaybeAutoRefreshGameRecords();
-        }
+        // 切页只展示已有独立缓存，不发网络请求；资源/战绩分别由各自的手动刷新触发。
     }
 
     private void SetStatus(string text)

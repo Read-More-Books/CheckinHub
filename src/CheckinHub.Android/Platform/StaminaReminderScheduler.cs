@@ -18,14 +18,15 @@ public static class StaminaReminderScheduler
         try
         {
             StaminaReminderNotifier.EnsureChannels(context);
+            ReminderPrefs.MigrateDefaultsV32(context);
             var prefs = ReminderPrefs.Prefs(context);
             var scheduled = prefs.GetInt(ReminderPrefs.KeyScheduledInterval, 0);
             var wantScheduled = ReminderPrefs.BackgroundRefreshEnabled(context)
                                 && (ReminderPrefs.StaminaReminderEnabled(context) || ReminderPrefs.ActivityReminderEnabled(context));
             if (!wantScheduled)
             {
-                if (scheduled != 0)
-                    Reschedule(context);
+                // 即使迁移已把间隔标记清零，也必须取消旧版可能留下的唯一周期任务。
+                Reschedule(context);
                 return;
             }
             var minutes = ReminderPrefs.CycleMinutes(context);
@@ -47,6 +48,7 @@ public static class StaminaReminderScheduler
         try
         {
             StaminaReminderNotifier.EnsureChannels(context);
+            ReminderPrefs.MigrateDefaultsV32(context);
             var wantScheduled = ReminderPrefs.BackgroundRefreshEnabled(context)
                                 && (ReminderPrefs.StaminaReminderEnabled(context) || ReminderPrefs.ActivityReminderEnabled(context));
             if (!wantScheduled)

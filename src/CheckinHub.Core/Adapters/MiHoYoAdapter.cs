@@ -124,6 +124,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     /// </summary>
     public Func<PhoneCaptchaChallenge, CancellationToken, Task<string?>>? CaptchaSolver { get; set; }
 
+    /// <summary>便笺读取遇到验证时是否允许弹出并复用应用内人机验证。默认关闭；需要验证时只提示用户主动到官方 App 处理，之后由用户手动重试一次。此开关不影响用户主动登录时的官方滑块。</summary>
+    public bool AllowInteractiveNoteVerification { get; set; } = false;
+
     public string ImportHint =>
         "粘贴米游社的 Cookie（需包含 cookie_token / cookie_token_v2）。\n" +
         "如需同时完成社区打卡，建议包含 stoken / stoken_v2，或直接使用手机号 / 扫码登录。";
@@ -1788,6 +1791,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         var first = await RecordGetAsync(path, query, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
         if (first.RetCode is not (1034 or 10035))
             return new NoteRequestResult(first, NoteVerifyOutcome.None);
+        // 数据刷新不自动弹验证、不复用旧挑战再试。官方 App 人工处理后的“重试一次”就是调用方下一次显式发起的一次普通请求。
+        if (!AllowInteractiveNoteVerification)
+            return new NoteRequestResult(first, NoteVerifyOutcome.None);
 
         var key = $"{account.Id}|{role.Uid}|{biz}";
         var state = _noteVerifyStates.GetOrAdd(key, _ => new NoteVerificationState());
@@ -2168,23 +2174,12 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             return (InfoState.AuthExpired, "登录状态已过期，请重新登录");
         if (code is 1034 or 10035)
         {
-            return outcome switch
-            {
-                NoteVerifyOutcome.Cancelled => (InfoState.VerificationRequired,
-                    $"米游社要求完成一次人机验证（retcode {code}），用于确认本次访问不是异常流量。在应用内刷新便笺会弹出官方极验验证层，完成即可读取；本次已取消，约 3 分钟内不会重复弹出，稍后刷新可再次验证。若多次仍失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
-                NoteVerifyOutcome.Failed => (InfoState.VerificationRequired,
-                    $"米游社要求完成一次人机验证（retcode {code}），用于确认本次访问不是异常流量。在应用内刷新便笺会弹出官方极验验证层，完成即可读取；本次验证未通过，约 3 分钟内不会重复弹出，请稍后刷新重试。若多次仍失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
-                NoteVerifyOutcome.Cooldown => (InfoState.VerificationRequired,
-                    $"米游社仍要求人机验证（retcode {code}），短时间内不重复弹出验证层。请稍后刷新重试；若持续失败，说明服务端要求官方 App 客户端环境，本应用无法绕过。"),
-                NoteVerifyOutcome.StillBlocked => (InfoState.VerificationRequired,
-                    $"已在应用内完成极验验证，但米游社仍返回 retcode {code}。这通常说明服务端强制要求官方 App 客户端环境，本应用无法绕过；可稍后重试或改用官方客户端查看。"),
-                _ => (InfoState.VerificationRequired,
-                    $"米游社要求完成一次人机验证（retcode {code}）。请回到应用内打开总览并刷新便笺，按提示完成极验验证后即可读取，无需打开米游社 App。"),
-            };
+            return (InfoState.VerificationRequired,
+                $"平台要求完成安全验证或触发频率限制（retcode {code}）。本应用不会自动弹出或循环尝试验证；后台刷新已暂停。请主动到米游社官方 App 完成验证，返回后只手动重试一次。");
         }
         if (code is 5003 or 10041)
             return (InfoState.VerificationRequired,
-                $"米游社账号风控/异常（retcode {code}），请稍后重试或到米游社 App 查看账号状态");
+                $"平台要求完成安全验证或触发频率限制（retcode {code}）。请主动到米游社官方 App 查看账号状态并完成验证；返回后只手动重试一次。");
         if (code == 10102)
             return (InfoState.VerificationRequired,
                 "该账号尚未开启实时便笺（retcode 10102），请在米游社 App 的「实时便笺」中开启后重试");
@@ -3604,6 +3599,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         Success = success,
         AlreadySigned = already,
         RequiresVerification = !success && needsVerification,
+        UpstreamVerificationBlocked = !success && message.StartsWith("未完成 · 未自动尝试：", StringComparison.Ordinal),
         Message = message,
         Rewards = rewards,
         RewardIsCalendar = rewardIsCalendar,

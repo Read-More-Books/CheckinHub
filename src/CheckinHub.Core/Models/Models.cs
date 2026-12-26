@@ -199,6 +199,9 @@ public sealed class CheckinOutcome
     /// <summary>服务端明确要求人机/安全验证；此时本次操作没有完成，不能当作成功或普通网络失败。</summary>
     public bool RequiresVerification { get; init; }
 
+    /// <summary>本步骤没有提交；同一账号前面的步骤已要求安全验证，当前处于保护性熔断。不是本步骤自己的失败。</summary>
+    public bool UpstreamVerificationBlocked { get; init; }
+
     public string Message { get; init; } = string.Empty;
 
     /// <summary>奖励信息（道具名称 ×数量、通宝等）。米游社游戏签到的名称来自奖励日历，见 RewardIsCalendar；为空表示未提供。未完成项不得展示或导出奖励。</summary>

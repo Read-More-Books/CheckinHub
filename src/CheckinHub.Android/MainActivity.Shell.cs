@@ -170,6 +170,7 @@ public partial class MainActivity
 
     private void InitServicesAfterProfile()
     {
+        ReminderPrefs.MigrateDefaultsV32(this);
         _deviceIds = new AndroidSklandDeviceIdProvider(_dataDirectory);
         _neteaseExchange = new NeteaseAndroidExchange(this);
         NeteaseAdapter.SignedLoginExchange = _neteaseExchange.ExchangeAsync;
@@ -188,7 +189,9 @@ public partial class MainActivity
         }
         var miHoYoAdapter = new MiHoYoAdapter(() => _profile.Settings.DeviceId)
         {
+            // 登录时用户主动触发的官方滑块仍可弹出；数据刷新禁止自动人机验证。
             CaptchaSolver = SolveMiHoYoCaptchaAsync,
+            AllowInteractiveNoteVerification = false,
         };
         _registry = new AdapterRegistry(new ICommunityAdapter[]
         {
@@ -201,6 +204,8 @@ public partial class MainActivity
         _infoService = new GameInfoService(_registry);
         _history = new HistoryStore(_dataDirectory);
         _todayCheckins = new TodayCheckinStore(_dataDirectory);
+        _refreshHealthStore = new RefreshHealthStore(_dataDirectory);
+        _refreshHealth = _refreshHealthStore.Load();
         _gachaService = new GachaService(new GachaRecordStore(System.IO.Path.Combine(_dataDirectory, "gacha-records")));
     }
 

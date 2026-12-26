@@ -68,6 +68,7 @@ internal static class Program
         Round14OfficialGachaTests.Run(Run);
         Round15UiRedesignTests.Run(Run);
         Round16RailArchiveTests.Run(Run);
+        Round17RefreshSafetyTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);

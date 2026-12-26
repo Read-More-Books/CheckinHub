@@ -171,6 +171,15 @@ public partial class MainActivity
         summaryView.SetPadding(0, UiKit.Dp(2), 0, 0);
         // 摘要（社区、游戏进度、账号状态等）可自然换行，保留所有信息而不是两行截断。
         info.AddView(summaryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var refreshHealthLine = AccountRefreshHealthText(account.Id);
+        if (!string.IsNullOrWhiteSpace(refreshHealthLine))
+        {
+            var cooling = _refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now);
+            var healthView = UiKit.Text(this, refreshHealthLine, 10f, cooling ? Palette.Warning : Palette.Text3);
+            healthView.SetLineSpacing(0, 1.3f);
+            healthView.SetPadding(0, UiKit.Dp(3), 0, 0);
+            info.AddView(healthView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
         parent.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         var trailing = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -918,6 +927,8 @@ public partial class MainActivity
                 _infoSnapshots.RemoveAll(s => s.AccountId == account.Id);
                 _battleSnapshots.RemoveAll(s => s.AccountId == account.Id);
                 StaminaReminderNotifier.RemoveAccountState(this, account.Id);
+                _refreshHealth.Remove(account.Id);
+                try { _refreshHealthStore.Save(_refreshHealth); } catch { /* 清理失败不影响删除账号 */ }
                 if (_selectedAccountId == account.Id)
                     _selectedAccountId = null;
                 _store.Save(_profile);

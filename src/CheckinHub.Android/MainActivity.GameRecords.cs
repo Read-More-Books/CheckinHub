@@ -27,23 +27,14 @@ public partial class MainActivity
             _battleService = new BattleRecordService(_registry);
     }
 
-    private void MaybeAutoRefreshGameRecords()
-    {
-        if (_battleLoading || IsBusy)
-            return;
-        if (_profile.Accounts.Count == 0)
-            return;
-        if (_battleLoadedAt.HasValue && DateTimeOffset.Now - _battleLoadedAt.Value < BattleCacheWindow)
-            return;
-        _ = LoadBattleRecordsAsync(force: false, silent: true);
-    }
-
-    private async Task LoadBattleRecordsAsync(bool force, bool silent = false, bool skipInitialRender = false)
+    /// <summary>战绩只由此处的手动刷新入口触发；没有启动/切页/回前台/资源完成后的自动连锁刷新。</summary>
+    private async Task LoadBattleRecordsAsync(bool force = true, bool silent = false)
     {
         EnsureGameRecordServices();
         if (_battleLoading)
             return;
-        var accounts = _profile.Accounts.ToList();
+        // 只读取已勾选账号中的已勾选角色；克隆快照不改变原账号的勾选状态。
+        var accounts = AccountRefreshScope.Select(_profile.Accounts);
         if (accounts.Count == 0)
         {
             _battleSnapshots.Clear();
@@ -63,7 +54,7 @@ public partial class MainActivity
             SetStatus("正在获取深渊与战绩…");
         SyncAuroraState();
         UpdateStatusBar();
-        if (!skipInitialRender && ShouldRenderDataPanels())
+        if (ShouldRenderDataPanels())
             RenderPage();
         _root.PostDelayed(() =>
         {
@@ -93,6 +84,8 @@ public partial class MainActivity
             _battleSnapshots.Clear();
             _battleSnapshots.AddRange(results);
             _battleLoadedAt = DateTimeOffset.Now;
+            var recordedAt = DateTimeOffset.Now;
+            RecordRefreshHealth(ledger => ledger.RecordBattle(results, recordedAt));
             _store.Save(_profile);
             if (!silent)
             {
@@ -220,7 +213,7 @@ public partial class MainActivity
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
-            var error = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10.5f, Palette.Danger);
+            var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.4f);
             error.SetPadding(UiKit.Dp(64), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
             section.AddView(error);
@@ -229,7 +222,7 @@ public partial class MainActivity
 
         if (!string.IsNullOrWhiteSpace(snapshot.Error) && snapshot.State == InfoState.Partial)
         {
-            var warn = UiKit.Text(this, UserCopy.Error(snapshot.Error), 10f, Palette.Warning);
+            var warn = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10f, Palette.Warning);
             warn.SetPadding(UiKit.Dp(64), UiKit.Dp(1), UiKit.Dp(12), UiKit.Dp(3));
             warn.SetLineSpacing(0, 1.3f);
             section.AddView(warn);

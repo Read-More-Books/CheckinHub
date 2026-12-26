@@ -36,6 +36,7 @@ public sealed class StaminaReminderWorker : Worker
 
     private static async Task<bool> RunAsync(Context context)
     {
+        ReminderPrefs.MigrateDefaultsV32(context);
         if (!ReminderPrefs.BackgroundRefreshEnabled(context))
             return true;
         if (!ReminderPrefs.StaminaReminderEnabled(context) && !ReminderPrefs.ActivityReminderEnabled(context))
@@ -58,6 +59,14 @@ public sealed class StaminaReminderWorker : Worker
 
         try
         {
+            // 自动范围只含至少勾选一个角色的账号，每个账号的 Roles 只含已勾选角色；网易账号级接口不在范围内。
+            var ledger = new RefreshHealthStore(ReminderPrefs.DataDirectory(context)).Load();
+            var now = DateTimeOffset.Now;
+            var eligible = AccountRefreshScope.Select(profile.Accounts)
+                .Where(a => !ledger.IsCoolingDown(a.Id, now))
+                .ToList();
+            if (eligible.Count == 0)
+                return true;
             var deviceIds = new AndroidSklandDeviceIdProvider(ReminderPrefs.DataDirectory(context));
             var registry = new AdapterRegistry(new ICommunityAdapter[]
             {
@@ -68,7 +77,8 @@ public sealed class StaminaReminderWorker : Worker
             });
             var service = new GameInfoService(registry);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(150));
-            var results = await service.QueryAllAsync(profile.Accounts, cts.Token).ConfigureAwait(false);
+            var results = await service.QueryAllAsync(eligible, cts.Token).ConfigureAwait(false);
+            RecordHealth(context, results);
             var selected = results.Where(s => IsSelected(profile, s)).ToList();
             if (selected.Count == 0)
                 return true;
@@ -95,6 +105,21 @@ public sealed class StaminaReminderWorker : Worker
         {
             ReminderPrefs.MarkBgRefresh(context, false);
             return false;
+        }
+    }
+
+    private static void RecordHealth(Context context, IReadOnlyList<GameInfoSnapshot> results)
+    {
+        try
+        {
+            var store = new RefreshHealthStore(ReminderPrefs.DataDirectory(context));
+            var ledger = store.Load();
+            ledger.RecordInfo(results, DateTimeOffset.Now);
+            store.Save(ledger);
+        }
+        catch
+        {
+            // 健康记录落盘失败不能把已成功的只读查询变成无限重试。
         }
     }
 
