@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.3",
-  "tag": "v3.3",
-  "versionCode": 38,
+  "version": "3.3.01",
+  "tag": "v3.3.01",
+  "versionCode": 39,
   "title": "CheckinHub v3.3 · 自己的背景，明确的边界",
-  "notes": "v3.3 视觉与安全体验更新\n• 侧栏/抽屉/轨道换用新版「双签落印」图标；应用英文名统一为 CheckinHub。\n• 设置 → 外观与动效：新增本地背景（仅私有目录、覆盖更新保留、卸载/清数据才删）、板块不透明度与背景柔化。\n• 遇到平台安全验证或频率限制时，所有页面顶部常驻醒目朱砂警示；请到官方 App 手动验证，再回应用点一次「已手动验证，重试一次」。自动任务暂停、不循环、不自动弹验证。\n• 抽卡记录页为崩铁与鸣潮新增手把手链接导入、官方入口、有效期与常见问题说明。\n• 更新器在 Gitee 匿名 API 限流后先走 Gitee 直连发布清单，最后才尝试 GitHub；GitHub 连接中断单独说明，不再把它误报为 Gitee 版本问题。",
-  "apk": "CheckinHub-3.3.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.3/CheckinHub-3.3.apk",
+  "notes": "v3.3.01 图标观感修正\n• 深渊与战绩标题的手柄轮廓宽而扁，同样28dp绘制显得过小；仅此图标提高到38dp，仍居中放在原44dp圆角盒内，不再裁边；其他板块图标保持不动。\n• 保留 v3.3 全部功能：本地背景与板块透明度、醒目平台风控人工验证一次、崩铁/鸣潮手把手导入、Gitee直连更新回退。",
+  "apk": "CheckinHub-3.3.01.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.3.01/CheckinHub-3.3.01.apk",
   "size": 22758109,
-  "sha256": "9207b69602e7d4c63ee07666ba5cc63905ad8f395f3156aac28e67e16145e973",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.3/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.3"
+  "sha256": "5fc9afa59a93edda252dbeae77891c16500ef625a8d2c3f89f0929c629c931fe",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.3.01/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.3.01"
 }

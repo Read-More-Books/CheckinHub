@@ -1,8 +1,10 @@
 # CheckinHub
 
-> **当前正式版 v3.3（versionCode 38）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.3) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.3)。
+> **当前正式版 v3.3.01（versionCode 39）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.3.01) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.3.01)。
 >
-> **v3.3 是视觉与安全体验的功能迭代（中改 +0.1，versionCode 固定 37→38）。** 侧栏/抽屉/轨道换用 v5「双签落印」图标，应用英文名统一为 CheckinHub；设置新增纯本地背景、板块不透明度与背景柔化（背景副本与账号一样在私有数据内跨覆盖更新保留，不上传）；平台风控触发时全页面顶部醒目朱砂警示，明确请到官方 App 手动验证一次，再由用户点一次受保护的手动重试；崩铁与鸣潮抽卡页新增详细手把手导入、官方有效期与失败指导；更新器新增 Gitee API 限流后的 Gitee 直连发布清单，GitHub 备用线路中断不再误导为主源错误。自动签到仍默认关闭。详见 [3.3 发布说明](docs/release-notes-3.3.md)。APK CheckinHub-3.3.apk：22,758,109 bytes，SHA-256 9207b69602e7d4c63ee07666ba5cc63905ad8f395f3156aac28e67e16145e973；更新清单216 bytes，SHA-256 19240a188d4cedc42c2546ae80ec8a0e6d0e43884e48672067fd187695a48e99。
+> **v3.3.01 是小改／修订（+0.01，versionCode 固定 38→39）。** 只把深渊与战绩的宽扁手柄轮廓提高到38dp，仍居中放在原44dp圆角盒中；其他板块图标仍28dp。保留 v3.3 的全部功能：本地背景与板块透明度、醒目平台风控人工验证一次、崩铁/鸣潮手把手导入、Gitee直连更新回退。APK CheckinHub-3.3.01.apk：22,758,109 bytes，SHA-256 5fc9afa59a93edda252dbeae77891c16500ef625a8d2c3f89f0929c629c931fe；更新清单225 bytes，SHA-256 020242e7572194034dc381575f9a693166a909d7f83a35bf8c894fc5f81f7cb4。详见 [3.3.01 发布说明](docs/release-notes-3.3.01.md)。
+>
+> **上一版 v3.3（中改 +0.1，versionCode 38）**：侧栏/抽屉/轨道换用 v5「双签落印」图标，应用英文名统一为 CheckinHub；设置新增纯本地背景、板块不透明度与背景柔化（背景副本与账号一样在私有数据内跨覆盖更新保留，不上传）；平台风控触发时全页面顶部醒目朱砂警示，明确请到官方 App 手动验证一次，再由用户点一次受保护的手动重试；崩铁与鸣潮抽卡页新增详细手把手导入、官方有效期与失败指导；更新器新增 Gitee API 限流后的 Gitee 直连发布清单，GitHub 备用线路中断不再误导为主源错误。自动签到仍默认关闭。详见 [3.3 发布说明](docs/release-notes-3.3.md)。
 >
 > **上一版 v3.2.01（小改／修订 +0.01，versionCode 37）**：修复 v3.2 深渊与战绩无缓存空态“重试”误走资源回调的接线回归；v3.2 的后台/提醒默认关闭显式开启、已选角色范围、分账号健康与冷却、独立手动缓存、已完成重签默认跳过、不自动弹验证等安全基线全部保留，详见 [3.2.01 发布说明](docs/release-notes-3.2.01.md) 与 [3.2 发布说明](docs/release-notes-3.2.md)。
 >
@@ -103,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
 ```
 
-产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 3.3 的本地归档为 `dist\android\CheckinHub-3.3.apk`，配套校验依据为 `dist\android\CheckinHub-update.json`（v1.4 作为撤回的问题样本保留、不再推荐；v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 3.3.01 的本地归档为 `dist\android\CheckinHub-3.3.01.apk`，配套校验依据为 `dist\android\CheckinHub-update.json`（v1.4 作为撤回的问题样本保留、不再推荐；v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
 
 Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
 
@@ -137,13 +139,13 @@ dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile dist\android\CheckinHub-3.3.apk
+keytool -printcert -jarfile dist\android\CheckinHub-3.3.01.apk
 ```
 
 也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-3.3.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-3.3.01.apk
 ```
 
 **4. 下载页与安装指引**
@@ -151,7 +153,7 @@ keytool -printcert -jarfile dist\android\CheckinHub-3.3.apk
 - 静态下载页：[index.html](index.html)（Gitee 发行版为国内直连主入口；GitHub Pages 作为备用镜像页）
 - Gitee 主源地址：<https://gitee.com/whyatt/checkin-hub>；GitHub 备用镜像：<https://github.com/Read-More-Books/CheckinHub>
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
-- 当前 3.3：[发布说明](docs/release-notes-3.3.md) · [版本递增规则](docs/versioning.md) · [米游社1034研究与软件建议](docs/mihoyo-1034-risk-control-research.md)。上一版 3.2.01：[发布说明](docs/release-notes-3.2.01.md) · 战绩空态修复；3.2：[发布说明](docs/release-notes-3.2.md) · 刷新边界、分账号健康与安全重签。3.1：[发布说明](docs/release-notes-3.1.md) · A 分段轨与长期抽卡档案。3.0：[发布说明](docs/release-notes-3.0.md) · [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md) · [总览合成预览（非真机截图）](docs/design/mossletter-v3.0/preview-overview.png)。官方资产见[第三方说明](docs/THIRD_PARTY_NOTICES.md)。
+- 当前 3.3.01：[发布说明](docs/release-notes-3.3.01.md) · [版本递增规则](docs/versioning.md) · [米游社1034研究与软件建议](docs/mihoyo-1034-risk-control-research.md)。上一版 3.2.01：[发布说明](docs/release-notes-3.2.01.md) · 战绩空态修复；3.2：[发布说明](docs/release-notes-3.2.md) · 刷新边界、分账号健康与安全重签。3.1：[发布说明](docs/release-notes-3.1.md) · A 分段轨与长期抽卡档案。3.0：[发布说明](docs/release-notes-3.0.md) · [青笺苔墨设计规范](docs/mossletter-ui-design-v3.0.md) · [总览合成预览（非真机截图）](docs/design/mossletter-v3.0/preview-overview.png)。官方资产见[第三方说明](docs/THIRD_PARTY_NOTICES.md)。
 - 1.5 修复说明：[docs/release-notes-1.5.md](docs/release-notes-1.5.md)；v1.4 真机拒装的打包回归（329 个非运行依赖元数据）、启动图标/动画偏离整屏中心、更新固定缓存名与缺 SHA-256/versionCode 门禁的根因、修复与未真机边界见该说明。v1.4 已撤回但保留历史界面说明：[1.4 发布说明](docs/release-notes-1.4.md)（游戏优先抽卡页、图形化详情、角色蓝/武器金、原神双 UP、设置导航）；为什么星铁仍不能登录直读、链接时效取舍、武器解析证据见 [1.4 调研](docs/android-gacha-research-1.4.md)；[1.3 发布说明](docs/release-notes-1.3.md) 与 [1.3 调研](docs/android-gacha-research-1.3.md) 保留水印/去重/登录签发/文件标准，v1.2 的图源/统计背景见 [1.2 发布说明](docs/release-notes-1.2.md) 与 [1.2 调研](docs/android-gacha-research-1.2.md)。
 - 1.1 历史 Release 说明：[docs/release-notes-1.1.md](docs/release-notes-1.1.md)；Gitee 更新主源、GitHub 回退、老用户迁移、实测下载与未验证边界见该说明。
 - 历史 1.0.24 Release 说明：[docs/release-notes-1.0.24.md](docs/release-notes-1.0.24.md)；更正“游戏签到奖励确实到账、社区打卡未完成”的口径、跨渠道完成计数、导出与验证边界见该说明。1.0.23 的数字三态解析、默认关闭、派遣与图标修复见 [1.0.23 发布说明](docs/release-notes-1.0.23.md)（其中奖励“仅排期预览”段已注明更正）。1.0.22 的加载页、分组、排版与设置依据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)；1.0.21 提示降噪见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析与集成修复见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。

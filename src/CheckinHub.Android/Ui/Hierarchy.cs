@@ -100,12 +100,14 @@ public static class Hierarchy
         head.SetPadding(UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(8), UiKit.Dp(8));
         head.SetMinimumHeight(UiKit.Dp(58));
 
-        // R19：统一放大所有区块标题图标（账号/日签/资源/活动/深渊与战绩/结果/卡池等），
-        // 不再只改个别页面而留下 26dp 的“小板块图标”。
+        // R19/v3.3.01：统一44dp图标盒。手柄是宽扁轮廓（实际墨迹高度只占视口约六成），
+        // 与圆形/方形图标同为28dp时视觉明显偏小；只给这个资源更高的方形绘制尺度，
+        // 其他板块仍28dp。38dp手柄轮廓约36dp宽，仍完整落在44dp圆角盒内不裁边。
+        var sectionGlyphDp = iconRes == Resource.Drawable.ic_gamepad ? 38 : 28;
         var box = new FrameLayout(context);
         box.Background = UiKit.RoundRect(Soft(accent), 12, Border(accent), 1);
-        var icon = UiKit.Icon(context, iconRes, 28, accent);
-        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28)) { Gravity = GravityFlags.Center });
+        var icon = UiKit.Icon(context, iconRes, sectionGlyphDp, accent);
+        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(sectionGlyphDp), UiKit.Dp(sectionGlyphDp)) { Gravity = GravityFlags.Center });
         head.AddView(box, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) });
 
         var titleView = UiKit.Text(context, title, SectionTitleSize, Palette.Text, bold: true);

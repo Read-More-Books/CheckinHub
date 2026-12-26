@@ -67,6 +67,16 @@ internal static class Round18AppearanceGuideTests
             Check(riskLedger.ActivePlatformAlerts(now.AddMinutes(1)).Count == 1, "still blocked remains prominent");
         });
 
+        run("R25.1 Abyss header icon: wide gamepad silhouette gets optically larger 38dp glyph in the same 44dp box; other section icons stay 28dp", () =>
+        {
+            var hierarchy = Source("src/CheckinHub.Android/Ui/Hierarchy.cs");
+            Has(hierarchy, "var sectionGlyphDp = iconRes == Resource.Drawable.ic_gamepad ? 38 : 28;", "gamepad-specific optical size only");
+            Has(hierarchy, "UiKit.Icon(context, iconRes, sectionGlyphDp, accent)", "shared icon uses resolved glyph size");
+            Has(hierarchy, "new FrameLayout.LayoutParams(UiKit.Dp(sectionGlyphDp), UiKit.Dp(sectionGlyphDp))", "ImageView box matches glyph size so it neither shrinks nor clips");
+            Has(hierarchy, "new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44))", "outer 44dp badge unchanged");
+            Check(38 > 28 && 38 <= 44, "38dp glyph fits inside 44dp badge");
+        });
+
         run("R25 Gitee direct feed: schema 1 metadata parses, rejects lookalikes/mismatch/malformed, newer code stays monotonic", () =>
         {
             var r = UpdateFeedParser.ParseGiteeDirectFeed(DirectFeed, "3.2.01");

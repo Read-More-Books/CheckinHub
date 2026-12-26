@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 3.3.01（versionCode 39）— 深渊与战绩图标观感修正
+
+**小改／修订 +0.01：v3.3 → v3.3.01，versionCode 38→39。** 其他板块图标已合适，唯独深渊与战绩的手柄宽扁轮廓在28dp时视觉偏小。仅该资源放大为38dp绘制尺度+38dp ImageView，仍居中于原44dp盒中且不裁边；其他图标保持28dp。纯局部视觉修补。新增 R25.1，离线184 passed/0 failed；Release 0 errors/137 warnings；APK22,758,109 bytes SHA-256 5fc9afa59a93edda252dbeae77891c16500ef625a8d2c3f89f0929c629c931fe。无真机，最终栅格需设备确认。详见 [3.3.01 发布说明](docs/release-notes-3.3.01.md)。
+
 ## 3.3（versionCode 38）— 自己的背景，明确的边界
 
 **中改／功能迭代：v3.2.01 → v3.3（+0.1），versionCode 固定 37→38。** 详见 [3.3 发布说明](docs/release-notes-3.3.md)。

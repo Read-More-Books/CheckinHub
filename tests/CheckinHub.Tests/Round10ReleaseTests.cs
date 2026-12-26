@@ -284,7 +284,8 @@ internal static class Round10ReleaseTests
             var hierarchy = Source("src/CheckinHub.Android/Ui/Hierarchy.cs");
             Contains(hierarchy, "UiKit.Icon(context, iconRes, 26, accent)", "settings group glyph enlarged");
             Contains(hierarchy, "new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44))", "settings group tile enlarged");
-            Contains(hierarchy, "UiKit.Icon(context, iconRes, 28, accent)", "section header glyph enlarged");
+            Contains(hierarchy, "UiKit.Icon(context, iconRes, sectionGlyphDp, accent)", "section header glyph uses optically resolved size");
+            Contains(hierarchy, "iconRes == Resource.Drawable.ic_gamepad ? 38 : 28", "wide gamepad silhouette enlarged beyond ordinary 28dp icons");
             Contains(hierarchy, "new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) }", "section tile enlarged");
             Contains(hierarchy, "SectionTitleSize = 14.5f", "section title rebalanced");
             Check(!hierarchy.Contains("UiKit.Icon(context, iconRes, 14, accent)", StringComparison.Ordinal), "old 14px section glyph gone");
