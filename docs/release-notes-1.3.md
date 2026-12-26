@@ -84,7 +84,7 @@ v1.3 修正合并规则：
 - SHA‑256：`39ec8b6c32881b40feb4ba20a4c7ea137262067d28b4c9ef38e5e3231fae5e78`。
 - `aapt2 dump badging`：package `com.checkinhub.app`，versionCode `29` / versionName `1.3`，minSdk `24` / target `36` / compile `36`，ABI `arm64-v8a`、`x86_64`。
 - `apksigner verify --verbose --print-certs` 退出 0：Verifies，v1 false / v2 true / v3 true / v3.1 false，1 signer；证书 `CN=CheckinHub, O=Read-More-Books, C=CN`，SHA‑256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`，与 v1.2 相同，可覆盖安装。
-- 发布后对两端匿名下载/Release API/更新解析器的实测记录将在发布完成后补入本文件；构建成功本身不等于真机可用。
+- 发布后对两端匿名下载/Release API/更新解析器的实测记录见第 8 节；构建成功本身不等于真机可用。
 
 ## 7. 尚未验证的边界
 
@@ -96,3 +96,11 @@ v1.3 修正合并规则：
 - 鸣潮没有登录直读/文件互换新增，仍只有已分享链接路径。
 
 更细的来源、协议取舍、隐私与后续回验清单见 [1.3 登录直读与文件导入调研](android-gacha-research-1.3.md)。v1.2 的大图标/官方图/原始只读统计历史见 [1.2 发布说明](release-notes-1.2.md)。
+
+## 8. 正式发布回验（2026-12-26）
+
+- **源码与标签**：功能提交 `a3a0eecae20303232d020c294965fdb2dc3b4f10`（短 `a3a0eec`）已推 GitHub `main` 与 Gitee `master`。annotated tag `v1.3` 对象 `39d5460cf34806864f0201a8bc782a3057538593`，解引用指向该功能提交；`git ls-remote` 对两端看到相同的分支 SHA、tag 对象与 `^{}` 提交。记录发布事实的本节由后续文档提交推两端，不移动已发布 tag。
+- **Gitee 主源**：Release id `1518923`，`prerelease=false`，构建目标提交 `a3a0…`。附件 id `4370021`，`CheckinHub-1.3.apk`，18,099,883 bytes。匿名 `/api/v5/repos/whyatt/checkin-hub/releases/latest` HTTP 200（耗时 0.306429 s），返回 id `1518923`、tag `v1.3`、target `a3a0…` 及该 APK 下载地址；正式回验正文已回写。生产 `UpdateFeedParser` 对这份真实匿名 JSON、当前版本 1.2 返回 `UPDATE tag=v1.3 version=1.3 source=Gitee apk=CheckinHub-1.3.apk` 与正确附件 URL；当前版本 1.3 返回 `NO_UPDATE UpToDate=True`。Gitee 匿名列表不提供附件 size/state，解析为 0 是既有元数据缺口，不影响选中正确 APK。
+- **Gitee 匿名回下载**：从上面的正式 URL 完整获取，HTTP 200（两次 302），18,099,883 bytes；TTFB 0.841761 s、总 10.097417 s、平均 1,792,526 B/s（约 1.71 MiB/s；本机单次测速）。回下载文件 SHA‑256 `39ec8b6c32881b40feb4ba20a4c7ea137262067d28b4c9ef38e5e3231fae5e78`，与归档/签名输出逐字节一致；重跑 apksigner 退出 0，v2/v3 true，同正式证书。
+- **GitHub 备用镜像**：Release id `498240280`，`draft=false`、`prerelease=false`、`target_commitish=main`、published `2026-12-26T09:23:33Z`。附件 id `945550803`，`CheckinHub-1.3.apk`，state `uploaded`，size `18099883`，API digest `sha256:39ec8b6c32881b40feb4ba20a4c7ea137262067d28b4c9ef38e5e3231fae5e78`。匿名 API `/repos/Read-More-Books/CheckinHub/releases/latest` HTTP 200（15,748 bytes），tag 为 `v1.3`、id `498240280`，只有一个 APK 附件且元数据如上。经历短暂 DNS 失败后匿名完整下载成功：HTTP 200，18,099,883 bytes，TTFB 3.569933 s、总 9.769864 s、平均 1,852,624 B/s（约 1.77 MiB/s；本机单次）；SHA‑256 同上，与归档逐字节一致，apksigner 退出 0、v2/v3 true、同正式证书。
+- **回验结论**：两端均已公开最新 v1.3、下载完整、同字节同签名，Gitee 生产更新解析器实际从 1.2 选中 1.3。以上只证明构建产物与发布/下载/更新解析链路；真机渲染与真实凭据成功路径仍以第 7 节未验项为准。
