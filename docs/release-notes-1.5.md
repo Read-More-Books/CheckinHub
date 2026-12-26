@@ -48,4 +48,11 @@
 
 ## 7. 正式发布回验
 
-发布后在此补：功能提交与tag、双端Release/附件ID、匿名下载大小/哈希/签名、新生产解析器读到的清单字段与本地配对结果、公告页SHA。保留上段未真机/未真实账号边界。
+2026-12-26 发布后回验（以下是发布产物与桌面工具回读，**不代替手机实际安装**）：
+
+- **源码**：功能提交 `2c8d6eb31d26531449f5db98da2aef9676722a73` 已推 GitHub main / Gitee master；annotated tag `v1.5` 对象 `3232a18a49fb6214871adfc042bcf25747f9c3e0` 指向该提交并推两端。
+- **Gitee 主源**：Release id **1519393**，非预发行，target 为该功能提交；上传回执 APK id **4371552**（18,165,948 bytes）、完整性清单 id **4371553**（216 bytes）。匿名 `/releases/latest` 返回 v1.5 且 assets 同时列出 `CheckinHub-1.5.apk`、`CheckinHub-update.json`（匿名接口仍省略 id/size）。匿名完整下载 APK：HTTP200，**18,165,948 bytes**、SHA-256 `0fd8f878…c0249`、与本地归档逐字节一致；TTFB **1.001072 s**、总 **10.39615 s**、约 **1,747,373 B/s（约1.67 MiB/s）**，落盘到 Gitee foruda 文件域。匿名下载清单：HTTP200 216 bytes、SHA-256 `79d7af57ee72283a5e8573316823dc43e466a6b92a3da19221c2e1e158cbcbf7`，与本地清单逐字节一致，TTFB 0.839927 s。对回下载 APK 重跑 apksigner：Verifies、v2/v3 true、同正式证书；zipalign -P16 退出0；aapt2 读到 package `com.checkinhub.app` versionCode **31** / versionName **1.5**、ABIs arm64-v8a+x86_64。
+- **GitHub 备用**：Release id **498305389**，非 draft / 非 prerelease，published `2026-12-26T10:46:10Z`。asset **945898997** `CheckinHub-1.5.apk` state uploaded、size18,165,948、API digest `sha256:0fd8f878…c0249`；asset **945898993** `CheckinHub-update.json` size216、API digest `sha256:79d7af57…bcbf7`。匿名下载 APK HTTP200、同大小/同哈希、与本地/Gitee回下载逐字节一致；TTFB **1.657111 s**、总 **3.520352 s**、约 **5,160,264 B/s（约4.92 MiB/s）**（本机单次）。匿名下载清单 216 bytes、与本地逐字节一致，TTFB1.54181 s、总1.542077 s。对 GitHub 回下载包重跑 apksigner Verifies v2/v3 true、同证书、zipalign退出0、aapt2 versionCode31/name1.5。
+- **清单核对**：两端回下载 `CheckinHub-update.json` 均为 `schema=1, version=1.5, tag=v1.5, versionCode=31, apk=CheckinHub-1.5.apk, size=18165948, sha256=0fd8f878…c0249`；清单 SHA-256 `79d7af57…bcbf7`。实际两端 APK 字节/大小/SHA-256 与清单一致。新 Core `UpdateIntegrityParser.Parse` 对两端实际下载清单均返回 parsed=True、code31、size18165948、sha同值。
+- **真实 feed 生产解析**（新版 `UpdateFeedParser`）：Gitee 当前1.4 → `UPDATE tag=v1.5 version=1.5 apk=CheckinHub-1.5.apk`、`integrity=https://gitee.com/whyatt/checkin-hub/releases/download/v1.5/CheckinHub-update.json`、digest absent/size0由清单补足；当前1.5 → `NO_UPDATE UpToDate=True`。GitHub 当前1.4 → UPDATE、size18165948、digest为上述完整SHA、integrity为该 Release 的 `CheckinHub-update.json`；当前1.5 → NO_UPDATE。**Android 层 `DownloadAsync` 的哈希/版本代码门禁与真机安装不能在本环境实际运行；其逻辑由纯 Core 正反例与源码接线测试覆盖，不写成设备实测。**
+- **撤回旧版后复核**：Gitee v1.4 Release1519181 已设 prerelease=true、标题加「已撤回·请安装v1.5」、正文加撤回通知、APK附件4370911已删除（保留源码归档）；GitHub v1.4 Release498270980 已设 prerelease、标题/说明加撤回通知、坏APK附件945722983已删除。两端匿名下载入口与宣布页最终状态在收尾复核，不以旧 v1.4 下载链接作为推荐。
