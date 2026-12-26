@@ -55,10 +55,16 @@ v1.4 是一次**抽卡体验与界面表达**更新：把游戏提到第一层�
 ## 7. 构建、回归与已知未验证
 
 - 离线回归 **RESULT passed=143 failed=0**：v1.3 的 132 组全部保留（仅更新与新文案/版本号对应的源码断言），新增 **11 组 R17**：原神两把五星与四星过滤、多图签名刷新、`ItemType` 进入出金摘要、角色/武器分类四游戏矩阵、游戏优先与动态专属图标、空态真实居中、链接折叠默认/文件优先、图形进度条与出金徽章、蓝/金语义接线、文案清理、设置六锚点与滚动。
-- Android Release：**0 errors / 112 warnings**；Core Release 构建成功（现有旧 nullable 警告为历史项，本轮新文件无新增警告）。XAML 之外的 Android 矢量资源通过 aapt2 编译打包。
+- Android Release：**0 errors / 112 warnings**；Core Release 构建成功（现有旧 nullable 警告为历史项，本轮新文件无新增警告）。新增 Android 矢量资源已编译进 APK，aapt2 可列出各 drawable。
 - APK：**18,427,013 bytes**，`versionCode 30 / versionName 1.4`，minSdk 24 / target 36，arm64-v8a + x86_64。apksigner：**Verifies**，v2、v3 为 true，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`；归档与构建输出 `cmp` 逐字节一致，SHA-256 如上。
 - **仍未做 / 未验**：本环境没有可操作真机或模拟器，**没有 v1.4 的真机截图验收**。2×2 游戏卡与窄屏/大字体换行、四种新矢量图标实际观感、详情卡片高度与颜色对比、设置锚点在滚动态的观感、两把武器卡在真实账号数据中的排列都待真机确认。原神/绝区零登录直读、相册二维码、Wi‑Fi 面板跳转、文件选择器仍是 v1.3 的未真机验证项；本轮未用真实有效账号拉取。统计仍不做预测、不补造记录、无云同步。
 
 ## 8. 正式发布回验
 
-发布后在此补匿名读回、产物大小/哈希、签名与更新解析实测。源码以 GitHub main / Gitee master 的对应 annotated tag `v1.4` 为准。
+2026-12-26 发布后回验（匿名读回/下载仅验证发布产物与更新链路，不等于真机验收）：
+
+- **源码与标签**：功能提交 `cb2f4363f73db794aca74faa736f56679b21a1e4` 已推 GitHub main 与 Gitee master；annotated tag `v1.4` 对象 `7dc20d576d3a74df5ace300b298cc391ba418100` 指向该提交并已推两端。
+- **Gitee 主源**：仓库 API `/releases/latest` 匿名 HTTP 200 返回 `v1.4`、`prerelease=false`、目标提交 `cb2f436…`、标题正确。Release id **1519181**；上传接口回执附件 **CheckinHub-1.4.apk id 4370911、18,427,013 bytes**。匿名 API 列表不返回附件 id/size 字段（值省略），实际下载响应 `Content-Length` 与落盘均 18,427,013。匿名完整回下载 HTTP 200，最终由 Gitee 文件域提供；TTFB **1.186325 s**、总 **10.783119 s**、平均约 **1,708,876 B/s（约 1.63 MiB/s）**（本机单次，不是手机网络保证）。回下载 SHA-256 `7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2`，与归档/Signed 输出逐字节一致；重跑 apksigner Verifies、v2/v3 true、同正式证书，aapt2 versionCode 30 / versionName 1.4 / minSdk 24 / target 36 / arm64-v8a+x86_64。
+- **生产更新解析**：对匿名真实 Gitee 响应实跑 `UpdateFeedParser`，当前 `1.3` 得到 `UPDATE tag=v1.4 version=1.4 source=Gitee apk=CheckinHub-1.4.apk` 与正确公开下载 URL，当前 `1.4` 得到 `NO_UPDATE UpToDate=True Error=`。Gitee 匿名响应不含 size，解析 size=0；下载端用 HTTP 大小/落盘字节与签名校验，不据 0 判定文件为空。
+- **GitHub 备用**：Release **498270980**（node `RE_kwDOWTPAn84dswME`），非 draft/pre，published `2026-12-26T10:03:10Z`，title 正确；asset **945722983**，name `CheckinHub-1.4.apk`、state `uploaded`、size 18,427,013、API digest `sha256:7bd821ab…4c2aa2`。匿名 `/releases/latest` HTTP 200 为 v1.4；匿名完整回下载 HTTP 200，TTFB **2.307945 s**、总 **4.858483 s**、平均约 **3,792,750 B/s（约 3.62 MiB/s）**（本机单次）。落盘同大小、同哈希、与归档逐字节一致，重跑 apksigner Verifies、v2/v3 true、同正式证书。生产解析器对真实 GitHub 响应：当前 1.3 → `UPDATE tag=v1.4 version=1.4 source=GitHub apk=CheckinHub-1.4.apk size=18427013`；当前 1.4 → `NO_UPDATE UpToDate=True Error=`。
+- 两端 Release 正文均更新为本说明（含本回验段），下载页、README、CHANGELOG、安装指引当前版本同步为 v1.4。**以上未改变第 7 节的未真机/未真实账号边界。**

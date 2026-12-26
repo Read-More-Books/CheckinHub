@@ -13,6 +13,8 @@
 - **设置顶部导航**：签到/刷新/提醒/外观/更新/数据六个带图标胶囊，可横向滑动；点击平滑滚到现有分组，减少动态时立即滚动。紧凑模式无页内标题时从索引 0 开始插入；不改变任何设置值或缓存策略。
 - **版本/构建**：`ApplicationVersion=30`、`ApplicationDisplayVersion=1.4`；离线 **RESULT passed=143 failed=0**（132 保留 + 11 组 R17）；Android Release **0 errors / 112 warnings**，Core Release 成功；APK **18,427,013 bytes**，SHA‑256 `7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2`，apksigner Verifies v2/v3 true，同正式证书 `7f9e5d08…f0d4`。**v1.4 未真机/模拟器截图验收**：新图标/配色/布局与设置滚锚实际观感待真机；原神两图、登录直读成功路径、二维码相册、Wi‑Fi 面板、文件选择器仍待真机/真实数据回验。
 
+- **正式发布回验（2026-12-26）**：功能提交 `cb2f4363…` / annotated tag 对象 `7dc20d57…` 已推两端；Gitee Release **1519181** 附件 **4370911**，GitHub Release **498270980** asset **945722983**。匿名 latest 两端均为 v1.4，完整回下载均 **18,427,013 bytes**、SHA‑256 `7bd821ab…c2aa2`、与归档逐字节一致，重跑 apksigner v2/v3 true、versionCode 30、同证书。生产更新解析真实 Gitee/GitHub 响应当前 1.3 → UPDATE 选中 APK、1.4 → NO_UPDATE（Gitee 匿名附件 size 字段缺省解析 0，实际字节已核验）。详见发布说明第 8 节；未真机边界不变。
+
 ## 1.3（versionCode 29）— 去水印/卡池去重、独立卡池与记录页、Wi‑Fi 直达、登录与离线导入
 
 **修 v1.2 真机截图暴露的具体问题，并把抽卡入口与导入门槛再降一层；没有真机验收，不把离线测试当成功路径实测。** 完整说明见 [1.3 发布说明](docs/release-notes-1.3.md)，登录与文件标准边界见 [1.3 调研](docs/android-gacha-research-1.3.md)。
