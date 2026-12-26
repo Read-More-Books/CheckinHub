@@ -9,8 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.checkinhub.app</ApplicationId>
     <ApplicationTitle>CheckinHub</ApplicationTitle>
-    <ApplicationVersion>30</ApplicationVersion>
-    <ApplicationDisplayVersion>1.4</ApplicationDisplayVersion>
+    <ApplicationVersion>31</ApplicationVersion>
+    <ApplicationDisplayVersion>1.5</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <!-- 本机 Android SDK 路径由 build/setup.ps1 写入 local.properties；签名按配置分流：
          Debug 继续使用仓库内调试密钥，Release 使用自用正式密钥 release.keystore。 -->
@@ -23,6 +23,34 @@
     <EnableLLVM>false</EnableLLVM>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- v1.5: 清掉 AndroidX/Kotlin 依赖以 Java 资源形式误带入 APK 的 Kotlin Multiplatform 链接元数据、注释与许可文本。
+       它们不参与 Mono/Android 运行，v1.3 可用包也没有这些条目；v1.4 从 277 个条目涨到 606 个，是两版包结构的主要差异。
+       只排除已知的非运行元数据，保留 JNI 库、Android 资源、DEX、AndroidX 代码及最终 APK 签名。 -->
+  <ItemGroup>
+    <!-- SDK 默认把 *.kotlin_builtins 重新加入；它是 Kotlin 编译器/反射内置数据，本应用 AOT 运行不需要，先移除该 Include 再排除。 -->
+    <AndroidPackagingOptionsInclude Remove="$([MSBuild]::Escape('*.kotlin_builtins'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/*.version'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/kotlin*'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/androidx*'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/maven*'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/services*'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/proguard*'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('META-INF/com.android.tools*'))" />
+    <AndroidPackagingOptionsExclude Include="META-INF/NOTICE.txt" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('kotlin/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('commonMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('nativeMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('nonJvmMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('concurrentMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('nativeUnixLikeMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('nativeOtherMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('unixMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('webMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('jsAndWasmSharedMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('androidNativeMain/**'))" />
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('linuxMain/**'))" />
+  </ItemGroup>
 
   <!-- Debug：保持原有调试证书，方便本地开发与覆盖安装调试包 -->
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">

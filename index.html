@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="CheckinHub Android 1.4 官方下载页：先选游戏的抽卡页，专属抽卡图标，圆角渐变保底条、月度条形图、角色蓝/武器金物品配色，原神武器池两把五星一起展示，登录直读为主、分享链接折叠，设置页六类快速导航；提供正式包元数据、同签名证书、APK 下载、SHA-256、变更边界与安装指引。" />
-  <title>CheckinHub 1.4 · Android 下载</title>
+  <meta name="description" content="CheckinHub Android 1.5 官方下载与修复说明：替代被手机安装器报告损坏的 v1.4，清除误打包的 Kotlin/AndroidX 元数据，修复启动图标/动画偏离整屏中心和更新重复安装同版本；含 APK 大小、SHA-256、完整性清单、签名、根因证据与未真机边界。" />
+  <title>CheckinHub 1.5 · Android 下载与修复说明</title>
   <style>
-    /* CheckinHub 1.4 · warm paper / pine ink / one cinnabar accent. Flat fills only. */
+    /* CheckinHub 1.5 · warm paper / pine ink / one cinnabar accent. Flat fills only. */
     :root {
       --paper: #ede5d5; --sheet: #f7f0e1; --ink: #143d35; --body: #293f37;
       --muted: #465c53; --line: #b9ad96; --cinnabar: #a23d28;
@@ -74,33 +74,33 @@
       <div class="brand">
         <svg class="logo" viewBox="0 0 108 108" aria-hidden="true"><title>CheckinHub 双签落印</title><rect x="8" y="8" width="92" height="92" rx="23" fill="#F3E9D7"/><rect x="20.2" y="26.5" width="55" height="55" rx="12.5" fill="#C84B31" transform="rotate(45 47.7 54)"/><rect x="36.4" y="28" width="52" height="52" rx="11.5" fill="#143D35" transform="rotate(45 62.4 54)"/><path d="M 48.8,54.9 L 57.8,64 L 75.6,43.8" fill="none" stroke="#F3E9D7" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div>
-          <h1>CheckinHub Android 1.4</h1>
-          <p class="sub">多账号日常签到 · 游戏优先的抽卡分析 · 双色物品与保底进度 · 原神双五星 UP · Wi‑Fi 更新直达 · Gitee 国内主源</p>
+          <h1>CheckinHub Android 1.5</h1>
+          <p class="sub">修复安装与更新可靠性 · 启动品牌整窗居中 · v1.4 全部抽卡与界面改进保留 · Gitee 国内主源</p>
         </div>
       </div>
       <div class="badge-row">
-        <span class="badge ok">当前版本 1.4（versionCode 30）</span>
+        <span class="badge ok">当前版本 1.5（versionCode 31）</span>
         <span class="badge">应用内更新：Gitee 主源 · GitHub 备用</span>
         <span class="badge">CN=CheckinHub 自用正式签名</span>
         <span class="badge">minSdk 24 / targetSdk 36</span>
       </div>
-      <div class="warning"><strong>升级前必读：</strong>v1.4 把抽卡页改为先选游戏，四游戏各有专属抽卡图标与独立内容；重做记录详情为图标指标卡、圆角渐变保底进度、月度条形图和角色冷蓝 / 武器暖金的物品配色；原神武器池同时展示官方列出的两把五星 UP；登录直读成为原神/绝区零主操作，分享链接默认折叠，星铁仍不支持登录直读而把备份文件提前；清理功能页说教式文案，设置页顶部新增六类快速跳转。沿用同一把 <code>release.keystore</code>、同包名与 v2/v3 正式签名，<strong>1.0.15–1.3 可直接覆盖安装并保留应用数据</strong>；1.0.14 及更早的调试签名版本必须先卸载，<strong>卸载会清空本地账号与签到历史</strong>。应用内更新继续先查 <strong>Gitee 国内主源</strong>，失败才回退 GitHub；旧的 1.0.15–1.0.24 仍只认识 GitHub，打不开时请从 Gitee 发行版手动安装一次。自动签到/自动检查更新默认关闭。<strong>本版没有真机/模拟器截图验收</strong>，新增图标、配色、布局、实际双武器卡面与设置滚动定位均未真机实测，详见下方更新说明。</div>
+      <div class="warning"><strong>v1.4 已撤回，请安装 v1.5：</strong>你的手机系统安装器报告 v1.4「安装包已损坏」。与能运行的 v1.3 全量对照，v1.4 多带入了 329 个依赖误打包的 Kotlin/AndroidX 元数据条目（277 → 606）；v1.5 精确清理后为 <strong>284 条目 = v1.3 的 277 项 + 7 个有意新增 drawable</strong>。同时修复 v1.3 启动图标/动画用局部高度居中而被不对称系统栏挤偏的问题；更新改用带版本的文件名，强制核对官方完整性清单的字节数、SHA-256、版本代码与签名，不再重复同版本。此前桌面 apksigner/zipalign 通过不等于真机验收；<strong>v1.5 仍需你在手机上确认能正常覆盖安装</strong>。沿用同一把 <code>release.keystore</code>、同包名与 v2/v3 正式签名。</div>
     </header>
 
     <div class="grid">
       <section class="card">
         <h2>下载安装包</h2>
         <dl class="kv">
-          <dt>文件名</dt><dd class="mono">CheckinHub-1.4.apk</dd>
-          <dt>版本</dt><dd>1.4（versionCode 30）</dd>
-          <dt>大小</dt><dd>18,427,013 字节（约 17.57 MiB）</dd>
+          <dt>文件名</dt><dd class="mono">CheckinHub-1.5.apk</dd>
+          <dt>版本</dt><dd>1.5（versionCode 31）</dd>
+          <dt>大小</dt><dd>18,165,948 字节（约 17.32 MiB）</dd>
           <dt>适用系统</dt><dd>Android 7.0 及以上（minSdk 24）</dd>
         </dl>
-        <a class="btn" href="https://gitee.com/whyatt/checkin-hub/releases/download/v1.4/CheckinHub-1.4.apk" rel="noopener">
-          Gitee 国内主源下载 CheckinHub-1.4.apk
+        <a class="btn" href="https://gitee.com/whyatt/checkin-hub/releases/download/v1.5/CheckinHub-1.5.apk" rel="noopener">
+          Gitee 国内主源下载 CheckinHub-1.5.apk
         </a>
         <a class="btn secondary" href="https://gitee.com/whyatt/checkin-hub/releases" rel="noopener">打开 Gitee 发行版页面</a>
-        <p class="hint">主源地址：<a href="https://gitee.com/whyatt/checkin-hub/releases">gitee.com/whyatt/checkin-hub/releases</a>；<a href="https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.4">GitHub 备用镜像 v1.4</a>。若按钮返回 404，请以发行版页面实际存在的版本为准，不要从聊天群或网盘获取安装包。</p>
+        <p class="hint">主源地址：<a href="https://gitee.com/whyatt/checkin-hub/releases">gitee.com/whyatt/checkin-hub/releases</a>；<a href="https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.5">GitHub 备用镜像 v1.5</a>。请直接从下面的 v1.5 链接手动下载覆盖；v1.3/v1.4 的旧应用内更新代码无法热修。若按钮返回 404，请以发行版页面实际存在的版本为准，不要从聊天群或网盘获取安装包。</p>
       </section>
 
       <section class="card">
@@ -109,7 +109,7 @@
           <dt>APK SHA-256</dt>
           <dd>
             <div class="copy-row">
-        <span class="mono" id="apk-sha256">7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2</span>
+        <span class="mono" id="apk-sha256">0fd8f878c2e38640522cde221c3e4da5124b0c192ea72003c5c04a0ccc0249</span>
               <button class="copy-btn" type="button" onclick="copyText('apk-sha256', this)">复制</button>
             </div>
           </dd>
@@ -131,7 +131,7 @@
 
     <h2 class="section-title">四步安装说明</h2>
     <ol class="steps">
-      <li><strong>只从固定页面下载。</strong>用手机浏览器打开 <a href="https://gitee.com/whyatt/checkin-hub/releases">Gitee 发行版</a>（国内直连主源）或本页，下载 <span class="mono">CheckinHub-1.4.apk</span>；GitHub Releases 是备用镜像。不要从聊天群、网盘、第三方市场或别人转发的安装包安装。</li>
+      <li><strong>只从官方入口手动下载 v1.5。</strong>用手机浏览器打开 <a href="https://gitee.com/whyatt/checkin-hub/releases">Gitee 发行版</a>（国内直连主源）或本页，下载 <span class="mono">CheckinHub-1.5.apk</span> 并核对上方的字节数与 SHA-256。v1.4 已撤回，不要重装 v1.4；也不要在旧 v1.3 里点「立即更新」来跨版本，先下载安装 v1.5，之后的应用内更新才带新校验。GitHub Releases 是备用镜像，不要从聊天群、网盘、第三方市场或转发的安装包安装。</li>
       <li><strong>给浏览器授权一次「安装未知应用」。</strong>在系统设置中允许你用来下载 APK 的浏览器安装未知应用（只需授权一次，安装后可按需关闭）。</li>
       <li><strong>关闭 Play 保护扫描与厂商纯净模式。</strong>安装时若 Google Play 保护提示扫描或风险，选择「仍要安装 / 不扫描」等继续选项；小米「纯净模式」、华为「纯净模式 / 增强防护」等厂商安全模式可能拦截，请临时关闭或选择继续安装。</li>
       <li><strong>不要用微信或网盘转发安装包。</strong>转发可能重命名、拆分或压缩 APK，导致「解析包错误」「应用未安装」或签名校验失败；请直接在浏览器下载安装。</li>
@@ -162,20 +162,20 @@
     </div>
     <p class="hint">以上均为大致路径；不同系统版本、主题或运营商定制版文案可能不同，无法确认的地方已标注，请以手机实际界面为准。完整说明见 <a href="https://github.com/Read-More-Books/CheckinHub/blob/main/docs/android-install-guide.md">安装指引文档</a>。</p>
 
-    <h2 class="section-title">1.4 更新说明</h2>
+    <h2 class="section-title">1.5 修复说明</h2>
     <div class="card">
       <ul class="notes">
-        <li><strong>抽卡页：先选游戏，游戏才是最大类。</strong>标题下改为 2×2 大号游戏卡：原神 / 星铁 / 绝区零 / 鸣潮，每张带各游戏专属的抽卡矢量符号、名称、本机抽数或「暂无记录」，选中项以游戏主题色高亮。点击切换该游戏自己的读取方式、空态与统计，数据库不会混合。读取区「读取官方抽卡记录」左侧图标随当前游戏变为四芒原石 / 星轨车票 / 复古播放电视 / 潮汐回响星；未读取时游戏图标真正水平居中，说明只留一行，不再强制教用户复制链接。</li>
-        <li><strong>抽卡详情：用图、颜色和进度说话。</strong>总览为带图标的主题色指标块（总抽数、出金、平均出金、出金率）；UP 不歪率有紫色渐变条；月度改为相对最大值的横向条形图；最近出金改为角色剪影 / 武器剑形 / 金星徽章 + 着色名字 + 抽数标签；池卡以大号「已垫 n / 硬保底」、8 dp 圆角渐变进度条、四星（绝区零 A 级）独立细进度条为主，金数/均抽/四星/出金率是可换行的小徽标。删去页尾与每张卡下的大段解释：平均无完整区间显示「— · 需 2 金」，首条可见五星写「可见」，未见金写「至少已垫 ≥n」，UP/歪提示只在有判定时留一句。分析口径未变。</li>
-        <li><strong>角色冷蓝，武器暖金。</strong>角色用 <code>Palette.Info</code> 与角色剪影，武器、星铁光锥、绝区零音擎、鸣潮武器统一用 <code>Palette.Amber</code> 与剑形图标；应用到卡池标题与单图卡、多图 UP 名下、抽卡概览的最近出金、池卡的标题及最近出金。常驻/集录等混合池标题保持中性，单条记录按官方 <code>item_type</code> 区分；邦布和未知类型保持中性，不靠名字猜。判定移到 Core <code>GachaItemClassifier</code>，原始记录重建摘要时自动带上物品类型，不必重新联网。</li>
-        <li><strong>原神武器池：两把五星 UP 一起展示。</strong>v1.3 对官方 <code>weapon[]</code> 只取第一张图，因此双 UP 只剩一把。v1.4 读取每个显式条目的名称、官方 HTTPS 图和 rarity，只取最高档（五星）并保序去重，四星陪跑不占主视觉；角色与集录混项同理。多 UP 卡上方为暖金武器池标题，下方每个 UP 一个独立 136×132 dp 画框并排（多于两项可横滑），各自加载成功后隐藏游戏图标兜底，名字按角色蓝/武器金着色。单图池保持原布局；多图全部纳入进度签名。<strong>没有真实已登录原神线上响应与真机卡面回验；其他游戏未证实存在多项最高档主 UP，不硬写第二张。</strong></li>
-        <li><strong>登录直读优先，分享链接退居后备。</strong>原神/绝区零已有加密米游社登录时显示「一键读取」，换号或重授权才走只读扫码；分享链接、约 24 小时有效期与取链接说明默认折叠，点了「使用分享链接」才出现，不再把复制长链当必做题。星铁一行说明暂不支持登录直读，把 UIGF/SRGF 备份文件变为主按钮，链接折叠；鸣潮只留其链接，不显示无关文件格式提示。<strong>星铁仍没有本轮已验证的无链接直读办法</strong>；社区证据与替代边界见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/android-gacha-research-1.4.md">1.4 调研</a>。本 App 不延长官方链接时效，不保存 <code>authkey</code>，已有记录到期后仍可看。</li>
-        <li><strong>功能页文案大扫除 + 设置顶部导航。</strong>删掉「独立卡池页，官方立绘优先，无图不冒充」「登录直读、官方只读链接…不消耗资源，不替你抽卡」「仅向官方记录域名发送请求」「图片未加载 · 暂以游戏图标代替」等对用户无帮助的内部口径；卡池页只写「卡池 · 当前与即将开放」，无图只标「暂无图片 / 图片加载失败」，抽卡副标是当前游戏加「本机抽卡分析」。导入结果、扫码相册提示、登录方式、空态、记录刷新、部分数据告警、设置说明、仅 Wi‑Fi 更新弹窗和下载提示同步精简。设置页顶上新增「签到 / 刷新 / 提醒 / 外观 / 更新 / 数据」六个可横滑的图标胶囊，点击平滑滚到对应分组；减少动态时立即滚动，紧凑壳无页内标题时从内容顶部开始，不改任何设置值。</li>
-        <li><strong>验证：</strong>离线 <strong>143 passed / 0 failed</strong>（v1.3 的 132 组保留，仅同步版本/新文案的断言；新增 11 组 R17：两把五星保序去重、多图缓存签名、出金 ItemType、角色/武器分类矩阵、游戏优先与专属图标、空态真实居中、链接折叠/文件优先、图形化进度与徽章、双色语义接线、文案审计、设置六锚点）。Android Release <strong>0 errors / 112 warnings</strong>，Core Release 成功。APK <strong>18,427,013 bytes</strong>，versionCode 30 / versionName 1.4，minSdk 24 / target&amp;compile 36 / arm64-v8a+x86_64；apksigner Verifies，v2/v3 true，沿用 v1.3 正式证书，SHA-256 与上方一致。完整证据与范围见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.4.md">1.4 发布说明</a>。</li>
-        <li><strong>未验证 / 未做：</strong><strong>本版没有真机或模拟器截图验收。</strong>2×2 游戏卡、大字体/窄屏换行、四个新矢量图标与蓝/金文字的实际观感、进度条比例、原神两把五星在真实卡面的加载、设置锚点的滚动手感都待真机确认。原神/绝区零登录直读成功路径、相册扫码、Wi‑Fi 系统面板与文件选择器仍是 v1.3 的未真机项；本轮没有用真实有效账号拉取，也没有新的星铁登录突破。仍不做抽卡预测、补造记录、云同步或导出。</li>
-        <li id="release-verification"><strong>正式发布回验（2026-12-26）：</strong>功能提交 <span class="mono">cb2f4363</span> 已推 GitHub main / Gitee master；annotated tag <span class="mono">v1.4</span> 对象 <span class="mono">7dc20d576d3a74df5ace300b298cc391ba418100</span> 指向它并推两端。Gitee 主源 Release <span class="mono">1519181</span>（prerelease=false），上传回执附件 id <span class="mono">4370911</span>；匿名 <span class="mono">/releases/latest</span> HTTP 200 回读 v1.4 / 目标提交。匿名完整回下载 <strong>18,427,013 bytes</strong>、HTTP 200，TTFB <strong>1.186325 s</strong>、总 <strong>10.783119 s</strong>、平均约 <strong>1,708,876 B/s（约 1.63 MiB/s）</strong>（本机单次）；回下载包与归档/Signed 输出逐字节一致、SHA-256 同上，重跑 apksigner 退出 0、v2/v3 true、同正式证书。生产更新解析器对真实 Gitee 响应：当前 1.3 选中 <span class="mono">CheckinHub-1.4.apk</span> 返回 UPDATE，当前 1.4 返回无需更新（Gitee 匿名附件列表不带 size，解析 size=0；实际下载字节与签名已回验）。GitHub 备用 Release <span class="mono">498270980</span>（非 draft/pre），asset id <span class="mono">945722983</span>、state <span class="mono">uploaded</span>、同大小 18,427,013、API digest 同 SHA-256；匿名 latest 为 v1.4，匿名回下载同大小/同哈希/逐字节一致并通过签名校验；真实 GitHub 响应的生产解析器当前 1.3 → UPDATE（size=18427013），1.4 → NO_UPDATE。以上只验证产物与发布/下载/更新链路，真机与真实凭据成功路径仍未验，详见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.4.md">1.4 发布说明</a> 第 7–8 节。</li>
+        <li><strong>v1.4 为何被系统拒绝：一个可复现的打包回归。</strong>v1.3 可用包 277 条目；v1.4 发布包 606 条目，新增 329 项全是 AndroidX/Kotlin 依赖 JAR 误带进 APK 的 Kotlin Multiplatform 链接数据、Kotlin builtins、AndroidX version、service/proguard 和许可/通知文本，只读元数据不参与 Mono 运行。v1.5 在项目里用 <code>AndroidPackagingOptionsExclude</code>（MSBuild Escape 防被当成本机文件通配）精确排除，并移除 SDK 对 <code>*.kotlin_builtins</code> 的默认重新加入。清理后 <strong>284 条目 = v1.3 的 277 项 + 7 个新 drawable；对 v1.3 无任何条目丢失</strong>，比 v1.4 少约 261 KB。JNI 库、DEX、AndroidX 代码、资源与签名均保留。</li>
+        <li><strong>证据边界：</strong>v1.4 桌面 apksigner/zipalign/aapt2/apkanalyzer 都通过，但没有拿到你手机安装器的底层错误码，故不把「多带元数据是唯一原因」写成已证实；它是对照可运行 v1.3 后确定的明确包结构差异，现已清理到只剩有意改动。实机能否安装必须由 v1.5 的安装结果确认，不能再用桌面签名代替。</li>
+        <li><strong>启动页真正相对屏幕居中。</strong>根因是业务根 <code>_root</code> 被 <code>InsetsListener</code> 加上顶部状态栏与底部导航/IME 的 padding，而 <code>LaunchView</code> 是它的子视图，却用自身 <code>Height/2</code> 当中心；上下高度不对称，整组图标/动画便被推偏。v1.5 将启动层单独挂在无 padding 的整窗 <code>_windowRoot</code>，业务页仍在带安全区的 <code>_root</code>，并用 DecorView 整窗中心减 <code>GetLocationInWindow</code> 偏移换算到局部坐标；底纸、两枚日签、对勾、字标、七格波纹都共用这条中轴。v1.3 的同一缺陷一并修复；未做真机截图验收。</li>
+        <li><strong>为什么下载与安装会是同版本，以及怎么堵住。</strong>旧应用内更新每次都写死 <code>CacheDir/updates/checkinhub-update.apk</code>，交给系统的 URI 也永远相同，可能复用系统缓存/残留旧包；且旧流程只核版本名、包名、签名，没有内容哈希、versionCode 或「必须比当前新」检查。v1.5 改用带版本的文件名（<code>CheckinHub-1.5.apk</code>），清理旧缓存，传系统的标签也用真实文件名。</li>
+        <li><strong>新的更新门禁。</strong>每个正式 Release 同时上传 <code>CheckinHub-update.json</code>，绑定 version/tag/versionCode/apk/size/sha256。新流程必须从官方 HTTPS Release 读到该清单：核对附件名、发布版本、精确字节数（Gitee 匿名接口无 size 由此补足）、流式下载不超量、落盘后 SHA-256 固定时间比较一致，全部通过才原子改名并交系统安装器；随后还要求归档 versionCode 等于清单且严格大于已装版本，继续要求版本名和正式证书一致。失败会删除临时文件并明示原因，不把坏包或同版本包交给安装器。GitHub 自带 digest 也必须与清单一致。</li>
+        <li><strong>本次必须手动装 v1.5。</strong>新校验代码只存在于 v1.5 中，旧 v1.3/v1.4 无法远端热修；从 v1.5 起后续更新才受完整性清单保护。发布端回查事故时 GitHub Pages 返回内容与仓库一致并指向当时唯一 v1.4 直链，两端1.4回下载哈希正确，未发现服务端把旧 APK 当新版本；具体手机命中的是系统 URI 缓存还是页面旧缓存无 logcat 不臆断，客户端可修的两处均已封堵。</li>
+        <li><strong>保留 v1.4 的功能：</strong>抽卡页先选四款游戏、专属矢量图标；图标指标/渐变进度条/月度条形图/出金日志重做；角色冷蓝、武器暖金；原神武器池展示官方显式列出的两把五星 UP；登录直读优先、链接折叠、星铁备份文件提前；功能页文案清理与设置六类顶部导航。原神双 UP 仍仅由官方结构与夹具验证，真实账号、登录成功路径等边界见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.4.md">1.4 调研与发布说明</a>。</li>
+        <li><strong>v1.5 本地验证：</strong>离线 <strong>148 passed / 0 failed</strong>（原143组更新 + 5组 R18）；Android Release clean rebuild <strong>0 errors / 113 warnings</strong>；apksigner <strong>Verifies，v2/v3 true，同正式证书</strong>；<code>zipalign -P16 -c</code> 退出0；aapt2 code31/name1.5/minSdk24/target36/arm64-v8a+x86_64；ZIP CRC全通过，DEX结构可解析，Signed输出与归档逐字节一致。<strong>未真机安装、未实测新启动像素，也未实走 v1.5→未来版本的应用内更新成功路径；不把离线测试当设备验收。</strong></li>
+        <li id="release-verification"><strong>正式发布回验：</strong>发布完成后补充功能提交/tag、Gitee/GitHub Release与附件、完整性清单字段、匿名回下载哈希/签名、生产解析器真实响应与本页部署SHA。</li>
       </ul>
-      <p class="hint">更新源沿用 v1.1：应用内先查 Gitee 主源、失败回退 GitHub；从 1.0.15–1.3 可直接覆盖安装到 v1.4（同包名同签名），应用数据保留。上一版 v1.3 的透明立绘去水印、星铁卡池去重、独立侧栏、Wi‑Fi 直达与登录/离线导入见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.3.md">1.3 发布说明</a>；更早的 v1.2 见 <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.2.md">1.2 发布说明</a>。</p>
+      <p class="hint">v1.4 已撤回，请勿再安装。替代包 v1.5 同包名同正式签名，可从 v1.3 直接覆盖并保留应用数据；v1.4 原界面与抽卡改动、抽卡入口调研仍可查看历史说明，但其中「正式发布回验」仅代表桌面字节校验，不代表真机可安装。</p>
     </div>
 
     <footer>
@@ -183,6 +183,7 @@
       <div class="links">
         <a href="https://gitee.com/whyatt/checkin-hub">Gitee 仓库（主源）</a>
         <a href="https://gitee.com/whyatt/checkin-hub/releases">Gitee 发行版</a>
+        <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.5.md">1.5 修复说明</a>
         <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.4.md">1.4 发布说明</a>
         <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/android-gacha-research-1.4.md">1.4 抽卡入口调研</a>
         <a href="https://gitee.com/whyatt/checkin-hub/blob/master/docs/release-notes-1.3.md">1.3 历史说明</a>

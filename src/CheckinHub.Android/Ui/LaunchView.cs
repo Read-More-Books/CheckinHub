@@ -24,6 +24,7 @@ public sealed class LaunchView : View
     private readonly Color _colAccent;
     private readonly Color _colText;
     private readonly Color _colText2;
+    private readonly int[] _windowLocation = new int[2];
     private readonly MotionOwner _owner = new();
     private ValueAnimator? _brandAnim;
     private ValueAnimator? _loopAnim;
@@ -242,13 +243,24 @@ public sealed class LaunchView : View
 
     // ---------------- 中轴品牌帧（v5 双签落印） ----------------
 
+    /// <summary>以整窗 DecorView 的中点为基准反算局部绘制坐标，而不是假设自身 Width/Height 关于屏幕对称。</summary>
+    private void ResolveWindowCenter(out float cx, out float centerY)
+    {
+        cx = Width / 2f;
+        centerY = Height / 2f;
+        var window = RootView;
+        if (window == null || window.Width <= 0 || window.Height <= 0)
+            return;
+        GetLocationInWindow(_windowLocation);
+        cx = window.Width / 2f - _windowLocation[0];
+        centerY = window.Height / 2f - _windowLocation[1];
+    }
+
     private void DrawBrand(Canvas canvas)
     {
-        float w = Width;
-        float h = Height;
-        float cx = w / 2f;
-        // 图标的暖纸底纸严格以屏幕横纵中心定位，不再为日期/周条把图标推高。
-        float centerY = h / 2f;
+        // v1.5: 本 View 的局部中心不一定是屏幕中心——业务根带系统栏/IME padding，且状态栏与导航栏高度通常不对称。
+        // 将 DecorView 的整窗中心换算到当前 View 的局部坐标；图标底纸、探出的后签、对勾与波纹全部共用这一中轴。
+        ResolveWindowCenter(out var cx, out var centerY);
         bool full = FullMotion;
         float elapsedMs = _t * MotionSpec.BrandIntroMs;
         float visible = UiKit.Dpf(116f);

@@ -131,10 +131,10 @@ Check(r.Update == null && r.Error.Length > 0, "lookalike host rejected");
             Contains(updater, "VerifyApkSignature", "APK signature gate still present");
             var updateUi = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Update.cs"));
             Contains(updateUi, "Gitee 主源 · 国内直连", "dialog identifies Gitee primary");
-            Contains(updateUi, "AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version)", "downloaded Gitee APK verified before install");
+            Contains(updateUi, "AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version, verifiedIntegrity.VersionCode)", "downloaded Gitee APK verified with manifest code before install");
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>30</ApplicationVersion>", "versionCode 30");
-            Contains(csproj, "<ApplicationDisplayVersion>1.4</ApplicationDisplayVersion>", "versionName 1.4");
+            Contains(csproj, "<ApplicationVersion>31</ApplicationVersion>", "versionCode 31");
+            Contains(csproj, "<ApplicationDisplayVersion>1.5</ApplicationDisplayVersion>", "versionName 1.5");
         });
     }
 

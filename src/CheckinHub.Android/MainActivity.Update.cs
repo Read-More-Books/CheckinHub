@@ -250,7 +250,14 @@ public partial class MainActivity
         var cts = new CancellationTokenSource();
         _downloadCts = cts;
         var token = cts.Token;
-        var destination = Path.Combine(CacheDir!.AbsolutePath, "updates", "checkinhub-update.apk");
+        // v1.5: 每次更新的文件名/URI 必须随版本改变，避免系统安装器复用上一个更新 URI 的缓存而再次装上旧版。
+        var safeVersion = new string(info.Version.Where(c => char.IsDigit(c) || c == '.').ToArray());
+        if (safeVersion.Length == 0)
+            safeVersion = "unknown";
+        var updateDirectory = Path.Combine(CacheDir!.AbsolutePath, "updates");
+        var updateFileName = "CheckinHub-" + safeVersion + ".apk";
+        var destination = Path.Combine(updateDirectory, updateFileName);
+        AutoUpdater.RemoveStaleDownloads(updateDirectory, updateFileName);
 
         ProgressBar? progressBar = null;
         TextView? status = null;
@@ -321,11 +328,11 @@ public partial class MainActivity
         {
             SetStatus($"正在下载更新 v{info.Version}…");
             var progress = new Progress<UpdateDownloadProgress>(p => RunOnUiThread(() => UpdateProgress(p)));
-            await AutoUpdater.DownloadAsync(info.Apk, destination, progress, token);
+            var verifiedIntegrity = await AutoUpdater.DownloadAsync(info, destination, progress, token);
             if (IsDestroyed || token.IsCancellationRequested)
                 return;
 
-            if (!AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version))
+            if (!AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version, verifiedIntegrity.VersionCode))
             {
                 TryDeleteFile(destination);
                 modalClosed = true;
@@ -338,7 +345,7 @@ public partial class MainActivity
 
             modalClosed = true;
             CloseModal();
-            SetStatus($"更新 v{info.Version} 下载并校验完成，正在打开系统安装界面…");
+            SetStatus($"更新 v{info.Version} 已通过大小、SHA-256、版本与签名校验，正在打开系统安装界面…");
             StartInstall(destination);
         }
         catch (System.OperationCanceledException)
@@ -468,7 +475,7 @@ public partial class MainActivity
             var uri = ApkFileProvider.UriFor(Path.GetFileName(apkPath));
             var intent = new Intent(Intent.ActionView);
             intent.SetDataAndType(uri, "application/vnd.android.package-archive");
-            intent.ClipData = ClipData.NewRawUri("checkinhub-update.apk", uri);
+            intent.ClipData = ClipData.NewRawUri(Path.GetFileName(apkPath), uri);
             intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.NewTask);
             StartActivity(intent);
             SetStatus("已打开系统安装界面，请按提示完成更新");

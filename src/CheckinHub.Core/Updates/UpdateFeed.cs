@@ -9,7 +9,7 @@ public enum UpdateFeedKind
     GitHub,
 }
 
-public sealed record UpdateFeedAsset(string Name, string DownloadUrl, long Size);
+public sealed record UpdateFeedAsset(string Name, string DownloadUrl, long Size, string Sha256 = "");
 
 public sealed record UpdateFeedRelease(
     string Tag,
@@ -18,7 +18,8 @@ public sealed record UpdateFeedRelease(
     string Notes,
     UpdateFeedAsset? Apk,
     string ReleaseUrl,
-    UpdateFeedKind Source);
+    UpdateFeedKind Source,
+    string IntegrityUrl = "");
 
 /// <summary>单个发布源的解析结果。UpToDate / Update / Error 三者只成立一种。</summary>
 public sealed class UpdateFeedOutcome
@@ -161,7 +162,7 @@ public static class UpdateFeedParser
 
         return new UpdateFeedOutcome
         {
-            Update = new UpdateFeedRelease(tag, version, title!, release["body"]?.ToString() ?? string.Empty, apk, releaseUrl!, source),
+            Update = new UpdateFeedRelease(tag, version, title!, release["body"]?.ToString() ?? string.Empty, apk, releaseUrl!, source, FindIntegrityManifest(release, source)),
             ReleaseUrl = releaseUrl!,
         };
     }
@@ -197,6 +198,32 @@ public static class UpdateFeedParser
                || host == "githubusercontent.com" || host.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
     }
 
+    private static string ReadSha256Digest(JsonNode? node)
+    {
+        var raw = (node?.ToString() ?? string.Empty).Trim();
+        const string prefix = "sha256:";
+        if (!raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+        var hash = raw[prefix.Length..].ToLowerInvariant();
+        return hash.Length == 64 && hash.All(Uri.IsHexDigit) ? hash : string.Empty;
+    }
+
+    /// <summary>只接受本次发行版官方附件中的固定名称完整性清单；找不到时返回空串，由下载端拒绝未校验更新。</summary>
+    private static string FindIntegrityManifest(JsonObject release, UpdateFeedKind source)
+    {
+        if (release["assets"] is not JsonArray assets)
+            return string.Empty;
+        foreach (var node in assets.OfType<JsonObject>())
+        {
+            var name = node["name"]?.ToString() ?? string.Empty;
+            var url = node["browser_download_url"]?.ToString() ?? string.Empty;
+            if (string.Equals(name, UpdateIntegrityParser.ManifestAssetName, StringComparison.OrdinalIgnoreCase)
+                && IsAllowedHttpsHost(source, url))
+                return url;
+        }
+        return string.Empty;
+    }
+
     private static UpdateFeedAsset? FindApk(JsonObject release, UpdateFeedKind source)
     {
         if (release["assets"] is not JsonArray assets)
@@ -208,7 +235,7 @@ public static class UpdateFeedParser
             var url = node["browser_download_url"]?.ToString() ?? string.Empty;
             if (!name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) || !IsAllowedHttpsHost(source, url))
                 continue;
-            apks.Add(new UpdateFeedAsset(name, url, ReadSize(node["size"])));
+            apks.Add(new UpdateFeedAsset(name, url, ReadSize(node["size"]), ReadSha256Digest(node["digest"])));
         }
         if (apks.Count == 0)
             return null;

@@ -1,4 +1,6 @@
-# CheckinHub Android v1.4 发布说明
+# CheckinHub Android v1.4 发布说明（已撤回）
+
+> **⚠ 撤回通知（2026-12-26）：v1.4 在用户手机的系统安装器上被提示「安装包已损坏」，请勿安装或分发此 APK，请手动安装替代版 [v1.5](release-notes-1.5.md)。** 下方原发布说明及其第 8 节「正式发布回验」是撤回前的历史记录：apksigner、zipalign、aapt2 的桌面验证通过，只能证明文件字节与签名格式，不等同于真机安装成功。v1.5 已清除 v1.4 多带入的 329 个非运行 Kotlin/AndroidX 元数据，修复启动居中与更新复用旧缓存/同版本安装问题；尚未在真机安装验收，详见 [v1.5 修复说明](release-notes-1.5.md)。
 
 **版本：1.4（versionCode 30）** · 正式签名 APK `CheckinHub-1.4.apk` · **18,427,013 bytes（约 17.57 MiB）**  
 **SHA-256：`7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2`**  

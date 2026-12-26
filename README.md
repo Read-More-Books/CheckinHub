@@ -1,10 +1,10 @@
 # CheckinHub
 
-> **当前正式版 v1.4（versionCode 30）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v1.4) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.4)。
+> **当前正式版 v1.5（versionCode 31）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v1.5) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v1.5)。
 >
-> Android v1.4：抽卡页先选游戏，四游戏各自读取与展示，标题图标换成专属抽卡符号；重做记录详情为图标指标卡、圆角渐变保底条、月度条形图与蓝/金角色武器语义色；原神武器池同时展示官方列出的两把五星 UP；登录直读成为原神/绝区零主操作，分享链接折叠为后备；清理功能页说教式文案，设置页顶部增加六类快速跳转。APK `CheckinHub-1.4.apk` 18,427,013 字节，SHA-256 `7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2`。**未真机验收**；变更、证据与边界见 [1.4 发布说明](docs/release-notes-1.4.md) 与 [抽卡入口调研](docs/android-gacha-research-1.4.md)。
+> **v1.5 是修复安装与更新可靠性的替代版本，请手动覆盖安装；v1.4 因手机系统安装器报告安装包损坏已撤回。** 修复：①清理依赖误带入的非运行 Kotlin/AndroidX 元数据，APK 从 v1.4 的 606 条目回归到 284（可用 v1.3 的 277 项 + 本轮 7 个新 drawable）；②启动图标与动画改挂无系统栏 padding 的整窗层并按 DecorView 坐标居中；③更新缓存按版本生成唯一文件名，强制校验官方 `CheckinHub-update.json` 清单的字节数、SHA-256、版本代码和签名，并拒绝同一/旧版本。v1.5 保留 v1.4 全部界面与抽卡功能。APK `CheckinHub-1.5.apk` **18,165,948 字节**，SHA-256 `0fd8f878c2e38640522cde221c3e4da5124b0c192ea72003c5c04a0ccc0249`。**本版离线测试通过但未真机安装验收**；根因证据、升级方式与边界见 [1.5 修复说明](docs/release-notes-1.5.md)。
 >
-> 应用内检查更新沿用 v1.1 的 Gitee 主通道，优先从 Gitee 下载，主源不可用才回退 GitHub。v1.1 的迁移说明与历史实测见 [1.1 发布说明](docs/release-notes-1.1.md)。
+> 应用内更新自 v1.5 起在 Gitee 主源/GitHub 备用源之外要求官方完整性清单，先校验再打开系统安装器；旧版应用内的下载代码需先手动安装 v1.5 后才更新。v1.4 的新界面、抽卡与历史验证见 [1.4 发布说明（已撤回）](docs/release-notes-1.4.md)。
 
 米游社 / 库街区 / 森空岛 / 网易大神 多账号日常签到工具（Windows，.NET 8 WinForms）。
 
@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File build\setup.ps1 -AndroidSdkDirectory "D
 dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Release
 ```
 
-产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.4 的本地归档为 `dist\android\CheckinHub-1.4.apk`（v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
+产物为 `src/CheckinHub.Android\bin\Release\net10.0-android\com.checkinhub.app-Signed.apk`（同目录下的 `com.checkinhub.app.apk` 是未签名中间产物）。需要放进 `dist/android/` 留档时，把 Signed APK 复制为 `dist\android\CheckinHub-<版本>.apk` 即可（`dist/` 不入库）。当前版本 1.5 的本地归档为 `dist\android\CheckinHub-1.5.apk`，配套校验依据为 `dist\android\CheckinHub-update.json`（v1.4 作为撤回的问题样本保留、不再推荐；v1.3、v1.2 归档保留）；Gitee 发行版 APK 为主源，GitHub Release 上传同字节镜像供海外备用。
 
 Release 配置在 `src/CheckinHub.Android/CheckinHub.Android.csproj` 中明确开启：
 
@@ -121,19 +121,19 @@ dotnet build src\CheckinHub.Android\CheckinHub.Android.csproj -c Debug
 - Release 证书为自用 RSA 4096 / SHA384withRSA，有效期 10000 天，SHA-256 指纹：`7F:9E:5D:08:B7:C5:2B:C4:18:ED:48:9A:1F:A8:5E:A6:93:D7:F6:78:E5:6A:45:78:FB:24:47:F7:4F:09:0A:D4`。
 - **这是自用签名，公开仓库不介意公开密钥与口令**；它不是发布级保密凭据，请勿用于其他项目。把密钥放进仓库是为了任何机器 clone 后都能构建出证书一致的 APK，保证后续覆盖安装与应用内更新。
 - 应用内自动更新（`Platform/AutoUpdater.cs`）在运行时比较「当前安装证书」与「下载 APK 证书」的 SHA-256，**没有硬编码旧证书指纹**，因此换用 `release.keystore` 后，1.0.15 及后续版本之间的自动更新校验会正常工作。
-- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 1.4。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
-- **从 1.0.15–1.3 升级到当前 1.4**：沿用同一把 `release.keystore` 与同包名，可直接覆盖安装 `CheckinHub-1.4.apk`，无需卸载，应用数据保留。**更新通道**：v1.1–v1.4 的应用内手动检查先查 Gitee 并从 Gitee 下载，失败才回退 GitHub；v1.0.15–1.0.24 仍只认 GitHub，若网络打不开 GitHub，请在手机浏览器打开 Gitee 发行版手动下载 v1.1（或当前版）覆盖一次，之后即可从 Gitee 更新。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。**1.0.24 更正奖励口径**：同一账号的社区每日打卡（1034 未完成、待安全验证）与游戏签到福利（`is_sign=true`、已完成且奖励确实到账）分别显示；已完成游戏签到显示「今日签到奖励」，撤销 v1.0.23 的“仅排期预览”错误文案。自动签到与自动检查更新默认关闭，被要求验证后停止继续自动提交；派遣首次展开、告警与图标修复继续保留。详见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)。1.0.22 的加载动效、签到分组、到期摘要与设置图标继续保留，历史证据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md)、[图标 v5](docs/design/app-icon-v5/README.md)、[1.0.21 发布说明](docs/release-notes-1.0.21.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
+- **1.0.15 换签名的一次性代价**：1.0.14 及更早版本使用调试签名，无法直接覆盖安装 1.0.15 或后续版本；这些旧版用户必须先卸载旧版，再手动安装当前正式版 1.5。卸载会清空本地账号与签到历史（应用内无云同步）。这一点也会写进 Release 说明与下载页提示。
+- **从 1.0.15–1.3 升级到当前 1.5**：沿用同一把 `release.keystore` 与同包名，可直接覆盖安装 `CheckinHub-1.5.apk`，无需卸载，应用数据保留。**更新通道**：v1.1–v1.4 先查 Gitee 并优先下载，失败才回退 GitHub；自 v1.5 起还要求官方 `CheckinHub-update.json` 的字节数、SHA-256、版本代码与签名校验（旧版内置代码没有新门禁，本次需手动装 v1.5）；v1.0.15–1.0.24 仍只认 GitHub，若网络打不开 GitHub，请在手机浏览器打开 Gitee 发行版手动下载 v1.1（或当前版）覆盖一次，之后即可从 Gitee 更新。1.0.17 修复了应用内读取归档 APK 证书的兼容性问题；仍在使用 1.0.15 / 1.0.16 时，旧版自身可能在某 Android 13 等系统上误报“更新包已损坏”，需从官方下载页手动安装当前正式版覆盖。**1.0.24 更正奖励口径**：同一账号的社区每日打卡（1034 未完成、待安全验证）与游戏签到福利（`is_sign=true`、已完成且奖励确实到账）分别显示；已完成游戏签到显示「今日签到奖励」，撤销 v1.0.23 的“仅排期预览”错误文案。自动签到与自动检查更新默认关闭，被要求验证后停止继续自动提交；派遣首次展开、告警与图标修复继续保留。详见 [1.0.24 发布说明](docs/release-notes-1.0.24.md)。1.0.22 的加载动效、签到分组、到期摘要与设置图标继续保留，历史证据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md)、[图标 v5](docs/design/app-icon-v5/README.md)、[1.0.21 发布说明](docs/release-notes-1.0.21.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [数据可读性审计及实现记录](docs/android-data-availability-audit.md)。旧版本资产保留作历史记录。
 
 构建后可用 JDK 自带的 `keytool` 核对 APK 证书（Release 应为 `CN=CheckinHub` 与上面的 SHA-256）：
 
 ```powershell
-keytool -printcert -jarfile dist\android\CheckinHub-1.4.apk
+keytool -printcert -jarfile dist\android\CheckinHub-1.5.apk
 ```
 
 也可用 Android SDK build-tools 自带的 `apksigner` 验证签名：
 
 ```powershell
-& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.4.apk
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs dist\android\CheckinHub-1.5.apk
 ```
 
 **4. 下载页与安装指引**
@@ -141,9 +141,10 @@ keytool -printcert -jarfile dist\android\CheckinHub-1.4.apk
 - 静态下载页：[index.html](index.html)（Gitee 发行版为国内直连主入口；GitHub Pages 作为备用镜像页）
 - Gitee 主源地址：<https://gitee.com/whyatt/checkin-hub>；GitHub 备用镜像：<https://github.com/Read-More-Books/CheckinHub>
 - 通用安装步骤与小米 / 华为 / OPPO / vivo 大致菜单路径：[docs/android-install-guide.md](docs/android-install-guide.md)
-- 当前 1.4 Release 说明：[docs/release-notes-1.4.md](docs/release-notes-1.4.md)；游戏优先抽卡页、图形化详情、角色蓝/武器金双色、原神双 UP 五星、文案清理与设置分类导航见该说明。为什么星铁仍不能登录直读、链接时效取舍、武器解析证据与下一轮真机清单见 [1.4 调研](docs/android-gacha-research-1.4.md)；[1.3 发布说明](docs/release-notes-1.3.md) 与 [1.3 调研](docs/android-gacha-research-1.3.md) 保留水印/去重/登录签发/文件标准，v1.2 的图源/统计背景见 [1.2 发布说明](docs/release-notes-1.2.md) 与 [1.2 调研](docs/android-gacha-research-1.2.md)。
+- 当前 1.5 修复说明：[docs/release-notes-1.5.md](docs/release-notes-1.5.md)；v1.4 真机拒装的打包回归（329 个非运行依赖元数据）、启动图标/动画偏离整屏中心、更新固定缓存名与缺 SHA-256/versionCode 门禁的根因、修复与未真机边界见该说明。v1.4 已撤回但保留历史界面说明：[1.4 发布说明](docs/release-notes-1.4.md)（游戏优先抽卡页、图形化详情、角色蓝/武器金、原神双 UP、设置导航）；为什么星铁仍不能登录直读、链接时效取舍、武器解析证据见 [1.4 调研](docs/android-gacha-research-1.4.md)；[1.3 发布说明](docs/release-notes-1.3.md) 与 [1.3 调研](docs/android-gacha-research-1.3.md) 保留水印/去重/登录签发/文件标准，v1.2 的图源/统计背景见 [1.2 发布说明](docs/release-notes-1.2.md) 与 [1.2 调研](docs/android-gacha-research-1.2.md)。
 - 1.1 历史 Release 说明：[docs/release-notes-1.1.md](docs/release-notes-1.1.md)；Gitee 更新主源、GitHub 回退、老用户迁移、实测下载与未验证边界见该说明。
 - 历史 1.0.24 Release 说明：[docs/release-notes-1.0.24.md](docs/release-notes-1.0.24.md)；更正“游戏签到奖励确实到账、社区打卡未完成”的口径、跨渠道完成计数、导出与验证边界见该说明。1.0.23 的数字三态解析、默认关闭、派遣与图标修复见 [1.0.23 发布说明](docs/release-notes-1.0.23.md)（其中奖励“仅排期预览”段已注明更正）。1.0.22 的加载页、分组、排版与设置依据见 [1.0.22 发布说明](docs/release-notes-1.0.22.md) 与 [图标 v5](docs/design/app-icon-v5/README.md)；1.0.21 提示降噪见 [用户文案审计](docs/ux-copy-audit-1.0.21.md)；1.0.18 的 [动效 v3](docs/design/motion-v3/README.md) 与历史 [图标 v4](docs/design/app-icon-v4/README.md) 保留；1.0.19/1.0.20 的逐项解析与集成修复见 [1.0.20 发布说明](docs/release-notes-1.0.20.md)、[1.0.19 发布说明](docs/release-notes-1.0.19.md) 与 [审计及实现记录](docs/android-data-availability-audit.md)。旧版说明保留作历史记录，不替换旧资产。
+- **⚠ v1.4 已撤回，请勿安装（2026-12-26）**：用户真机安装时系统安装器报告「安装包已损坏」。桌面 apksigner/zipalign/aapt2 虽通过，但与可运行 v1.3 对照发现 v1.4 多带入 329 个非运行 Kotlin/AndroidX 元数据条目（277→606）；已从 v1.5 起精确排除。Gitee Release 1519181 的附件 4370911 与 GitHub Release 498270980 的 asset 945722983 不再作为推荐下载；原回验仅是桌面字节/哈希/签名证据，不能推翻真机拒装反馈。以下为撤回前的历史记录：
 - **1.4 已正式发布（2026-12-26）**：功能提交 `cb2f4363f73db794aca74faa736f56679b21a1e4` 已推 GitHub main 与 Gitee master，annotated tag `v1.4` 对象 `7dc20d576d3a74df5ace300b298cc391ba418100` 指向它并推两端。Gitee 主源 Release **1519181**（`prerelease=false`），上传回执附件 id **4370911**，`CheckinHub-1.4.apk` **18,427,013 bytes**，公开直链 <https://gitee.com/whyatt/checkin-hub/releases/download/v1.4/CheckinHub-1.4.apk>。匿名 `/releases/latest` HTTP 200 回读 v1.4 / 目标提交；匿名完整回下载 HTTP 200，TTFB **1.186325 s**、总 **10.783119 s**、平均约 **1,708,876 B/s（约 1.63 MiB/s）**（本机单次），回下载/归档/Signed 逐字节一致、SHA-256 `7bd821ab5517dd53033f5e6f4da2757c43c01727dbcb2b6e1d892a0cde4c2aa2`，重跑 apksigner v2/v3 true、versionCode 30、同正式证书。生产 `UpdateFeedParser` 对真实 Gitee 响应：当前 1.3 → UPDATE v1.4 选中 APK，当前 1.4 → NO_UPDATE；Gitee 匿名响应不含附件 size，解析为 0，实际下载字节已核验。GitHub 备用 Release **498270980**（非 draft/pre），asset **945722983** state `uploaded`、同大小、API digest 同哈希；匿名 latest 为 v1.4，匿名回下载同大小/同哈希/逐字节一致并通过签名校验；GitHub 生产解析当前 1.3 → UPDATE（size=18427013），当前 1.4 → NO_UPDATE。**以上仅验证发布与下载/更新链路；v1.4 未真机验收，新视觉/交互与原有真实凭据路径见 [1.4 发布说明](docs/release-notes-1.4.md) 第 7–8 节。**
 - **1.3 已正式发布（2026-12-26）**：发布源码 `a3a0eecae20303232d020c294965fdb2dc3b4f10` 已推 GitHub main 与 Gitee master，annotated tag `v1.3` 对象 `39d5460cf34806864f0201a8bc782a3057538593` 指向它并推两端。Gitee 主源 Release **1518923**（`prerelease=false`），附件 id **4370021**，`CheckinHub-1.3.apk` **18,099,883 bytes**，公开直链 <https://gitee.com/whyatt/checkin-hub/releases/download/v1.3/CheckinHub-1.3.apk>。匿名 `/releases/latest` HTTP 200 回读 v1.3；生产 `UpdateFeedParser` 对真实响应、当前版本 1.2 选中 `CheckinHub-1.3.apk` 返回可更新，当前 1.3 返回无需更新。Gitee 匿名完整回下载 HTTP 200（两次 302），TTFB **0.841761 s**、总 **10.097417 s**、平均约 **1,792,526 B/s（1.71 MiB/s）**；SHA-256 `39ec8b6c32881b40feb4ba20a4c7ea137262067d28b4c9ef38e5e3231fae5e78`，回下载/归档/Signed 逐字节一致，重跑 apksigner v2/v3 true、versionCode 29、同正式证书。GitHub 备用 Release **498240280**（非 draft/pre），asset **945550803** state `uploaded`、同大小、API digest 同哈希；匿名 latest 为 v1.3，匿名完整回下载同大小/同哈希/逐字节一致并通过签名校验。**以上仅验证发布与下载/更新链路；本版没有真机验收，真实凭据/系统跳转等未验项见 [1.3 发布说明](docs/release-notes-1.3.md) 第 7–8 节。**
 - **1.2 已正式发布（2026-12-26）**：发布源码 `baa69670f560cfc325dd5c167640de55d44ae03a` 已推至 GitHub main 与 Gitee master，annotated tag `v1.2` 对象 `3eb39a1d670fd39df1e042f0bc31d7f2471a0c8f` 指向它。Gitee 主源 Release **1518697**（`prerelease=false`），附件 `CheckinHub-1.2.apk` id **4369470**，公开直链 <https://gitee.com/whyatt/checkin-hub/releases/download/v1.2/CheckinHub-1.2.apk>。匿名 API `/releases/latest` HTTP 200 回读 v1.2、APK 与两个自动源码归档；生产 `UpdateFeedParser.Parse` 对匿名真实响应、当前版本 1.1 实跑选中 APK 并返回 `UPDATE v1.2`。Gitee 匿名回下载完整 **18,307,629 字节**，HTTP 200（两次 302），TTFB **0.844633 s**、总 **10.322599 s**、平均 **1,773,548 B/s ≈ 1.77 MB/s**（本机单次）；回下载包、归档、Signed 输出 SHA-256 均为 `5a49cc22bac134421569959aba08a59b5c33633e8a4bfac8a912b2df5f343ccb` 并逐字节一致。对回下载包重跑 aapt2/apksigner：versionCode 28 / 1.2、v2/v3 true、同正式证书。GitHub Release **498205812**（非 draft/pre），唯一 APK asset **945368333** state `uploaded`、同大小，API digest 与哈希一致。构建/测试/真机未验证边界见 [1.2 发布说明](docs/release-notes-1.2.md)。

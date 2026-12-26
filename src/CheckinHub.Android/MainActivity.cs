@@ -94,6 +94,7 @@ public partial class MainActivity : Activity
     private string _statusText = "就绪";
     private DateTimeOffset? _lastValidationAt;
 
+    private FrameLayout _windowRoot = null!;
     private FrameLayout _root = null!;
     private AuroraBackgroundView _aurora = null!;
     private LinearLayout _mainColumn = null!;
@@ -185,9 +186,14 @@ public partial class MainActivity : Activity
         _store = new ProfileStore(_dataDirectory, new AndroidSecretProtector());
 
         // S0/S1 启动帧：先铺底显示品牌首屏，再在后台读取本地数据（S2 骨架按需出现）。
+        // v1.5: 窗口层不接收内容区 inset；业务根 _root 仍按系统栏/输入法加 padding。
+        // 启动品牌层挂在 _windowRoot 上，既不改变业务页面的安全区布局，也不会被非对称的系统栏 padding 推离屏幕中心。
+        _windowRoot = new FrameLayout(this);
+        _windowRoot.SetBackgroundColor(Palette.Bg);
         _root = new FrameLayout(this);
         _root.SetBackgroundColor(Palette.Bg);
-        SetContentView(_root);
+        _windowRoot.AddView(_root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        SetContentView(_windowRoot);
         ApplySystemBars();
         _root.SetOnApplyWindowInsetsListener(new InsetsListener(this));
         _root.LayoutChange += (_, _) =>

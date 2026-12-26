@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Android.App;
 using Android.Content.PM;
@@ -7,9 +8,9 @@ using CheckinHub.Core.Updates;
 
 namespace CheckinHub.Android.Platform;
 
-public sealed record UpdateAsset(string Name, string DownloadUrl, long Size);
+public sealed record UpdateAsset(string Name, string DownloadUrl, long Size, string Sha256 = "");
 
-public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "", UpdateFeedKind Source = UpdateFeedKind.Gitee);
+public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "", UpdateFeedKind Source = UpdateFeedKind.Gitee, string IntegrityUrl = "");
 
 public sealed record UpdateDownloadProgress(int Percent, long Received, long Total);
 
@@ -157,9 +158,10 @@ public static class AutoUpdater
                     update.Version,
                     update.Title,
                     update.Notes,
-                    update.Apk == null ? null : new UpdateAsset(update.Apk.Name, update.Apk.DownloadUrl, update.Apk.Size),
+                    update.Apk == null ? null : new UpdateAsset(update.Apk.Name, update.Apk.DownloadUrl, update.Apk.Size, update.Apk.Sha256),
                     update.ReleaseUrl,
-                    update.Source),
+                    update.Source,
+                    update.IntegrityUrl),
                 ReleaseUrl = update.ReleaseUrl,
             };
         }
@@ -483,7 +485,8 @@ public static class AutoUpdater
         if (CompareVersions(version, currentVersion) <= 0)
             return new UpdateCheckResult { UpToDate = true };
 
-        var apk = FindApk(root as JsonObject);
+        var rootObject = root as JsonObject;
+        var apk = FindApk(rootObject);
         var htmlUrl = root?["html_url"]?.ToString() ?? ReleasePageUrl(tag);
         if (apk == null)
             return new UpdateCheckResult { Error = MissingApkMessage(version), ReleaseUrl = htmlUrl };
@@ -495,7 +498,9 @@ public static class AutoUpdater
                 root?["name"]?.ToString() ?? $"v{version}",
                 root?["body"]?.ToString() ?? string.Empty,
                 apk,
-                htmlUrl),
+                htmlUrl,
+                UpdateFeedKind.GitHub,
+                FindIntegrityManifestUrl(rootObject)),
         };
     }
 
@@ -520,7 +525,7 @@ public static class AutoUpdater
                 size = 0L;
             }
 
-            apks.Add(new UpdateAsset(name, url, size));
+            apks.Add(new UpdateAsset(name, url, size, ReadGithubDigest(node)));
         }
 
         if (apks.Count == 0)
@@ -530,6 +535,35 @@ public static class AutoUpdater
                ?? apks[0];
     }
 
+    private static string ReadGithubDigest(JsonObject node)
+    {
+        var raw = (node["digest"]?.ToString() ?? string.Empty).Trim();
+        const string prefix = "sha256:";
+        if (!raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+        var hash = raw[prefix.Length..].ToLowerInvariant();
+        return hash.Length == 64 && hash.All(Uri.IsHexDigit) ? hash : string.Empty;
+    }
+
+    private static string FindIntegrityManifestUrl(JsonObject? release)
+    {
+        if (release?["assets"] is not JsonArray assets)
+            return string.Empty;
+        foreach (var node in assets.OfType<JsonObject>())
+        {
+            var name = node["name"]?.ToString() ?? string.Empty;
+            var url = node["browser_download_url"]?.ToString() ?? string.Empty;
+            if (!string.Equals(name, UpdateIntegrityParser.ManifestAssetName, StringComparison.OrdinalIgnoreCase)
+                || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                continue;
+            var host = uri.Host.ToLowerInvariant();
+            if (host == "github.com" || host.EndsWith(".github.com", StringComparison.Ordinal)
+                || host == "githubusercontent.com" || host.EndsWith(".githubusercontent.com", StringComparison.Ordinal))
+                return url;
+        }
+        return string.Empty;
+    }
+
     private static string MissingApkMessage(string version)
         => $"新版本 v{version} 的 GitHub Release 尚未上传 APK 安装包，暂无法下载更新";
 
@@ -537,15 +571,24 @@ public static class AutoUpdater
     public static string ReleasePageUrl(string tag)
         => UpdateFeedParser.ReleasePageUrl(UpdateFeedKind.Gitee, tag);
 
-    public static async Task DownloadAsync(UpdateAsset asset, string destination, IProgress<UpdateDownloadProgress>? progress,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// v1.5: 先读取官方 Release 的完整性清单，再下载到隔离的临时文件；只有字节数、SHA-256、版本号和附件名
+    /// 全部吻合才改名为可安装文件并返回经核验的版本代码。Gitee 匿名接口不给大小，也不再据 0 跳过校验。
+    /// </summary>
+    public static async Task<UpdateIntegrity> DownloadAsync(UpdateInfo info, string destination,
+        IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
     {
+        var asset = info.Apk ?? throw new InvalidOperationException("该版本没有可下载的 APK 安装包");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temp = destination + ".part";
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(10));
+            var integrity = await LoadExpectedIntegrityAsync(info, timeout.Token).ConfigureAwait(false);
+            if (!string.Equals(Path.GetFileName(destination), "CheckinHub-" + info.Version + ".apk", StringComparison.Ordinal))
+                throw new InvalidOperationException("更新缓存文件名必须包含待安装版本，已停止下载");
+
             using var response = await DownloadHttp.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
@@ -556,9 +599,10 @@ public static class AutoUpdater
                     : $"下载失败（HTTP {code}）");
             }
 
-            var total = response.Content.Headers.ContentLength ?? asset.Size;
-            if (total <= 0)
-                total = 0;
+            var declared = response.Content.Headers.ContentLength ?? 0;
+            if (declared > 0 && declared != integrity.Size)
+                throw new InvalidOperationException($"服务器标注的安装包大小（{declared} 字节）与官方清单（{integrity.Size} 字节）不一致，未下载");
+            var total = integrity.Size;
             progress?.Report(new UpdateDownloadProgress(0, 0, total));
             await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             await using var output = File.Create(temp);
@@ -571,11 +615,11 @@ public static class AutoUpdater
                 var read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
                 if (read <= 0)
                     break;
+                if (done + read > total)
+                    throw new InvalidOperationException("下载内容超过官方清单大小，安装包可能不是预期的版本，已停止");
                 await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
                 done += read;
-                var percent = total > 0 ? (int)Math.Min(100, done * 100 / total) : 0;
-                // 总大小未知（无 Content-Length 且资产 size 为 0）时百分比不会变化，需要按时间节流上报已下载字节数，
-                // 否则进度条会一直停在 0% 不动。
+                var percent = (int)Math.Min(100, done * 100 / total);
                 var nowTick = System.Environment.TickCount64;
                 if (percent != lastPercent || nowTick - lastReportTick >= 250)
                 {
@@ -589,27 +633,101 @@ public static class AutoUpdater
             output.Close();
             if (done <= 0)
                 throw new InvalidOperationException("下载失败：服务器返回了空文件");
-            if (total > 0 && done != total)
-                throw new InvalidOperationException($"下载不完整（{done} / {total} 字节），请重试");
+            if (done != integrity.Size)
+                throw new InvalidOperationException($"下载不完整（{done} / {integrity.Size} 字节），请重试");
+
+            byte[] actualHash;
+            using (var stream = File.OpenRead(temp))
+                actualHash = SHA256.HashData(stream);
+            var expectedHash = Convert.FromHexString(integrity.Sha256);
+            if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
+            {
+                throw new InvalidOperationException(
+                    $"下载的安装包 SHA-256 与官方 v{info.Version} 清单不一致，文件不完整或来源内容不对，已删除，未交给系统安装。请重新下载。");
+            }
             if (File.Exists(destination))
                 File.Delete(destination);
             File.Move(temp, destination);
-            progress?.Report(new UpdateDownloadProgress(100, done, total > 0 ? total : done));
+            progress?.Report(new UpdateDownloadProgress(100, done, total));
+            return integrity;
         }
         catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             TryDelete(temp);
-            throw new InvalidOperationException("下载超时，请检查网络后重试");
+            throw new InvalidOperationException("下载或读取校验清单超时，请检查网络后重试");
         }
         catch (HttpRequestException ex)
         {
             TryDelete(temp);
-            throw new InvalidOperationException("下载失败：无法连接下载服务器（" + ex.Message + "）", ex);
+            throw new InvalidOperationException("下载失败：无法连接下载或校验清单服务器（" + ex.Message + "）", ex);
         }
         catch
         {
             TryDelete(temp);
             throw;
+        }
+    }
+
+    /// <summary>只从本次发布信息里的官方 HTTPS 清单读取期望值；缺失、失效或与 GitHub 自身摘要矛盾都拒绝下载。</summary>
+    private static async Task<UpdateIntegrity> LoadExpectedIntegrityAsync(UpdateInfo info, CancellationToken cancellationToken)
+    {
+        var asset = info.Apk ?? throw new InvalidOperationException("该版本没有可下载的 APK 安装包");
+        if (string.IsNullOrWhiteSpace(info.IntegrityUrl))
+            throw new InvalidOperationException($"v{info.Version} 发行版缺少官方完整性清单，未下载安装包；请到官方发行页确认草稿/附件是否上传完整。");
+        if (!Uri.TryCreate(info.IntegrityUrl, UriKind.Absolute, out var manifestUri) || manifestUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("更新完整性清单地址不是 HTTPS，已停止更新");
+        var manifestHost = manifestUri.Host.ToLowerInvariant();
+        var officialHost = info.Source == UpdateFeedKind.Gitee
+            ? manifestHost == UpdateFeedParser.GiteeHost || manifestHost.EndsWith(".gitee.com", StringComparison.Ordinal)
+            : manifestHost == "github.com" || manifestHost.EndsWith(".github.com", StringComparison.Ordinal)
+              || manifestHost == "githubusercontent.com" || manifestHost.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
+        if (!officialHost)
+            throw new InvalidOperationException("更新完整性清单不是来自官方发布源，已停止更新");
+
+        using var response = await DownloadHttp.GetAsync(info.IntegrityUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"读取官方完整性清单失败（HTTP {(int)response.StatusCode}），未下载安装包");
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[4096];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            if (read <= 0)
+                break;
+            if (buffer.Length + read > 64 * 1024)
+                throw new InvalidOperationException("官方完整性清单异常过大，已停止更新");
+            buffer.Write(chunk, 0, read);
+        }
+        var manifest = UpdateIntegrityParser.Parse(Encoding.UTF8.GetString(buffer.ToArray()), info.Version, asset.Name, out var manifestError);
+        if (manifest == null)
+            throw new InvalidOperationException("官方完整性清单无效：" + manifestError);
+        if (asset.Size > 0 && asset.Size != manifest.Size)
+            throw new InvalidOperationException("发布接口的安装包大小与官方完整性清单不一致，已停止更新");
+        if (!string.IsNullOrWhiteSpace(asset.Sha256)
+            && !string.Equals(asset.Sha256, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("发布接口的 SHA-256 与官方完整性清单不一致，已停止更新");
+        return manifest;
+    }
+
+    /// <summary>清除旧版固定文件名或其他版本的缓存 APK/临时文件；调用方在开始下载新版本前执行，保留本次目标文件。</summary>
+    public static void RemoveStaleDownloads(string directory, string keepFileName)
+    {
+        try
+        {
+            if (!Directory.Exists(directory))
+                return;
+            foreach (var path in Directory.EnumerateFiles(directory))
+            {
+                var name = Path.GetFileName(path);
+                if (!string.Equals(name, keepFileName, StringComparison.Ordinal))
+                    TryDelete(path);
+            }
+        }
+        catch
+        {
+            // 清理旧缓存失败不阻断新版本下载；唯一文件名与哈希校验仍是安全边界。
         }
     }
 
@@ -626,9 +744,18 @@ public static class AutoUpdater
         }
     }
 
-    /// <summary>校验 APK 的包名与签名证书是否与当前已安装版本一致。</summary>
+    private static long ReadVersionCode(PackageInfo info)
+    {
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+            return info.LongVersionCode;
+#pragma warning disable CA1422 // API 24–27 仅有 int VersionCode；与当前最低系统版本对应。
+        return info.VersionCode;
+#pragma warning restore CA1422
+    }
+
+    /// <summary>校验 APK 的包名、版本代码与签名证书是否与当前已安装版本及官方清单一致。</summary>
     public static bool VerifyApkSignature(global::Android.Content.Context context, string apkPath, out string error,
-        string? expectedVersion = null)
+        string? expectedVersion = null, long expectedVersionCode = 0)
     {
         error = string.Empty;
         try
@@ -687,6 +814,23 @@ public static class AutoUpdater
                 if (!string.Equals(NormalizeVersion(actualVersion), NormalizeVersion(expectedVersion), StringComparison.Ordinal))
                 {
                     error = $"更新包版本（{actualVersion}）与发布版本（{expectedVersion}）不一致，已停止安装";
+                    return false;
+                }
+            }
+
+            if (expectedVersionCode > 0)
+            {
+                var actualCode = ReadVersionCode(archive);
+                if (actualCode != expectedVersionCode)
+                {
+                    error = $"更新包的版本代码（{actualCode}）与官方清单（{expectedVersionCode}）不一致，已停止安装";
+                    return false;
+                }
+                var installedCurrent = packageManager.GetPackageInfo(packageName, 0);
+                var installedCode = installedCurrent == null ? 0 : ReadVersionCode(installedCurrent);
+                if (actualCode <= installedCode)
+                {
+                    error = $"更新包的版本代码（{actualCode}）不高于当前已安装版本（{installedCode}），不会重复安装同一版本。请重新检查更新。";
                     return false;
                 }
             }

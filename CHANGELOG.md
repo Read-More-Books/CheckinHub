@@ -1,6 +1,18 @@
 # CHANGELOG
 
+## 1.5（versionCode 31）— 修复 v1.4 拒装、启动居中与更新重复安装同版本
+
+**替代安装包，请手动覆盖安装 v1.5；v1.4 已撤回。** 完整根因、证据边界和迁移说明见 [1.5 修复说明](docs/release-notes-1.5.md)。
+
+- **v1.4 拒装的打包回归**：与可运行 v1.3 做全量 ZIP 对照，v1.4 从 277 条目增至 606，新增 329 个全为依赖 JAR 误带入的 Kotlin Multiplatform `*.knm`、`kotlin_builtins`、AndroidX/Kotlin version、service/proguard 与 LICENSE/NOTICE（非运行元数据）。v1.5 用 `AndroidPackagingOptionsExclude`（MSBuild Escape 传 glob）精确排除，并移除 SDK 对 `*.kotlin_builtins` 的默认重新 Include。清理后 **284 条目 = v1.3 的 277 项 + 7 个有意新增 drawable**，相对 v1.3 没有丢失任何条目，比 v1.4 约小 261 KB。桌面签名/对齐此前都通过，没有手机错误码，故不宣称唯一原因；需真机确认 v1.5。
+- **启动图标和动画居中**：根因是 `_root` 被系统栏/IME inset 设置非对称上下 padding，LaunchView 却用自身 `Height/2`。新增无 padding 的 `_windowRoot` 只承载启动层，业务页仍在带安全区 padding 的 `_root`；`ResolveWindowCenter` 用 DecorView 整窗中心减 `GetLocationInWindow` 偏移，图标、双签、对勾、字标和七格波纹共用真实窗口中轴。v1.3 同样受益。
+- **不再重复装同版本**：旧流程固定写入 `CacheDir/updates/checkinhub-update.apk` 并复用同一 content URI，且只验版本名/签名。v1.5 使用带版本的文件名 `CheckinHub-1.5.apk`，下载前清其他旧缓存；每个正式 Release 同时上架 `CheckinHub-update.json`，新流程要求官方 HTTPS 清单，校验 APK 名、版本/版本代码、精确字节数和 SHA-256，全部吻合才原子改名、才打开安装器；随后签名关还要求归档 versionCode 等于清单且严格大于已装版本。Gitee 主源/GitHub备用均须带清单；GitHub 自带 digest 须与清单一致，并修正 GitHub 回退被标成 Gitee。旧 v1.3/v1.4 的代码无法热修，本次须手动装 v1.5；之后更新才受新门禁保护。
+- **版本与验证**：versionCode31/versionName1.5，`CheckinHub-1.5.apk` **18,165,948 bytes**，SHA-256 `0fd8f878c2e38640522cde221c3e4da5124b0c192ea72003c5c04a0ccc0249`，同包名同正式证书；配套清单 `dist/android/CheckinHub-update.json`。全套 **RESULT passed=148 failed=0**（原143组更新断言 + 5组 R18：完整性清单、feed绑定、下载/版本门禁接线、整窗居中、打包排除）；Android Release clean rebuild **0 errors / 113 warnings**；apksigner Verifies v2/v3 true，zipalign -P16 退出0，aapt2 code31/1.5/min24/target36/arm64-v8a+x86_64；ZIP CRC全通过、dexdump可解析。**未真机/模拟器实际安装，未实测像素与新应用内更新成功路径；前版真实账号边界不变。**
+- **正式发布回验**：待发布后补双端Release/附件、匿名下载哈希、生产解析器真实响应与公告页SHA。
+
 ## 1.4（versionCode 30）— 游戏优先抽卡页、图形化详情、角色蓝/武器金、原神双 UP 武器、文案清理与设置导航
+
+**⚠ 已撤回，请勿安装，使用 v1.5。** 用户真机系统安装器报告安装包损坏；原回验仅桌面工具通过，不能当作真机安装成功。以下为历史记录。
 
 **先选游戏，再看记录；把时间留给抽卡分析，不让用户读内部设计说明。** 完整说明见 [1.4 发布说明](docs/release-notes-1.4.md)，为何星铁仍不能登录直读、链接时效与武器解析证据见 [1.4 调研](docs/android-gacha-research-1.4.md)。
 

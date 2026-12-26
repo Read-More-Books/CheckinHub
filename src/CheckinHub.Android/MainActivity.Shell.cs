@@ -81,10 +81,11 @@ public partial class MainActivity
 
     private async Task BootAsync()
     {
-        _launchView = new LaunchView(this);
+        _launchView = new LaunchView(this) { Tag = "launch" };
         // 传用户总开关；Reduced/LowEnd 仍须保留下面的短透明度交接，不能因 UiKit.MotionEnabled==false 被当成 Off。
         _launchView.SetMotion(_motionEnabled);
-        _root.AddView(_launchView, new FrameLayout.LayoutParams(
+        // v1.5: 启动层在未加系统栏 padding 的窗口层上完整铺开；不再作为 _root 的业务子视图被上下 inset 移位。
+        _windowRoot.AddView(_launchView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
         _launchView.SetCaption("正在整理今日日签");
@@ -134,7 +135,7 @@ public partial class MainActivity
         BuildShell();
         RebuildNav();
         RenderPage(animate: false);
-        _root.BringChildToFront(_launchView);
+        _windowRoot.BringChildToFront(_launchView);
         UpdateStatusBar();
 
         // Motion v3 品牌→内容手势交接：品牌沿纵轴向上退出 3dp/140ms（Exit 加速），内容从下方 6dp
@@ -145,7 +146,7 @@ public partial class MainActivity
         {
             _launchView.StopAnimators();
             _launchView.Alpha = 0f;
-            _root.RemoveView(_launchView);
+            _windowRoot.RemoveView(_launchView);
             _pageHost.Alpha = 1f;
             _pageHost.TranslationY = 0f;
             _pageHost.ScaleX = 1f;
@@ -161,7 +162,7 @@ public partial class MainActivity
             if (IsDestroyed)
                 return;
             _launchView.StopAnimators();
-            _root.RemoveView(_launchView);
+            _windowRoot.RemoveView(_launchView);
         }
 
         _ = OnStartupAsync();
@@ -207,7 +208,7 @@ public partial class MainActivity
 
     private void BuildShell()
     {
-        var launch = _root.FindViewWithTag("launch") as LaunchView ?? _launchView;
+        // 启动层已独立挂在 _windowRoot；重建业务壳只清空 _root，绝不把启动层重新塞回带 inset 的根。
         _root.RemoveAllViews();
         _root.SetBackgroundColor(Palette.Bg);
 
@@ -384,13 +385,7 @@ public partial class MainActivity
             });
         }
 
-        // 启动层保持在最上层（BootAsync 中再 BringChildToFront）
-        if (launch == null && _launchView != null)
-            launch = _launchView;
-        if (launch != null && launch.Parent == null)
-            _root.AddView(launch, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-
-        // 弹窗遮罩与 Toast（启动层之下）
+        // 弹窗遮罩与 Toast 只在业务根 _root 内；跨窗口层的启动品牌始终在最上方。
         _modalOverlay = new FrameLayout(this);
         _modalOverlay.SetBackgroundColor(Palette.OverlayDim);
         _modalOverlay.Visibility = ViewStates.Gone;
