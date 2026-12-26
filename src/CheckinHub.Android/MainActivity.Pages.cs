@@ -288,33 +288,52 @@ public partial class MainActivity
 
     // ---------------- 通用组件 ----------------
 
+    /// <summary>
+    /// 青笺页头。手机不再用一条通用顶栏替所有页面报幕：每页在自己的滚动内容里拥有衬线大标题、
+    /// 就绪状态、圆形辅助动作与主操作，右侧保留系统滚动条安全距离。总览的两个动作在标题右侧，
+    /// 其余带多个动作的工具页把动作放到下一行并允许横向滚动，窄屏也不挤坏标题。
+    /// </summary>
     private LinearLayout? BuildPageHeader(string title, string subtitle, Community? community, params View[] actions)
     {
-        // Compact 使用 56dp 顶栏显示标题与状态，页内不再重复标题；主操作在底部拇指区。
-        if (_layoutMode == ShellLayout.Compact)
-            return null;
-
-        var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        header.SetGravity(GravityFlags.CenterVertical);
+        var compact = _layoutMode == ShellLayout.Compact;
+        var header = new LinearLayout(this) { Orientation = compact ? Orientation.Vertical : Orientation.Horizontal };
+        header.SetGravity(compact ? GravityFlags.NoGravity : GravityFlags.CenterVertical);
         header.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
-        header.SetPadding(0, 0, 0, UiKit.Dp(12));
+        header.SetPadding(0, 0, 0, UiKit.Dp(compact ? 8 : 12));
+
+        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        top.SetGravity(GravityFlags.CenterVertical);
+        if (compact)
+        {
+            // 抽屉仍是次级社区页的入口；主五页用底部导航，不需要汉堡抢占标题左侧。
+            var leading = BuildHeaderMenuButton();
+            top.AddView(leading, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(4) });
+        }
 
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         titleRow.SetGravity(GravityFlags.CenterVertical);
         if (community.HasValue)
         {
-            var icon = new CommunityIconView(this, community.Value, 28);
-            icon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28)) { RightMargin = UiKit.Dp(9) };
+            var icon = new CommunityIconView(this, community.Value, compact ? 27 : 28);
+            icon.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(compact ? 27 : 28), UiKit.Dp(compact ? 27 : 28)) { RightMargin = UiKit.Dp(9) };
             titleRow.AddView(icon);
         }
 
-        titleRow.AddView(Hierarchy.Truncate(UiKit.Text(this, title, Hierarchy.PageTitleSize, Palette.Text, bold: true)));
+        var titleView = UiKit.Text(this, title, compact ? 23f : 24f, Palette.Text, bold: true);
+        titleView.Typeface = UiKit.Serif(true);
+        titleRow.AddView(Hierarchy.Truncate(titleView));
+        if (compact && actions.Length == 0)
+        {
+            var sprig = new SprigView(this, 22f, 14f, Palette.Accent);
+            var sprigLp = new LinearLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(14)) { LeftMargin = UiKit.Dp(5) };
+            titleRow.AddView(sprig, sprigLp);
+        }
         col.AddView(titleRow);
 
         var subRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         subRow.SetGravity(GravityFlags.CenterVertical);
-        subRow.SetPadding(0, UiKit.Dp(4), 0, 0);
+        subRow.SetPadding(0, UiKit.Dp(compact ? 5 : 4), 0, 0);
         var dot = new View(this);
         dot.Background = UiKit.RoundRect(StatusColor(), 999);
         subRow.AddView(dot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)));
@@ -323,11 +342,11 @@ public partial class MainActivity
         sub.Ellipsize = TextUtils.TruncateAt.End;
         subRow.AddView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         col.AddView(subRow);
-        header.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
+        LinearLayout? bar = null;
         if (actions.Length > 0)
         {
-            var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             bar.SetGravity(GravityFlags.CenterVertical);
             foreach (var action in actions)
             {
@@ -336,14 +355,58 @@ public partial class MainActivity
                 else if (action.LayoutParameters is LinearLayout.LayoutParams lp && lp.Height == ViewGroup.LayoutParams.WrapContent)
                     lp.Height = UiKit.Dp(44);
                 if (action.LayoutParameters is ViewGroup.MarginLayoutParams mlp)
-                    mlp.LeftMargin = UiKit.Dp(8);
+                    mlp.LeftMargin = UiKit.Dp(compact ? 4 : 8);
                 bar.AddView(action);
             }
-
-            header.AddView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
         }
 
+        if (compact && bar != null && title == "签到总览")
+        {
+            // 总览：标题、刷新圆钮、深青主按钮在同一行，拇指区只留给五栏导航。
+            top.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            top.AddView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+            header.AddView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            return header;
+        }
+
+        if (compact)
+        {
+            top.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            header.AddView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            if (bar != null)
+            {
+                var scroller = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
+                scroller.AddView(bar, new HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+                header.AddView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(8) });
+            }
+            return header;
+        }
+
+        top.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        header.AddView(top, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        if (bar != null)
+            header.AddView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
         return header;
+    }
+
+    /// <summary>页头的抽屉入口：与纸张同色的圆形按钮，不用生硬的系统悬浮条。</summary>
+    private View BuildHeaderMenuButton()
+    {
+        var button = new FrameLayout(this);
+        button.Clickable = true;
+        button.Focusable = true;
+        button.ContentDescription = "打开全部功能导航";
+        button.Background = UiKit.Ripple(UiKit.RoundRect(Palette.InputBg, 22, Palette.LineStrong, 1), Palette.InkAlpha(22), 22);
+        var glyph = new ImageView(this);
+        glyph.SetImageResource(Resource.Drawable.ic_menu);
+        glyph.SetColorFilter(Palette.Text2, PorterDuff.Mode.SrcIn);
+        button.AddView(glyph, new FrameLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { Gravity = GravityFlags.Center });
+        button.Click += (_, _) =>
+        {
+            UiKit.Haptic(button);
+            OpenDrawer();
+        };
+        return button;
     }
 
     private static void AddWithTopMargin(LinearLayout parent, View child, int topDp = 10)
@@ -405,11 +468,21 @@ public partial class MainActivity
         var now = DateTimeOffset.Now;
         var communityCount = _profile.Accounts.Select(a => a.Community).Distinct().Count();
         var subtitle = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)} · {communityCount} 个社区 · {_profile.Accounts.Count} 个账号";
+        // 手机在标题右侧还要放刷新圆钮与主操作，第二行只用“日期 · 当前状态”保持清晰；
+        // 社区与账号总数在下方账号区和桌面标题中仍有完整显示，不丢信息。
+        var compactSubtitle = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)} · {ShortStatusText().Split('·')[0].Trim()}";
         var hasAccounts = _profile.Accounts.Count > 0;
 
-        var refreshButton = BuildHeaderButton("刷新登录状态", Resource.Drawable.ic_refresh, ButtonKind.Secondary,
+        var compactHeader = _layoutMode == ShellLayout.Compact;
+        var refreshButton = BuildHeaderButton(compactHeader ? "刷新" : "刷新登录状态", Resource.Drawable.ic_refresh, ButtonKind.Secondary,
             hasAccounts && !IsBusy, () => _ = ValidateAllAsync());
-        var stopButton = BuildHeaderButton("停止", Resource.Drawable.ic_stop, ButtonKind.Ghost, true, StopCheckin);
+        if (compactHeader)
+        {
+            refreshButton.SetIconOnly(true, "刷新登录状态");
+            if (_running) refreshButton.Visibility = ViewStates.Gone;
+        }
+        var stopButton = BuildHeaderButton("停止", Resource.Drawable.ic_stop, compactHeader ? ButtonKind.Danger : ButtonKind.Ghost, true, StopCheckin);
+        if (compactHeader) stopButton.SetIconOnly(true, "停止签到");
         stopButton.Visibility = _running && !_stopping ? ViewStates.Visible : ViewStates.Gone;
         var actions = new List<View>
         {
@@ -425,7 +498,7 @@ public partial class MainActivity
             checkinAllButton.SetLoading(true, _stopping ? "停止中…" : "签到中…");
         actions.Add(checkinAllButton);
 
-        var header = BuildPageHeader("总览", subtitle, null, actions.ToArray());
+        var header = BuildPageHeader(compactHeader ? "签到总览" : "总览", compactHeader ? compactSubtitle : subtitle, null, actions.ToArray());
         if (header != null)
         {
             // 常驻复用不重建表头，这里保留引用供 SyncOverviewHeader 原位更新按钮状态。
@@ -451,13 +524,8 @@ public partial class MainActivity
         var quickNavHost = new LinearLayout(this) { Orientation = Orientation.Vertical };
         content.AddView(quickNavHost);
 
-        // 账号区块置顶，其次是今日日签；其余区块沿用统一折叠外壳。
-        _lastSectionBadgeView = null;
-        var accountsPanel = BuildAccountsPanel(null);
-        AddWithTopMargin(content, accountsPanel, 10);
-        RegisterOverviewHost("accounts", accountsPanel, ComputeAccountsSectionSignature());
-        staggerViews.Add(accountsPanel);
-
+        // v2.1 参考结构：先回答“今天签到了多少”，再看账号列表。日签 hero 卡片置顶，
+        // 七日本周节奏与圆环都在同一张卡片里；账号列表及其他区块沿用统一增量外壳。
         var pulseStats = ComputePulseStats();
         var pulsePanel = UiKit.GlassPanel(this);
         var pulseBadgeText = pulseStats.Total > 0 ? $"{pulseStats.Settled}/{pulseStats.Total}" : "0/0";
@@ -467,14 +535,20 @@ public partial class MainActivity
         var pulseBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _pulseView = new PulseDeckView(this) { MotionEnabled = _motionEnabled };
         pulseBody.AddView(_pulseView, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, UiKit.Dp(128)));
+            ViewGroup.LayoutParams.MatchParent, UiKit.Dp(PulseDeckView.CardHeightDp)));
         pulsePanel.AddView(pulseHeader);
         pulsePanel.AddView(pulseBody);
         RegisterSection("pulse", pulsePanel, pulseHeader, pulseBody, quickNav: true);
-        AddWithTopMargin(content, pulsePanel, 12);
+        AddWithTopMargin(content, pulsePanel, 4);
         _ovPulseSig = ComputePulseSectionSignature();
         RegisterOverviewHost("pulse", pulsePanel, _ovPulseSig);
         staggerViews.Add(pulsePanel);
+
+        _lastSectionBadgeView = null;
+        var accountsPanel = BuildAccountsPanel(null);
+        AddWithTopMargin(content, accountsPanel, 12);
+        RegisterOverviewHost("accounts", accountsPanel, ComputeAccountsSectionSignature());
+        staggerViews.Add(accountsPanel);
 
         var displayScopeEntry = BuildDisplaySelectionEntry();
         AddWithTopMargin(content, displayScopeEntry, 12);

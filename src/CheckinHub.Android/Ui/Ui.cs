@@ -16,7 +16,7 @@ using Path = Android.Graphics.Path;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>极光墨 / Aurora Daymark 语义色板，对齐 docs/ui-icon-design.md §4.2。</summary>
+/// <summary>青笺苔墨 / Mossletter 语义色板。浅色为暖米纸、深青墨与低饱和植物色；深色保留夜间森林底。</summary>
 public static class Palette
 {
     public static bool IsLight { get; private set; }
@@ -25,85 +25,89 @@ public static class Palette
 
     private static Color Pick(string dark, string light) => Color.ParseColor(IsLight ? light : dark);
 
-    public static Color Bg => Pick("#060C10", "#F4F8F6");
-    public static Color Bg2 => Pick("#081218", "#EEF6F3");
-    public static Color Bg3 => Pick("#0A161D", "#E8F3EF");
-    public static Color Surface => Pick("#0F1D24", "#FFFFFF");
-    public static Color Surface2 => Pick("#142832", "#F3F9F7");
-    public static Color Surface3 => Pick("#1B3540", "#E7F1EE");
-    public static Color Line => IsLight ? Color.Argb(26, 16, 54, 50) : Color.Argb(33, 154, 214, 208);
-    public static Color LineStrong => IsLight ? Color.Argb(46, 16, 54, 50) : Color.Argb(66, 154, 214, 208);
-    public static Color LineBright => IsLight ? Color.Argb(87, 14, 158, 138) : Color.Argb(122, 126, 243, 226);
-    public static Color BorderStrong => Pick("#64838D", "#6E8B86");
-    public static Color Text => Pick("#F2F7F5", "#0E221E");
-    public static Color Text2 => Pick("#B7C8C7", "#34504B");
-    public static Color Text3 => Pick("#9CB1B2", "#45615C");
-    public static Color Text4 => Pick("#86A0A2", "#536E6A");
-    public static Color Accent => Pick("#5FE3CE", "#067668");
-    public static Color Accent2 => Pick("#7FF3E2", "#0D776A");
-    public static Color Accent3 => Pick("#35C7B3", "#056F62");
-    public static Color AccentInk => Pick("#04211D", "#FFFFFF");
-    public static Color AccentSoft => IsLight ? Color.Argb(26, 6, 118, 104) : Color.Argb(31, 95, 227, 206);
-    public static Color Sky => Pick("#6CC8FF", "#1D6EAB");
-    public static Color Violet => Pick("#B39BFF", "#6548BE");
-    public static Color Amber => Pick("#F5C76A", "#8C5C08");
-    public static Color Coral => Pick("#FF8A7A", "#A93B32");
-    public static Color Success => Pick("#6FE6A6", "#0B7A49");
-    public static Color SuccessSoft => IsLight ? Color.Argb(26, 11, 122, 73) : Color.Argb(31, 111, 230, 166);
-    public static Color Info => Pick("#73C8FF", "#1C6FA8");
-    public static Color InfoSoft => IsLight ? Color.Argb(26, 28, 111, 168) : Color.Argb(31, 115, 200, 255);
-    public static Color Warning => Pick("#F6C35B", "#8A5A06");
-    public static Color WarningSoft => IsLight ? Color.Argb(26, 138, 90, 6) : Color.Argb(31, 246, 195, 91);
-    public static Color Danger => Pick("#FF8585", "#AE3333");
-    public static Color DangerSoft => IsLight ? Color.Argb(26, 174, 51, 51) : Color.Argb(31, 255, 133, 133);
+    public static Color Bg => Pick("#0B1715", "#F4EFE4");
+    public static Color Bg2 => Pick("#0F211D", "#EDE7D8");
+    public static Color Bg3 => Pick("#142C26", "#E4EBDD");
+    public static Color Surface => Pick("#12241F", "#FFFDF8");
+    public static Color Surface2 => Pick("#193029", "#F5F0E3");
+    public static Color Surface3 => Pick("#203B32", "#E6EEE5");
+    public static Color Line => IsLight ? Color.Argb(29, 45, 88, 74) : Color.Argb(34, 151, 203, 177);
+    public static Color LineStrong => IsLight ? Color.Argb(48, 45, 88, 74) : Color.Argb(69, 151, 203, 177);
+    public static Color LineBright => IsLight ? Color.Argb(92, 16, 111, 100) : Color.Argb(126, 119, 221, 197);
+    public static Color BorderStrong => Pick("#66877C", "#789587");
+    public static Color Text => Pick("#F1F5ED", "#1E302B");
+    public static Color Text2 => Pick("#B8C9BE", "#405C54");
+    public static Color Text3 => Pick("#9AAFA7", "#4F6A61");
+    public static Color Text4 => Pick("#859E95", "#586F67");
+    public static Color Accent => Pick("#82DCC8", "#0E6F65");
+    public static Color Accent2 => Pick("#A1E9D8", "#178679");
+    public static Color Accent3 => Pick("#54C5B0", "#0A5D54");
+    public static Color AccentInk => Pick("#0A211C", "#FFFFFF");
+    public static Color AccentSoft => IsLight ? Color.Argb(30, 14, 111, 101) : Color.Argb(32, 130, 220, 200);
+    public static Color Sky => Pick("#8DCBDD", "#366E85");
+    public static Color Violet => Pick("#B9B0E6", "#665894");
+    public static Color Amber => Pick("#E7C783", "#8C5E1A");
+    public static Color Coral => Pick("#F0A69D", "#A25258");
+    /// <summary>四游戏书签的第四枚胭脂粉：仅示意卡面，不代替任何官方游戏图标。</summary>
+    public static Color SageRose => Pick("#E6B1B9", "#9D5364");
+    public static Color Success => Pick("#83DAB7", "#176D50");
+    public static Color SuccessSoft => IsLight ? Color.Argb(26, 23, 109, 80) : Color.Argb(31, 131, 218, 183);
+    public static Color Info => Pick("#8DCBDD", "#2A6D86");
+    public static Color InfoSoft => IsLight ? Color.Argb(26, 42, 109, 134) : Color.Argb(31, 141, 203, 221);
+    public static Color Warning => Pick("#EFD08D", "#94621C");
+    public static Color WarningSoft => IsLight ? Color.Argb(30, 176, 119, 35) : Color.Argb(31, 239, 208, 141);
+    public static Color Danger => Pick("#F39F99", "#A3453F");
+    public static Color DangerSoft => IsLight ? Color.Argb(27, 163, 69, 63) : Color.Argb(31, 243, 159, 153);
+    /// <summary>纸面上烘暖的叶脉金，只用于植物水印，不承担交互状态语义。</summary>
+    public static Color WarmLeaf => Pick("#D9B76D", "#C6A35D");
 
-    public static Color PanelStart => IsLight ? Color.Argb(230, 255, 255, 255) : Color.Argb(214, 17, 36, 44);
-    public static Color PanelEnd => IsLight ? Color.Argb(240, 243, 250, 248) : Color.Argb(230, 8, 19, 25);
-    public static Color CardStart => IsLight ? Color.Argb(235, 255, 255, 255) : Color.Argb(200, 17, 36, 44);
-    public static Color CardEnd => IsLight ? Color.Argb(242, 243, 250, 248) : Color.Argb(214, 8, 19, 25);
-    public static Color ModalStart => Pick("#152C36", "#FFFFFF");
-    public static Color ModalEnd => Pick("#0A171E", "#F5FBFA");
-    public static Color ModalBorder => IsLight ? Color.Argb(72, 14, 158, 138) : Color.Argb(107, 126, 243, 226);
-    public static Color InputBg => IsLight ? Color.Argb(204, 255, 255, 255) : Color.Argb(179, 5, 13, 17);
-    public static Color InputBgStrong => IsLight ? Color.Argb(238, 255, 255, 255) : Color.Argb(204, 5, 13, 17);
-    public static Color CodeBg => IsLight ? Color.Argb(230, 236, 246, 243) : Color.Argb(140, 5, 13, 17);
-    public static Color OverlayDim => IsLight ? Color.Argb(107, 8, 22, 20) : Color.Argb(179, 3, 8, 11);
-    public static Color ButtonSecondaryBg => IsLight ? Color.Argb(232, 255, 255, 255) : Color.Argb(189, 20, 41, 50);
-    public static Color ToastStart => IsLight ? Color.Argb(246, 255, 255, 255) : Color.Argb(242, 21, 44, 54);
-    public static Color ToastEnd => IsLight ? Color.Argb(246, 240, 250, 248) : Color.Argb(242, 10, 23, 30);
-    public static Color NavActiveText => Pick("#F4FFFB", "#056F62");
-    public static Color StatusBarBg => IsLight ? Color.Argb(170, 244, 248, 246) : Color.Argb(150, 6, 14, 19);
-    public static Color PrimaryStart => Pick("#6AEBD6", "#0DA082");
-    public static Color PrimaryMid => Pick("#55D7E3", "#059AB7");
-    public static Color PrimaryEnd => Pick("#4FBBE8", "#0B96D2");
-    public static Color DangerStart => Pick("#FF938C", "#C04848");
-    public static Color DangerEnd => Pick("#EC676B", "#A93434");
-    public static Color AccentGradientStart => Pick("#C9FFF5", "#D7FBF4");
-    public static Color AccentGradientMid => Pick("#5FE3CE", "#3FD0BA");
-    public static Color AccentGradientEnd => Pick("#34C3AE", "#18A08E");
+    public static Color PanelStart => IsLight ? Color.Argb(248, 255, 253, 246) : Color.Argb(230, 18, 36, 31);
+    public static Color PanelEnd => IsLight ? Color.Argb(248, 252, 247, 235) : Color.Argb(232, 12, 27, 24);
+    public static Color CardStart => IsLight ? Color.Argb(250, 255, 253, 248) : Color.Argb(213, 18, 36, 31);
+    public static Color CardEnd => IsLight ? Color.Argb(250, 249, 244, 231) : Color.Argb(222, 12, 27, 24);
+    public static Color ModalStart => Pick("#18332B", "#FFFDF8");
+    public static Color ModalEnd => Pick("#0D1D19", "#F8F3E8");
+    public static Color ModalBorder => IsLight ? Color.Argb(78, 14, 111, 101) : Color.Argb(107, 130, 220, 200);
+    public static Color InputBg => IsLight ? Color.Argb(220, 255, 252, 243) : Color.Argb(185, 6, 18, 15);
+    public static Color InputBgStrong => IsLight ? Color.Argb(240, 255, 253, 248) : Color.Argb(208, 6, 18, 15);
+    public static Color CodeBg => IsLight ? Color.Argb(230, 237, 240, 228) : Color.Argb(140, 5, 13, 12);
+    public static Color OverlayDim => IsLight ? Color.Argb(107, 24, 39, 34) : Color.Argb(179, 3, 8, 8);
+    public static Color ButtonSecondaryBg => IsLight ? Color.Argb(238, 255, 252, 243) : Color.Argb(189, 24, 45, 38);
+    public static Color ToastStart => IsLight ? Color.Argb(248, 255, 253, 246) : Color.Argb(242, 23, 44, 37);
+    public static Color ToastEnd => IsLight ? Color.Argb(248, 245, 240, 226) : Color.Argb(242, 12, 27, 23);
+    public static Color NavActiveText => Pick("#F4FFF9", "#FFFFFF");
+    public static Color StatusBarBg => IsLight ? Color.Argb(170, 244, 239, 228) : Color.Argb(150, 8, 19, 16);
+    public static Color PrimaryStart => Pick("#56D5BE", "#1B7D71");
+    public static Color PrimaryMid => Pick("#32BCA7", "#0E6F65");
+    public static Color PrimaryEnd => Pick("#2BB09D", "#0A5C54");
+    public static Color DangerStart => Pick("#E99590", "#B4554F");
+    public static Color DangerEnd => Pick("#C86A65", "#94423E");
+    public static Color AccentGradientStart => Pick("#D7F7EC", "#D9F2E8");
+    public static Color AccentGradientMid => Pick("#89DDCB", "#78CDB9");
+    public static Color AccentGradientEnd => Pick("#36AF9B", "#258C7D");
     public static Color OnAccent => AccentInk;
     public static Color OnDanger => IsLight ? Color.White : Color.ParseColor("#2B0909");
-    public static Color AuroraBase0 => Pick("#0A171E", "#F6FBF9");
-    public static Color AuroraBase1 => Pick("#060D12", "#EEF7F4");
-    public static Color AuroraBase2 => Pick("#071319", "#F2F9F6");
-    public static Color AuroraBlobTeal => IsLight ? Color.Argb(36, 60, 200, 180) : Color.Argb(37, 95, 227, 206);
-    public static Color AuroraBlobSky => IsLight ? Color.Argb(26, 80, 170, 230) : Color.Argb(28, 108, 200, 255);
-    public static Color AuroraBlobAmber => IsLight ? Color.Argb(26, 240, 190, 100) : Color.Argb(17, 245, 199, 106);
+    public static Color AuroraBase0 => Pick("#0B1715", "#F8F3E8");
+    public static Color AuroraBase1 => Pick("#081310", "#F1ECDF");
+    public static Color AuroraBase2 => Pick("#0B1916", "#F5F0E4");
+    public static Color AuroraBlobTeal => IsLight ? Color.Argb(40, 105, 186, 162) : Color.Argb(32, 95, 190, 167);
+    public static Color AuroraBlobSky => IsLight ? Color.Argb(30, 138, 181, 187) : Color.Argb(24, 108, 180, 195);
+    public static Color AuroraBlobAmber => IsLight ? Color.Argb(44, 225, 181, 110) : Color.Argb(19, 225, 181, 105);
     public static Color AuroraStar => IsLight ? Color.Argb(64, 30, 110, 96) : Color.Argb(255, 205, 240, 232);
-    public static Color PulseCardStart => IsLight ? Color.Argb(242, 255, 255, 255) : Color.Argb(226, 18, 38, 47);
-    public static Color PulseCardEnd => IsLight ? Color.Argb(245, 240, 250, 248) : Color.Argb(230, 8, 20, 26);
-    public static Color Scrim => IsLight ? Color.Argb(107, 8, 22, 20) : Color.Argb(163, 3, 8, 11);
-    public static Color Skeleton => Pick("#13242D", "#E6F0ED");
-    public static Color SkeletonHi => Pick("#1D3540", "#F4F9F7");
-    public static Color DockBg => IsLight ? Color.Argb(242, 255, 255, 255) : Color.Argb(242, 8, 19, 25);
+    public static Color PulseCardStart => IsLight ? Color.Argb(249, 255, 253, 246) : Color.Argb(228, 20, 40, 34);
+    public static Color PulseCardEnd => IsLight ? Color.Argb(250, 248, 243, 228) : Color.Argb(232, 12, 28, 23);
+    public static Color Scrim => IsLight ? Color.Argb(107, 24, 39, 34) : Color.Argb(163, 3, 8, 8);
+    public static Color Skeleton => Pick("#152A24", "#E8E4D5");
+    public static Color SkeletonHi => Pick("#203C32", "#F7F3E9");
+    public static Color DockBg => IsLight ? Color.Argb(0, 244, 239, 228) : Color.Argb(0, 8, 19, 16);
     public static Color NavSelectedBg => AccentSoft;
 
     public static Color Alpha(Color color, float alpha)
         => Color.Argb((int)Math.Round(Math.Clamp(alpha, 0f, 1f) * 255), color.R, color.G, color.B);
 
-    public static Color InkAlpha(int alpha) => IsLight ? Color.Argb(alpha, 16, 35, 31) : Color.Argb(alpha, 255, 255, 255);
-    public static Color LineTint(int alpha) => IsLight ? Color.Argb(alpha, 16, 54, 50) : Color.Argb(alpha, 154, 214, 208);
-    public static Color AccentTint(int alpha) => IsLight ? Color.Argb(alpha, 6, 118, 104) : Color.Argb(alpha, 95, 227, 206);
+    public static Color InkAlpha(int alpha) => IsLight ? Color.Argb(alpha, 44, 55, 45) : Color.Argb(alpha, 242, 248, 236);
+    public static Color LineTint(int alpha) => IsLight ? Color.Argb(alpha, 45, 88, 74) : Color.Argb(alpha, 151, 203, 177);
+    public static Color AccentTint(int alpha) => IsLight ? Color.Argb(alpha, 14, 111, 101) : Color.Argb(alpha, 130, 220, 200);
     public static Color CommunityColor(Community community) => IsLight
         ? community switch
         {
@@ -228,6 +232,10 @@ public static class UiKit
     public static Typeface Sans(bool bold = false)
         => Typeface.Create("sans-serif", bold ? TypefaceStyle.Bold : TypefaceStyle.Normal)!;
 
+    /// <summary>页面大标题与日签数字使用衬线字形，给纸面阅读一点书卷气；系统无衬线回退时仍保持可读。</summary>
+    public static Typeface Serif(bool bold = true)
+        => Typeface.Create("serif", bold ? TypefaceStyle.Bold : TypefaceStyle.Normal)!;
+
     public static Typeface Mono(bool bold = false)
         => Typeface.Create("monospace", bold ? TypefaceStyle.Bold : TypefaceStyle.Normal)!;
 
@@ -269,12 +277,12 @@ public static class UiKit
 
     public static Drawable PanelBackground()
     {
-        return RoundRect(Palette.Surface, 16, Palette.Line, 1);
+        return RoundRect(Palette.Surface, 18, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
     }
 
     public static Drawable CardBackground()
     {
-        return RoundRect(Palette.Surface, 14, Palette.Line, 1);
+        return RoundRect(Palette.Surface, 16, Palette.LineTint(Palette.IsLight ? 33 : 38), 1.1f);
     }
 
     public static TextView Text(Context context, string text, float sizeSp, Color color, bool bold = false, bool mono = false)
@@ -353,6 +361,8 @@ public static class UiKit
         panel.Background = PanelBackground();
         panel.SetPadding(Dp(paddingDp), Dp(paddingDp), Dp(paddingDp), Dp(paddingDp));
         panel.ClipToOutline = false;
+        // 极轻的纸片投影只负责把卡片从纸面上托起；深色模式保持纯色平面，避免无意义的功耗。
+        if (Palette.IsLight) panel.Elevation = Dpf(1.2f);
         return panel;
     }
 
@@ -378,6 +388,7 @@ public sealed class AuroraButton : LinearLayout
     private bool _isLoading;
     private string _idleText;
     private bool _enabledBeforeLoading = true;
+    private bool _iconOnly;
 
     public AuroraButton(Context context, string text, int iconRes, ButtonKind kind = ButtonKind.Secondary, bool small = false)
         : base(context)
@@ -464,6 +475,23 @@ public sealed class AuroraButton : LinearLayout
             _label.Text = text;
     }
 
+    /// <summary>手机窄页头里的辅助动作只保留 44dp 圆形图标；内容描述仍完整，主按钮不使用此模式。</summary>
+    public void SetIconOnly(bool iconOnly, string? description = null)
+    {
+        _iconOnly = iconOnly;
+        _label.Visibility = iconOnly ? ViewStates.Gone : ViewStates.Visible;
+        _label.SetPadding(UiKit.Dp(iconOnly || _icon.Drawable == null ? 0 : 6), 0, 0, 0);
+        SetPadding(UiKit.Dp(iconOnly ? 12 : _small ? 10 : 14), 0, UiKit.Dp(iconOnly ? 12 : _small ? 10 : 14), 0);
+        if (iconOnly)
+        {
+            LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44));
+            ContentDescription = description ?? _idleText;
+        }
+        RefreshVisual();
+    }
+
+    public bool IconOnly => _iconOnly;
+
     public void SetIcon(int resId)
     {
         if (resId == 0)
@@ -533,51 +561,52 @@ public sealed class AuroraButton : LinearLayout
         var active = enabled || _isLoading;
         Drawable content;
         Color ripple;
+        var radius = _iconOnly ? 22 : _small ? 12 : 14;
         switch (_kind)
         {
             case ButtonKind.Primary:
                 if (active)
                 {
-                    content = UiKit.Gradient(Palette.Accent, Palette.Accent2,
-                        _small ? 9 : 10, Palette.Alpha(Color.White, 0.16f), 1);
+                    content = UiKit.Gradient(Palette.PrimaryStart, Palette.PrimaryEnd,
+                        radius, Palette.Alpha(Color.White, 0.14f), 1);
                     ripple = Palette.Alpha(Palette.AccentInk, 0.22f);
                 }
                 else
                 {
-                    content = UiKit.RoundRect(Palette.InkAlpha(15), _small ? 9 : 10, Palette.Line, 1);
+                    content = UiKit.RoundRect(Palette.InkAlpha(15), radius, Palette.Line, 1);
                     ripple = Palette.InkAlpha(30);
                 }
 
                 break;
             case ButtonKind.Secondary:
-                content = UiKit.RoundRect(Palette.ButtonSecondaryBg, _small ? 9 : 10, Palette.BorderStrong, 1);
+                content = UiKit.RoundRect(Palette.ButtonSecondaryBg, radius, Palette.LineTint(86), 1.1f);
                 ripple = Palette.InkAlpha(40);
                 break;
             case ButtonKind.Ghost:
-                content = UiKit.RoundRect(Color.Transparent, _small ? 9 : 10);
+                content = UiKit.RoundRect(Color.Transparent, radius);
                 ripple = Palette.InkAlpha(26);
                 break;
             case ButtonKind.Danger:
-                content = UiKit.RoundRect(Color.Transparent, 10);
+                content = UiKit.RoundRect(Color.Transparent, radius);
                 ripple = Palette.DangerSoft;
                 break;
             default:
                 if (active)
                 {
-                    content = UiKit.Gradient(Palette.DangerStart, Palette.DangerEnd, 10,
+                    content = UiKit.Gradient(Palette.DangerStart, Palette.DangerEnd, radius,
                         Palette.Alpha(Color.White, 0.2f), 1);
                     ripple = Palette.InkAlpha(50);
                 }
                 else
                 {
-                    content = UiKit.RoundRect(Palette.InkAlpha(15), 10, Palette.Line, 1);
+                    content = UiKit.RoundRect(Palette.InkAlpha(15), radius, Palette.Line, 1);
                     ripple = Palette.InkAlpha(30);
                 }
 
                 break;
         }
 
-        Background = UiKit.Ripple(content, ripple, _small ? 9 : 10);
+        Background = UiKit.Ripple(content, ripple, radius);
         _label.SetTextColor(GetTextColor(_kind, active));
         _icon.SetColorFilter(GetIconColor(_kind, active), PorterDuff.Mode.SrcIn);
         _spinner.SetColor(_kind is ButtonKind.Primary or ButtonKind.DangerFilled ? Palette.AccentInk : Palette.Accent);

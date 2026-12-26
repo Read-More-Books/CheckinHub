@@ -31,8 +31,8 @@ public sealed class AuroraBackgroundView : View
     {
         base.OnDraw(canvas);
         if (Width <= 0 || Height <= 0) return;
-        _paper.Color = Palette.IsLight ? Color.ParseColor("#F1EDE3") : Color.ParseColor("#10211C");
-        canvas.DrawRect(0, 0, Width, Height, _paper);
+        // v2.1 青笺苔墨：纸面水彩晕染、细纸纤维与低对比度叶枝，全部静态几何，不启动任何装饰动画。
+        BotanicalArt.DrawPaper(canvas, Width, Height);
     }
 }
 
@@ -52,9 +52,12 @@ public enum DaySignState
 /// <summary>Pulse Deck：进度环 + 统计 + 7 日节奏 + 完成印章。</summary>
 public sealed class PulseDeckView : View
 {
+    /// <summary>手机/桌面统一使用的日签 hero 高度。环、今日大数、七日历都在这个画布内完成布局。</summary>
+    public const int CardHeightDp = 280;
     private readonly Paint _paint = new(PaintFlags.AntiAlias);
     private readonly Paint _textPaint = new(PaintFlags.AntiAlias);
     private readonly Paint _haloPaint = new(PaintFlags.AntiAlias);
+    private readonly Paint _ornamentPaint = new(PaintFlags.AntiAlias);
     private readonly GradientDrawable _cardBg = new();
     private readonly RectF _arcRect = new();
     private readonly RectF _cellRect = new();
@@ -62,6 +65,7 @@ public sealed class PulseDeckView : View
     private readonly DashPathEffect _dashEffect;
     private readonly Typeface _sansBold = UiKit.Sans(true);
     private readonly Typeface _sans = UiKit.Sans(false);
+    private readonly Typeface _serifBold = UiKit.Serif(true);
     private readonly Typeface _mono = UiKit.Mono(false);
     private readonly Typeface _monoBold = UiKit.Mono(true);
     private PulseStats _stats = new(0, 0, 0, 0, 0);
@@ -91,9 +95,9 @@ public sealed class PulseDeckView : View
 
     public PulseDeckView(Context context) : base(context)
     {
-        LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(128));
+        LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(CardHeightDp));
         _dashEffect = new DashPathEffect(new[] { UiKit.Dpf(2f), UiKit.Dpf(5f) }, 0);
-        _cardBg.SetCornerRadius(UiKit.Dpf(16));
+        _cardBg.SetCornerRadius(UiKit.Dpf(24));
         _haloPaint.SetStyle(Paint.Style.Stroke);
         _haloPaint.StrokeWidth = UiKit.Dpf(9f);
     }
@@ -162,6 +166,9 @@ public sealed class PulseDeckView : View
             if (generation != _pulseGeneration || !_attached || !ReferenceEquals(_ratioAnimator, animator))
                 return;
             _ratio = (float)(e.Animation?.AnimatedValue ?? _targetRatio);
+            // 大数字随环同帧插值，避免动画途中出现“数字还是旧值、环已走到新比例”的互相矛盾。
+            _displayedCount = (int)Math.Round(Math.Clamp(_ratio, 0f, 1f) * stats.Settled);
+            _countText = _displayedCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             Invalidate();
         };
         animator.AnimationEnd += (_, _) =>
@@ -198,7 +205,7 @@ public sealed class PulseDeckView : View
         _statTexts[2] = _stats.Failed.ToString();
         _statTexts[3] = _stats.None.ToString();
         var now = DateTimeOffset.Now;
-        _dateText = $"{now.Month}月{now.Day}日 {WeekName(now.DayOfWeek)}";
+        _dateText = $"{now:yyyy.MM.dd} {WeekName(now.DayOfWeek)}";
     }
 
     private void UpdateDayDescription()
@@ -223,7 +230,10 @@ public sealed class PulseDeckView : View
             parts.Add($"{date.Month}/{date.Day} {label}");
         }
 
-        ContentDescription = "本周签到：" + string.Join("，", parts);
+        var overall = _stats.Total == 0
+            ? "尚无签到账号"
+            : $"{BuildDescription()}；成功 {_stats.Success}，已签到 {_stats.Already}，失败 {_stats.Failed}，未签到 {_stats.None}";
+        ContentDescription = overall + "。本周签到：" + string.Join("，", parts);
     }
 
     /// <summary>新一轮签到开始时清除上一轮静态印章（低端机/关闭动效会保留静态印章，直到下一轮）。</summary>
@@ -430,188 +440,260 @@ public sealed class PulseDeckView : View
         if (w <= 0 || h <= 0)
             return;
 
+        // 青笺日签 hero：左侧是今天真实的落定数，右侧是环，底部是一周七个真实自然日。
+        // 颜色只是辅助：每个状态同时有日期数字、位置、独立文案，不单靠青/金/灰区分。
         _cardBg.SetColor(Palette.Surface);
-        _cardBg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(77) : Palette.Line);
+        _cardBg.SetStroke(Math.Max(1, UiKit.Dp(1)), _running ? Palette.AccentTint(110) : Palette.Line);
         _cardBg.SetBounds(0, 0, (int)w, (int)h);
         _cardBg.Draw(canvas);
 
-        float pad = UiKit.Dpf(14);
-        float ringLeft = pad;
-        float ringTop = UiKit.Dpf(13);
-        float cx = ringLeft + UiKit.Dpf(30);
-        float cy = ringTop + UiKit.Dpf(30);
-        float trackR = UiKit.Dpf(26);
+        float pad = UiKit.Dpf(18);
+        float radius = UiKit.Dpf(47);
+        float stroke = UiKit.Dpf(8);
+        float cx = w - pad - stroke / 2f - radius;
+        float cy = UiKit.Dpf(112);
+        float ringLeft = cx - radius - stroke / 2f;
 
-        // 60dp 进度环
-        _paint.SetStyle(Paint.Style.Stroke);
-        _paint.StrokeCap = Paint.Cap.Round;
-        _paint.StrokeWidth = UiKit.Dpf(4);
+        // 水彩柔光只铺在环周围；外圈细虚线像笺纸压纹，不参与进度比例。
+        _paint.SetStyle(Paint.Style.Fill);
         _paint.SetShader(null);
-        _paint.Color = Palette.InkAlpha(20);
-        canvas.DrawCircle(cx, cy, trackR, _paint);
-
-        _paint.StrokeWidth = UiKit.Dpf(1.2f);
-        _paint.Color = _running ? Palette.AccentTint(115) : Palette.LineTint(48);
-        _paint.SetPathEffect(_dashEffect);
-        canvas.DrawCircle(cx, cy, trackR + UiKit.Dpf(5), _paint);
         _paint.SetPathEffect(null);
+        _paint.Color = Palette.AccentSoft;
+        canvas.DrawCircle(cx, cy, radius + stroke + UiKit.Dpf(3), _paint);
+        _paint.SetStyle(Paint.Style.Stroke);
+        _paint.StrokeWidth = UiKit.Dpf(1.05f);
+        _paint.Color = Palette.AccentTint(_running ? 112 : 66);
+        _paint.SetPathEffect(_dashEffect);
+        canvas.DrawCircle(cx, cy, radius + UiKit.Dpf(7.4f), _paint);
+        _paint.SetPathEffect(null);
+
+        _paint.StrokeCap = Paint.Cap.Round;
+        _paint.StrokeWidth = stroke;
+        _paint.Color = Palette.AccentTint(Palette.IsLight ? 32 : 40);
+        canvas.DrawCircle(cx, cy, radius, _paint);
 
         if (_ratio > 0.001f)
         {
-            _arcRect.Set(cx - trackR, cy - trackR, cx + trackR, cy + trackR);
-            _paint.StrokeWidth = UiKit.Dpf(4);
-            _paint.Color = Palette.Accent;
+            _arcRect.Set(cx - radius, cy - radius, cx + radius, cy + radius);
+            using var sweep = new SweepGradient(cx, cy,
+                new[] { Palette.Accent2.ToArgb(), Palette.Accent3.ToArgb(), Palette.PrimaryStart.ToArgb(), Palette.PrimaryEnd.ToArgb(), Palette.Accent2.ToArgb() },
+                new[] { 0f, 0.24f, 0.46f, 0.72f, 1f });
+            _paint.SetShader(sweep);
+            canvas.DrawArc(_arcRect, -90, 360f * Math.Clamp(_ratio, 0f, 1f), false, _paint);
             _paint.SetShader(null);
-            canvas.DrawArc(_arcRect, -90, 360 * _ratio, false, _paint);
         }
 
-        // 印章出现时隐藏环中心数字，避免与日印重叠；淡出后/低端关闭模式由副标题承担信息。
+        // 顶端：衬线小标题 + 两片嫩叶，右侧是暖纸日期胶囊。
+        _textPaint.SetTypeface(_serifBold);
+        _textPaint.TextSize = UiKit.Dpf(19f);
+        _textPaint.Color = Palette.Text;
+        _textPaint.TextAlign = Paint.Align.Left;
+        _textPaint.LetterSpacing = 0f;
+        float headerBaseline = UiKit.Dpf(34);
+        float leafX = pad;
+        // 正常状态的外层区块标题已经写着“今日日签”，画布内只留嫩叶，不把同一行标题印两遍。
+        // 只有进行中 / 等待第一张 / 详情等真正不同的状态才在卡内补充短句。
+        if (_titleText != "今日日签")
+        {
+            canvas.DrawText(_titleText, pad, headerBaseline, _textPaint);
+            leafX = pad + _textPaint.MeasureText(_titleText) + UiKit.Dpf(5);
+        }
+        _ornamentPaint.SetStyle(Paint.Style.Fill);
+        BotanicalArt.DrawLeaf(canvas, _ornamentPaint, _ornamentPaint,
+            leafX, UiKit.Dpf(29), leafX + UiKit.Dpf(15), UiKit.Dpf(18), UiKit.Dpf(4.2f),
+            Palette.Alpha(Palette.Accent, 0.17f), Palette.Alpha(Palette.Accent, 0.68f));
+        BotanicalArt.DrawLeaf(canvas, _ornamentPaint, _ornamentPaint,
+            leafX + UiKit.Dpf(2), UiKit.Dpf(31), leafX + UiKit.Dpf(10), UiKit.Dpf(39), UiKit.Dpf(3f),
+            Palette.Alpha(Palette.WarmLeaf, 0.25f), Palette.Alpha(Palette.Amber, 0.55f));
+
+        _textPaint.SetTypeface(_sans);
+        _textPaint.TextSize = UiKit.Dpf(10f);
+        var dateWidth = _textPaint.MeasureText(_dateText);
+        float pillTop = UiKit.Dpf(14);
+        float pillH = UiKit.Dpf(26);
+        float pillPad = UiKit.Dpf(11);
+        float pillW = dateWidth + pillPad * 2;
+        var pill = new RectF(w - pad - pillW, pillTop, w - pad, pillTop + pillH);
+        _fillRound(canvas, pill, pillH / 2f, Palette.Surface2, Palette.LineTint(56), Math.Max(1f, UiKit.Dpf(1)));
+        _textPaint.Color = Palette.Text2;
+        _textPaint.TextAlign = Paint.Align.Center;
+        canvas.DrawText(_dateText, pill.CenterX(), pill.CenterY() + UiKit.Dpf(3.6f), _textPaint);
+
+        // 左侧：今天的真实落定数与目标，数字用大号衬线突出，比例放在环心避免重复。
+        _textPaint.SetTypeface(_sans);
+        _textPaint.TextSize = UiKit.Dpf(11.5f);
+        _textPaint.Color = Palette.Text2;
+        _textPaint.TextAlign = Paint.Align.Left;
+        canvas.DrawText("今日已落定", pad, UiKit.Dpf(74), _textPaint);
+
+        _textPaint.SetTypeface(_serifBold);
+        _textPaint.TextSize = UiKit.Dpf(_countText.Length >= 4 ? 32f : _countText.Length == 3 ? 36f : 42f);
+        _textPaint.Color = Palette.Accent;
+        float numberBaseline = UiKit.Dpf(128);
+        canvas.DrawText(_countText, pad, numberBaseline, _textPaint);
+        float countWidth = _textPaint.MeasureText(_countText);
+        _textPaint.SetTypeface(_sans);
+        _textPaint.TextSize = UiKit.Dpf(14f);
+        _textPaint.Color = Palette.Text3;
+        canvas.DrawText(_totalText, pad + countWidth + UiKit.Dpf(4), numberBaseline - UiKit.Dpf(1), _textPaint);
+
+        _fillRound(canvas, new RectF(pad + UiKit.Dpf(1), numberBaseline + UiKit.Dpf(8), pad + UiKit.Dpf(29), numberBaseline + UiKit.Dpf(11)),
+            UiKit.Dpf(1.5f), Palette.AccentTint(Palette.IsLight ? 146 : 178), null, 0);
+
+        _textPaint.SetTypeface(_sans);
+        _textPaint.TextSize = UiKit.Dpf(10.8f);
+        _textPaint.Color = Palette.Text2;
+        _textPaint.TextAlign = Paint.Align.Left;
+        canvas.Save();
+        canvas.ClipRect(pad, UiKit.Dpf(144), ringLeft - UiKit.Dpf(5), UiKit.Dpf(175));
+        canvas.DrawText(_descText, pad, UiKit.Dpf(164), _textPaint);
+        canvas.Restore();
+
+        // 环心：12 / 16 与百分比。落定印章出现时暂时让位给日印，结束后恢复。
         if (!_sealActive)
         {
-            DrawCenteredText(canvas, _countText, cx, cy + UiKit.Dpf(1), 16f, Palette.Text, true, true);
-            DrawCenteredText(canvas, _totalText, cx, cy + UiKit.Dpf(12), 8.5f, Palette.Text3, false, true);
+            var countLabel = _countText;
+            var totalLabel = _totalText;
+            _textPaint.SetTypeface(_sansBold);
+            _textPaint.TextSize = UiKit.Dpf(countLabel.Length >= 3 ? 21f : 25f);
+            var innerCountW = _textPaint.MeasureText(countLabel);
+            _textPaint.SetTypeface(_sans);
+            _textPaint.TextSize = UiKit.Dpf(13.5f);
+            var innerTotalW = _textPaint.MeasureText(totalLabel);
+            var innerGap = UiKit.Dpf(2);
+            var innerStart = cx - (innerCountW + innerGap + innerTotalW) / 2f;
+            var innerBaseline = cy + UiKit.Dpf(2);
+            _textPaint.SetTypeface(_sansBold);
+            _textPaint.TextSize = UiKit.Dpf(countLabel.Length >= 3 ? 21f : 25f);
+            _textPaint.Color = Palette.Text;
+            _textPaint.TextAlign = Paint.Align.Left;
+            canvas.DrawText(countLabel, innerStart, innerBaseline, _textPaint);
+            _textPaint.SetTypeface(_sans);
+            _textPaint.TextSize = UiKit.Dpf(13.5f);
+            _textPaint.Color = Palette.Text3;
+            canvas.DrawText(totalLabel, innerStart + innerCountW + innerGap, innerBaseline - UiKit.Dpf(1), _textPaint);
+
+            var percentText = $"{Math.Round(Math.Clamp(_ratio, 0f, 1f) * 100f):0}%";
+            _textPaint.SetTypeface(_sansBold);
+            _textPaint.TextSize = UiKit.Dpf(11.5f);
+            _textPaint.Color = Palette.Accent;
+            _textPaint.TextAlign = Paint.Align.Center;
+            canvas.DrawText(percentText, cx, cy + UiKit.Dpf(20), _textPaint);
         }
 
-        // 右侧七格日签：按自然周排列，今天落在实际星期位置（周一=第 1 格）
-        float cellW = UiKit.Dpf(10);
-        float cellH = UiKit.Dpf(18);
-        float gap = UiKit.Dpf(2);
-        float stampsWidth = 7 * cellW + 6 * gap;
-        float stampsLeft = w - pad - stampsWidth;
-        float stampsTop = ringTop + UiKit.Dpf(2);
-        var todayIndex = ((int)DateTime.Today.DayOfWeek + 6) % 7;
+        // 一周七格：真实日期落在实际星期位置；已完成实心、未完成暖金、今天青环、未来留白。
+        float timelineY = h - UiKit.Dpf(82);
+        float colW = (w - pad * 2) / 7f;
+        float firstX = pad + colW * 0.5f;
+        float lastX = pad + colW * 6.5f;
+        _paint.SetStyle(Paint.Style.Stroke);
+        _paint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.35f));
+        _paint.StrokeCap = Paint.Cap.Round;
+        _paint.Color = Palette.LineTint(48);
+        _paint.SetPathEffect(null);
+        _paint.SetShader(null);
+        canvas.DrawLine(firstX, timelineY, lastX, timelineY, _paint);
+        for (var i = 1; i < 7; i++)
+        {
+            if (_dayStates[i - 1] == DaySignState.Complete && _dayStates[i] == DaySignState.Complete)
+            {
+                _paint.Color = Palette.AccentTint(130);
+                _paint.StrokeWidth = Math.Max(1f, UiKit.Dpf(2f));
+                canvas.DrawLine(pad + colW * (i - 0.5f), timelineY, pad + colW * (i + 0.5f), timelineY, _paint);
+            }
+        }
+
+        var today = DateTime.Today;
+        var todayIndex = ((int)today.DayOfWeek + 6) % 7;
+        var weekStart = today.AddDays(-todayIndex);
+        var weekNames = new[] { "一", "二", "三", "四", "五", "六", "日" };
         for (var i = 0; i < 7; i++)
         {
-            float x = stampsLeft + i * (cellW + gap);
-            _cellRect.Set(x, stampsTop, x + cellW, stampsTop + cellH);
-            var rect = _cellRect;
-            var isToday = i == todayIndex;
+            float x = pad + colW * (i + 0.5f);
+            var date = weekStart.AddDays(i);
             var state = _dayStates[i];
+            var isToday = i == todayIndex;
+            var isFuture = date > today;
             Color fill;
-            Color stroke;
-            var showCheck = false;
-            var showDash = false;
-            var showDot = false;
-
-            if (isToday && _running)
+            Color edge;
+            Color ink;
+            Color labelTone;
+            string label;
+            if (isFuture)
             {
-                // 今日正在签到：不提前显示完成，用强调描边 + 圆点表示进行中。
+                fill = Palette.Surface2;
+                edge = Palette.LineTint(55);
+                ink = Palette.Text4;
+                labelTone = Palette.Text4;
+                label = "未到";
+            }
+            else if (isToday && _running)
+            {
                 fill = Palette.Surface;
-                stroke = Palette.Accent;
-                showDot = true;
+                edge = Palette.Accent;
+                ink = Palette.Accent;
+                labelTone = Palette.Accent;
+                label = "签到中";
             }
             else if (state == DaySignState.Complete)
             {
-                if (isToday)
-                {
-                    fill = Palette.Accent;
-                    stroke = Palette.Accent;
-                }
-                else
-                {
-                    fill = Palette.AccentSoft;
-                    stroke = Palette.Accent;
-                }
-
-                showCheck = true;
+                fill = Palette.Accent;
+                edge = Palette.Accent;
+                ink = Palette.AccentInk;
+                labelTone = Palette.Accent;
+                label = "已完成";
             }
             else if (state == DaySignState.Incomplete)
             {
                 fill = Palette.WarningSoft;
-                stroke = Palette.Warning;
-                showDash = true;
+                edge = Palette.Warning;
+                ink = Palette.Warning;
+                labelTone = Palette.Warning;
+                label = "未完成";
             }
             else if (isToday)
             {
-                // 今天尚无记录：空态 + 强调描边与圆点，只标记“今天”，不伪造完成。
                 fill = Palette.Surface;
-                stroke = Palette.Accent;
-                showDot = true;
+                edge = Palette.Accent;
+                ink = Palette.Accent;
+                labelTone = Palette.Accent;
+                label = "待签到";
             }
             else
             {
                 fill = Palette.Surface2;
-                stroke = Palette.LineStrong;
+                edge = Palette.LineTint(55);
+                ink = Palette.Text4;
+                labelTone = Palette.Text4;
+                label = "无记录";
             }
 
-            _fillRound(canvas, rect, UiKit.Dpf(4.5f), fill, stroke, Math.Max(1f, UiKit.Dpf(1)));
-            if (showCheck)
+            float r = UiKit.Dpf(14f);
+            if (isToday)
             {
                 _paint.SetStyle(Paint.Style.Stroke);
-                _paint.StrokeWidth = UiKit.Dpf(1.6f);
-                _paint.StrokeCap = Paint.Cap.Round;
-                _paint.StrokeJoin = Paint.Join.Round;
-                _paint.Color = (isToday && state == DaySignState.Complete) ? Palette.AccentInk : Palette.Accent;
-                float mx = rect.Left + cellW * 0.24f;
-                float my = rect.Top + cellH * 0.54f;
-                canvas.DrawLine(mx, my, rect.Left + cellW * 0.43f, my + cellH * 0.16f, _paint);
-                canvas.DrawLine(rect.Left + cellW * 0.43f, my + cellH * 0.16f, rect.Left + cellW * 0.77f, rect.Top + cellH * 0.33f, _paint);
+                _paint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.1f));
+                _paint.Color = Palette.AccentTint(_running ? 128 : 76);
+                canvas.DrawCircle(x, timelineY, r + UiKit.Dpf(3.2f), _paint);
             }
-            else if (showDash)
-            {
-                _paint.SetStyle(Paint.Style.Stroke);
-                _paint.StrokeWidth = UiKit.Dpf(1.6f);
-                _paint.StrokeCap = Paint.Cap.Round;
-                _paint.Color = Palette.Warning;
-                canvas.DrawLine(rect.Left + cellW * 0.28f, rect.CenterY(), rect.Right - cellW * 0.28f, rect.CenterY(), _paint);
-            }
-            else if (showDot)
-            {
-                _paint.SetStyle(Paint.Style.Fill);
-                _paint.Color = Palette.Accent;
-                canvas.DrawCircle(rect.CenterX(), rect.CenterY(), UiKit.Dpf(1.5f), _paint);
-            }
+            _fillRound(canvas, new RectF(x - r, timelineY - r, x + r, timelineY + r), r, fill, edge, Math.Max(1f, UiKit.Dpf(1.35f)));
+
+            _textPaint.SetTypeface(_sansBold);
+            _textPaint.TextSize = UiKit.Dpf(10.2f);
+            _textPaint.Color = ink;
+            _textPaint.TextAlign = Paint.Align.Center;
+            canvas.DrawText(date.Day.ToString(System.Globalization.CultureInfo.InvariantCulture), x, timelineY + UiKit.Dpf(3.6f), _textPaint);
+
+            _textPaint.SetTypeface(isToday ? _sansBold : _sans);
+            _textPaint.TextSize = UiKit.Dpf(10.5f);
+            _textPaint.Color = isToday ? Palette.Accent : Palette.Text3;
+            canvas.DrawText(weekNames[i], x, timelineY + UiKit.Dpf(27f), _textPaint);
+
+            _textPaint.SetTypeface(_sans);
+            _textPaint.TextSize = UiKit.Dpf(9.2f);
+            _textPaint.Color = labelTone;
+            canvas.DrawText(label, x, timelineY + UiKit.Dpf(42f), _textPaint);
         }
-
-        // 标题 / 日期 / 副标题
-        float textX = ringLeft + UiKit.Dpf(60) + UiKit.Dpf(11);
-        float maxTextRight = stampsLeft - UiKit.Dpf(8);
-        _textPaint.SetTypeface(_sansBold);
-        _textPaint.TextSize = UiKit.Dpf(15f);
-        _textPaint.Color = Palette.Text;
-        _textPaint.TextAlign = Paint.Align.Left;
-        _textPaint.LetterSpacing = 0f;
-        canvas.DrawText(_titleText, textX, ringTop + UiKit.Dpf(17), _textPaint);
-
-        var titleW = _textPaint.MeasureText(_titleText);
-        _textPaint.SetTypeface(_mono);
-        _textPaint.TextSize = UiKit.Dpf(9f);
-        _textPaint.Color = Palette.Text3;
-        var dateX = textX + titleW + UiKit.Dpf(7);
-        if (dateX + _textPaint.MeasureText(_dateText) <= maxTextRight)
-            canvas.DrawText(_dateText, dateX, ringTop + UiKit.Dpf(16), _textPaint);
-
-        _textPaint.SetTypeface(_sans);
-        _textPaint.TextSize = UiKit.Dpf(11f);
-        _textPaint.Color = Palette.Text2;
-        canvas.Save();
-        canvas.ClipRect(textX, ringTop + UiKit.Dpf(22), maxTextRight, ringTop + UiKit.Dpf(44));
-        canvas.DrawText(_descText, textX, ringTop + UiKit.Dpf(39), _textPaint);
-        canvas.Restore();
-
-        // 底部四态统计条
-        float lineY = h - UiKit.Dpf(38);
-        _paint.SetStyle(Paint.Style.Stroke);
-        _paint.StrokeWidth = Math.Max(1f, UiKit.Dpf(1));
-        _paint.Color = Palette.Line;
-        _paint.SetPathEffect(null);
-        _paint.SetShader(null);
-        canvas.DrawLine(pad, lineY, w - pad, lineY, _paint);
-
-        float innerW = w - pad * 2;
-        float statW = innerW / 4f;
-        float statCy = lineY + (h - lineY) / 2f;
-        for (var i = 1; i < 4; i++)
-        {
-            float sx = pad + statW * i;
-            _paint.Color = Palette.Line;
-            canvas.DrawLine(sx, lineY + UiKit.Dpf(9), sx, h - UiKit.Dpf(9), _paint);
-        }
-
-        DrawStatItem(canvas, pad + statW * 0.5f, statCy, Palette.Success, "成功", _statTexts[0]);
-        DrawStatItem(canvas, pad + statW * 1.5f, statCy, Palette.Info, "已签到", _statTexts[1]);
-        DrawStatItem(canvas, pad + statW * 2.5f, statCy, Palette.Danger, "失败", _statTexts[2]);
-        DrawStatItem(canvas, pad + statW * 3.5f, statCy, Palette.Text4, "未签到", _statTexts[3]);
 
         if (_sealActive && _stampAlpha > 0f)
             DrawStamp(canvas, cx, cy);
@@ -637,16 +719,16 @@ public sealed class PulseDeckView : View
     {
         var total = _stats.Total;
         if (total == 0)
-            return "添加账号，开始每日签到。";
+            return "添加账号，开始每日签到";
         if (_running)
             return "正在签到，请稍候…";
         if (_stats.Failed > 0)
-            return $"{_stats.Settled}/{total} 已落定 · {_stats.Failed} 个需处理";
+            return $"还有 {_stats.Failed} 个未完成";
         if (_stats.Settled >= total)
-            return $"{total}/{total} 已落定 · 全部完成";
+            return "今日签到已全部落定";
         if (_stats.Settled == 0)
-            return $"还有 {total} 个账号待签到";
-        return $"{_stats.Settled}/{total} 已落定 · 还有 {total - _stats.Settled} 个待处理";
+            return $"还有 {total} 个待签到";
+        return $"还有 {total - _stats.Settled} 个待处理";
     }
 
     private void DrawStatItem(Canvas canvas, float centerX, float cy, Color dotColor, string label, string valueText)

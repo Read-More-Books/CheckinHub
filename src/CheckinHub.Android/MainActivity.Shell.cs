@@ -431,7 +431,7 @@ public partial class MainActivity
     {
         _appbar = new FrameLayout(this);
         _appbar.SetBackgroundColor(Palette.Bg);
-        _appbar.Visibility = _layoutMode == ShellLayout.Compact ? ViewStates.Visible : ViewStates.Gone;
+        _appbar.Visibility = ViewStates.Gone;
 
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
@@ -508,7 +508,7 @@ public partial class MainActivity
         if (_rail != null)
             _rail.Visibility = _layoutMode == ShellLayout.Rail ? ViewStates.Visible : ViewStates.Gone;
         if (_appbar != null)
-            _appbar.Visibility = compact ? ViewStates.Visible : ViewStates.Gone;
+            _appbar.Visibility = ViewStates.Gone;
         if (!compact)
             CloseDrawerImmediate();
         if (_edgeSwipe != null)
@@ -588,7 +588,7 @@ public partial class MainActivity
         statusLine.AddView(_sidebarStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         foot.AddView(statusLine);
 
-        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · Aurora Daymark", 9.5f, Palette.Text4, mono: true);
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · 青笺苔墨", 9.5f, Palette.Text4, mono: true);
         ver.SetPadding(0, UiKit.Dp(5), 0, 0);
         foot.AddView(ver);
         _sidebar.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -715,7 +715,7 @@ public partial class MainActivity
         _drawerStatusText.SetSingleLine(true);
         statusLine.AddView(_drawerStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         foot.AddView(statusLine);
-        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · Aurora Daymark", 9.5f, Palette.Text4, mono: true);
+        var ver = UiKit.Text(this, $"v{CurrentVersionName()} · 青笺苔墨", 9.5f, Palette.Text4, mono: true);
         ver.SetPadding(0, UiKit.Dp(5), 0, 0);
         foot.AddView(ver);
         _drawer.AddView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -953,7 +953,9 @@ public partial class MainActivity
     {
         if (_appbar == null)
             return;
-        _appbar.Visibility = _layoutMode == ShellLayout.Compact ? ViewStates.Visible : ViewStates.Gone;
+        // v2.1：手机页头已经进入各页内容（衬线大标题 + 动作），不再在系统栏下重复一条通用 56dp 顶栏。
+        // 保留这个视图与隐藏状态更新以兼容状态查询和桌面布局，不占用任何垂直空间。
+        _appbar.Visibility = ViewStates.Gone;
         _appbarTitleRow.RemoveAllViews();
         var community = CommunityForPage(_page);
         if (community.HasValue)
@@ -1064,90 +1066,96 @@ public partial class MainActivity
         _aurora.WorkPaused = _lowRamDevice || _memoryPressure || IsBusy || _infoLoading || _battleLoading;
     }
 
+    /// <summary>
+    /// 手机底部的五栏纸质托盘：总览 / 卡池 / 抽卡记录 / 签到记录 / 设置。
+    /// 导航始终可见于 compact；选中项以深青图标、文字与短横双重标识，不只靠颜色。
+    /// 旧版随页面变化的操作 dock 已由各页内联页头动作取代；平板仍用侧栏/轨道，不显示此栏。
+    /// </summary>
     private void UpdateDock()
     {
         if (_dock == null || _mainColumn == null)
             return;
-        var community = _pageCommunity;
-        var isScope = _page == AppPage.Overview || community.HasValue;
-        var scopeCount = community.HasValue
-            ? _profile.Accounts.Count(a => a.Community == community.Value)
-            : _profile.Accounts.Count;
-        var show = _layoutMode == ShellLayout.Compact && isScope && scopeCount > 0
-                   && _modalOverlay.Visibility != ViewStates.Visible;
-
+        var show = _layoutMode == ShellLayout.Compact && _modalOverlay.Visibility != ViewStates.Visible;
         _dock.Visibility = show ? ViewStates.Visible : ViewStates.Gone;
         _dock.RemoveAllViews();
         if (!show)
             return;
 
-        var divider = new View(this);
-        divider.SetBackgroundColor(Palette.Line);
-        _dock.AddView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, UiKit.Dp(1))));
+        _dock.SetBackgroundColor(Color.Transparent);
+        _dock.SetPadding(UiKit.Dp(12), UiKit.Dp(5), UiKit.Dp(12), UiKit.Dp(8));
+        var paper = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        paper.SetGravity(GravityFlags.CenterVertical);
+        paper.SetPadding(UiKit.Dp(3), UiKit.Dp(5), UiKit.Dp(3), UiKit.Dp(4));
+        paper.Background = UiKit.RoundRect(Palette.Surface, 30, Palette.LineStrong, 1);
+        if (Palette.IsLight) paper.Elevation = UiKit.Dpf(6);
+        paper.ClipToOutline = false;
 
-        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.SetGravity(GravityFlags.CenterVertical);
-        row.SetPadding(UiKit.Dp(16), UiKit.Dp(9), UiKit.Dp(16), UiKit.Dp(11));
-
-        View secondary;
-        if (_running)
-            secondary = BuildDockIconButton(Resource.Drawable.ic_stop, Palette.Danger, StopCheckin, "停止签到");
-        else if (_page == AppPage.Overview)
-            secondary = BuildDockIconButton(Resource.Drawable.ic_refresh, Palette.Text, () => _ = ValidateAllAsync(), "刷新登录状态");
-        else
-            secondary = BuildDockIconButton(Resource.Drawable.ic_plus, Palette.Text,
-                () => ShowAddMethodDialog(community!.Value, null), "添加账号");
-        secondary.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { RightMargin = UiKit.Dp(8) };
-        row.AddView(secondary);
-
-        string label;
-        int icon;
-        Action onClick;
-        if (_page == AppPage.Overview)
+        var tabs = new (AppPage Page, int Icon, string Label)[]
         {
-            var allDone = AreAllSelectedGamesCompletedToday();
-            label = allDone ? "重新签到" : "全部签到";
-            icon = Resource.Drawable.ic_checkin_all;
-            onClick = () => _ = CheckinAllAsync();
-        }
-        else
-        {
-            label = "签到本社区";
-            icon = Resource.Drawable.ic_checkin;
-            onClick = () => { if (community.HasValue) _ = CheckinCommunityAsync(community.Value); };
-        }
-
-        var primary = new AuroraButton(this, label, icon, ButtonKind.Primary);
-        primary.LayoutParameters = new LinearLayout.LayoutParams(0, UiKit.Dp(48), 1f);
-        if (_running)
-        {
-            primary.SetLoading(true, _stopping ? "停止中…" : "签到中…");
-        }
-        else
-        {
-            primary.Click += (_, _) => onClick();
-        }
-
-        row.AddView(primary);
-        _dock.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-    }
-
-    private View BuildDockIconButton(int iconRes, Color tint, Action onClick, string description)
-    {
-        var box = new FrameLayout(this);
-        box.Clickable = true;
-        box.Focusable = true;
-        box.ContentDescription = description;
-        box.Background = UiKit.Ripple(UiKit.RoundRect(Palette.Surface, 12, Palette.LineStrong, 1), Palette.InkAlpha(24), 12);
-        var icon = UiKit.Icon(this, iconRes, 22, tint);
-        box.AddView(icon, new FrameLayout.LayoutParams(UiKit.Dp(22), UiKit.Dp(22)) { Gravity = GravityFlags.Center });
-        box.Click += (_, _) =>
-        {
-            UiKit.Haptic(box);
-            onClick();
+            (AppPage.Overview, Resource.Drawable.ic_overview, "总览"),
+            (AppPage.Banners, Resource.Drawable.ic_banner, "卡池"),
+            (AppPage.Gacha, Resource.Drawable.ic_gacha, "抽卡记录"),
+            (AppPage.Records, Resource.Drawable.ic_history, "签到记录"),
+            (AppPage.Settings, Resource.Drawable.ic_settings, "设置"),
         };
-        return box;
+        foreach (var tab in tabs)
+        {
+            var active = _page == tab.Page || (tab.Page == AppPage.Overview && _pageCommunity.HasValue);
+            var item = BuildBottomNavItem(tab.Page, tab.Icon, tab.Label, active);
+            paper.AddView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        }
+        _dock.AddView(paper, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
     }
+
+    /// <summary>一个底部导航目标：至少 56dp 高；图标套淡青叶形底，活动态另有实心下标和粗体文字。</summary>
+    private View BuildBottomNavItem(AppPage page, int iconRes, string label, bool active)
+    {
+        var item = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        item.SetGravity(GravityFlags.CenterHorizontal);
+        item.SetMinimumHeight(UiKit.Dp(54));
+        item.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(3));
+        item.Clickable = true;
+        item.Focusable = true;
+        item.ContentDescription = active ? label + "，当前页面" : label;
+        item.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 18), Palette.InkAlpha(16), 18);
+
+        var well = new FrameLayout(this);
+        well.Background = active
+            ? UiKit.RoundRect(Palette.AccentSoft, 999, Palette.AccentTint(56), 1)
+            : UiKit.RoundRect(Color.Transparent, 999);
+        var iconTone = active ? Palette.Accent : Palette.Text3;
+        var glyph = UiKit.Icon(this, iconRes, 21, iconTone);
+        well.AddView(glyph, new FrameLayout.LayoutParams(UiKit.Dp(21), UiKit.Dp(21)) { Gravity = GravityFlags.Center });
+        item.AddView(well, new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(28)));
+
+        var caption = UiKit.Text(this, label, 10.5f, active ? Palette.Accent : Palette.Text3, bold: active);
+        caption.Gravity = GravityFlags.CenterHorizontal;
+        caption.SetPadding(0, UiKit.Dp(3), 0, 0);
+        item.AddView(caption, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        var indicator = new View(this);
+        indicator.Background = UiKit.RoundRect(active ? Palette.Accent : Color.Transparent, 999);
+        item.AddView(indicator, new LinearLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(3)) { TopMargin = UiKit.Dp(3) });
+
+        item.Click += (_, _) =>
+        {
+            UiKit.Haptic(item);
+            var wasOpen = _drawerOpen;
+            if (_drawerOpen)
+                CloseDrawerImmediate();
+            if (_page == page)
+            {
+                // 再点当前“总览”可打开全部功能抽屉，解决社区等次级目的地不只靠手势发现的问题。
+                if (page == AppPage.Overview && !wasOpen)
+                    OpenDrawer();
+                return;
+            }
+            SelectPage(page);
+        };
+        return item;
+    }
+
+
 
     // ---------------- 校验慢网 / 离线 ----------------
 

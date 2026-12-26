@@ -3,98 +3,96 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="CheckinHub Android 2.0.01 官方下载（versionCode 33）：原神、星铁、绝区零、鸣潮出金记录改用519枚随包官方角色/武器美术；星铁同时开放的不同角色跃迁拆回各自单名卡池；进度条只发布待确认设计方案，未改进度代码。附 APK 大小、SHA-256、完整性清单及网络获取记录办法调研。" />
-  <title>CheckinHub 2.0.01 · 官方出金图标、星铁卡池名修复与 Android 下载</title>
+  <meta name="description" content="CheckinHub Android 3.0 青笺苔墨官方下载（versionCode 34）：暖米纸水彩视觉、页内衬线标题、手机五栏导航、真实今日日签进度环、官方游戏图书签与月度竖柱。附 APK 大小、SHA-256、完整性清单与签名。" />
+  <title>CheckinHub 3.0 · 青笺苔墨、五栏导航与 Android 下载</title>
   <style>
-    /* CheckinHub 2.0.01 · warm paper / pine ink / one cinnabar accent. Flat fills only. */
-    :root { --paper: #ede5d5; --sheet: #f7f0e1; --ink: #143d35; --body: #293f37; --muted: #465c53; --line: #b9ad96; --cinnabar: #a23d28; --wash: #f3dfce; --notice: #6b2d1c; }
+    :root { --paper: #F4EFE4; --sheet: #FFFDF8; --ink: #1E302B; --muted: #405C54; --teal: #0E6F65; --line: #b7c5ad; --wash: #e3eee5; --gold: #8C5E1A; }
     * { box-sizing: border-box; } html { scroll-behavior: smooth; }
-    body { margin: 0; background: var(--paper); color: var(--body); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.72; }
-    a { color: var(--cinnabar); text-underline-offset: 3px; text-decoration-thickness: 1px; } a:hover { color: var(--ink); }
-    .wrap { max-width: 920px; margin: 0 auto; padding: 28px 22px 60px; }
-    header.hero { padding: 24px 0 8px; border-bottom: 2px solid var(--ink); }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.72; }
+    a { color: var(--teal); text-underline-offset: 3px; text-decoration-thickness: 1px; } a:hover { color: var(--gold); }
+    .wrap { max-width: 940px; margin: 0 auto; padding: 28px 22px 60px; }
+    header.hero { padding: 24px 0 12px; border-bottom: 2px solid var(--teal); }
     .brand { display: flex; align-items: center; gap: 16px; }
-    .logo { width: 58px; height: 58px; border-radius: 12px; flex: none; display: block; }
-    h1 { font-family: Georgia, "STZhongsong", "SimSun", serif; color: var(--ink); font-size: 30px; line-height: 1.25; margin: 0; letter-spacing: .015em; }
+    .logo { width: 58px; height: 58px; border-radius: 15px; flex: none; display: block; }
+    h1 { font-family: Georgia, "STZhongsong", "SimSun", serif; color: var(--ink); font-size: 31px; line-height: 1.25; margin: 0; letter-spacing: .015em; }
     .sub { color: var(--muted); font-size: 13.5px; margin: 7px 0 0; }
-    .badge-row { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 18px; font-size: 12px; color: var(--muted); }
-    .badge { padding: 3px 0; border-bottom: 1px solid var(--line); } .badge.ok { color: var(--ink); font-weight: 700; border-color: var(--ink); }
-    .warning { margin: 22px 0 0; padding: 14px 18px; border-left: 3px solid var(--cinnabar); background: var(--wash); color: var(--notice); font-size: 14px; } .warning strong { color: var(--notice); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 18px; font-size: 12px; color: var(--muted); }
+    .badge { padding: 3px 0; border-bottom: 1px solid var(--line); } .badge.ok { color: var(--teal); font-weight: 700; border-color: var(--teal); }
+    .notice { margin: 22px 0 0; padding: 14px 18px; border-left: 3px solid var(--teal); background: var(--wash); color: var(--ink); font-size: 14px; border-radius: 0 12px 12px 0; }
     .grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 22px; margin-top: 26px; align-items: start; }
-    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-    .section-title { font-family: Georgia, "STZhongsong", "SimSun", serif; color: var(--ink); font-size: 23px; line-height: 1.4; margin: 34px 0 12px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
-    .card { background: var(--sheet); border-top: 3px solid var(--ink); padding: 20px 22px; } .card h2 { color: var(--ink); font-size: 15px; margin: 0 0 13px; letter-spacing: .04em; }
-    .kv { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; font-size: 13.5px; } .kv dt { color: var(--muted); margin: 0; } .kv dd { margin: 0; word-break: break-all; }
+    @media (max-width: 760px) { .grid, .two-col { grid-template-columns: 1fr; } .brand { align-items: flex-start; } }
+    .section-title { font-family: Georgia, "STZhongsong", "SimSun", serif; color: var(--ink); font-size: 24px; line-height: 1.4; margin: 34px 0 12px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+    .card { background: var(--sheet); border: 1px solid #dbe1d2; border-radius: 18px; padding: 20px 22px; box-shadow: 0 2px 9px rgba(56,65,52,.07); } .card h2 { color: var(--teal); font-size: 15px; margin: 0 0 13px; letter-spacing: .04em; }
+    .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; font-size: 13.5px; } .kv dt { color: var(--muted); margin: 0; } .kv dd { margin: 0; word-break: break-all; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
-    .btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 18px; padding: 13px 16px; border-radius: 3px; background: var(--ink); color: #fbf4e5; font-weight: 700; text-decoration: none; font-size: 15px; border: 1px solid var(--ink); } .btn:hover { background: #214f45; color: #fffaf0; }
-    .btn.secondary { background: transparent; color: var(--ink); font-weight: 600; padding: 10px 14px; font-size: 13px; margin-top: 9px; } .btn.secondary:hover { background: var(--sheet); color: var(--cinnabar); }
+    .btn { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 18px; padding: 13px 16px; border-radius: 14px; background: var(--teal); color: #fff; font-weight: 700; text-decoration: none; font-size: 15px; border: 1px solid var(--teal); } .btn:hover { background: #0a5c54; color: #fff; }
+    .btn.secondary { background: #FFFDF8; color: var(--teal); font-weight: 600; padding: 10px 14px; font-size: 13px; margin-top: 9px; border-color: var(--line); } .btn.secondary:hover { background: var(--wash); color: var(--teal); }
     .hint { color: var(--muted); font-size: 12.5px; margin: 11px 0 0; }
-    .steps { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); counter-reset: step; } .steps li { position: relative; padding: 15px 12px 15px 44px; border-bottom: 1px solid var(--line); font-size: 14px; } .steps li::before { counter-increment: step; content: counter(step, decimal-leading-zero); position: absolute; left: 2px; top: 16px; color: var(--cinnabar); font: 700 12px Consolas, monospace; } .steps strong { color: var(--ink); }
-    ul.notes { margin: 2px 0 0; padding-left: 20px; font-size: 14px; } ul.notes li { margin: 9px 0; padding-left: 3px; } ul.notes li::marker { color: var(--cinnabar); } ul.notes strong { color: var(--ink); }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; } @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } }
-    .choice { border-top: 1px solid var(--ink); padding: 10px 0; } .choice h3 { color: var(--ink); margin: 0 0 4px; font-size: 14px; } .choice p { margin: 3px 0; color: var(--muted); font-size: 13px; }
-    .tag { font-size: 11px; color: var(--cinnabar); border: 1px solid var(--line); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
-    footer { margin-top: 36px; padding-top: 16px; border-top: 2px solid var(--ink); color: var(--muted); font-size: 12.5px; } footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
-    :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    .steps { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); counter-reset: step; } .steps li { position: relative; padding: 15px 12px 15px 44px; border-bottom: 1px solid var(--line); font-size: 14px; } .steps li::before { counter-increment: step; content: counter(step, decimal-leading-zero); position: absolute; left: 2px; top: 16px; color: var(--gold); font: 700 12px Consolas, monospace; } .steps strong { color: var(--teal); }
+    ul.notes { margin: 2px 0 0; padding-left: 20px; font-size: 14px; } ul.notes li { margin: 10px 0; padding-left: 3px; } ul.notes li::marker { color: var(--gold); } ul.notes strong { color: var(--teal); }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; }
+    .choice { border-top: 1px solid var(--line); padding: 10px 0; } .choice h3 { color: var(--teal); margin: 0 0 4px; font-size: 14px; } .choice p { margin: 3px 0; color: var(--muted); font-size: 13px; }
+    .tag { font-size: 11px; color: var(--gold); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; margin-left: 4px; white-space: nowrap; }
+    .preview { display: block; width: 100%; max-width: 360px; height: auto; margin: 14px auto 6px; border-radius: 18px; border: 1px solid var(--line); }
+    .caption { text-align: center; color: var(--muted); font-size: 12px; }
+    footer { margin-top: 36px; padding-top: 16px; border-top: 2px solid var(--teal); color: var(--muted); font-size: 12.5px; } footer .links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+    :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header class="hero">
     <div class="brand">
-      <svg class="logo" viewBox="0 0 108 108" aria-hidden="true"><title>CheckinHub 双签落印</title><rect x="8" y="8" width="92" height="92" rx="23" fill="#F3E9D7"/><rect x="20.2" y="26.5" width="55" height="55" rx="12.5" fill="#C84B31" transform="rotate(45 47.7 54)"/><rect x="36.4" y="28" width="52" height="52" rx="11.5" fill="#143D35" transform="rotate(45 62.4 54)"/><path d="M 48.8,54.9 L 57.8,64 L 75.6,43.8" fill="none" stroke="#F3E9D7" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <div><h1>CheckinHub Android 2.0.01</h1><p class="sub">出金记录显示官方角色 / 武器美术 · 星铁同时开放的不同跃迁各归其名 · 进度条只出方案等你确认 · Gitee 国内主源</p></div>
+      <svg class="logo" viewBox="0 0 108 108" aria-hidden="true"><title>CheckinHub 双签落印</title><rect x="8" y="8" width="92" height="92" rx="23" fill="#E7EFE5"/><rect x="20.2" y="26.5" width="55" height="55" rx="12.5" fill="#C6A35D" transform="rotate(45 47.7 54)"/><rect x="36.4" y="28" width="52" height="52" rx="11.5" fill="#0E6F65" transform="rotate(45 62.4 54)"/><path d="M 48.8,54.9 L 57.8,64 L 75.6,43.8" fill="none" stroke="#FFFDF8" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><h1>CheckinHub Android 3.0</h1><p class="sub">青笺苔墨 · 暖米纸与深青墨 · 官方图书签与真实日签环 · Gitee 国内主源</p></div>
     </div>
-    <div class="badge-row"><span class="badge ok">当前版本 2.0.01（versionCode 33）</span><span class="badge">应用内更新：Gitee 主源 · GitHub 备用</span><span class="badge">CN=CheckinHub 自用正式签名</span><span class="badge">minSdk 24 / targetSdk 36</span></div>
-    <div class="warning"><strong>本版是小改 / 修订，按仓库规则记 +0.01：v2.0 → v2.0.01，versionCode 32 → 33。</strong> 做的是抽卡记录可用性修复：519 枚最高稀有度官方角色/武器美术随包离线显示；星铁同档但同时开放的两个不同角色跃迁不再挤成一个双名标题。<strong>进度条只发布待确认方案，一行相关 UI 代码都没改。</strong> 仍与 v2.0 同包名、同一把正式证书，可覆盖并保留本机数据；无真机，最终观感与安装成功路径待你实机验收。</div>
+    <div class="badge-row"><span class="badge ok">当前版本 3.0（versionCode 34）</span><span class="badge">大改 / 里程碑：主版本 +1</span><span class="badge">CN=CheckinHub 同一正式签名</span><span class="badge">minSdk 24 / targetSdk 36</span></div>
+    <div class="notice"><strong>本版是跨模块视觉语言与手机导航换代：v2.0.01 → v3.0，versionCode 33 → 34。</strong> 参考你给的三张结构图，做了 <strong>青笺苔墨</strong>：暖米纸、深青墨与低饱和植物色；手机用页内衬线标题＋常驻五栏底部导航；今日日签改为真实落定环与七日节奏；抽卡用水彩书签、柔和指标卡与月柱；设置锚点有当前态。<strong>官方游戏图标、519 枚角色/武器出金美术与其余语义图标沿用，不重绘。</strong> 功能、数据与安全边界未变；无机真机/模拟器，最终栅格化和覆盖安装仍待设备验收。</div>
   </header>
   <div class="grid">
     <section class="card">
       <h2>下载安装包</h2>
-      <dl class="kv"><dt>文件名</dt><dd class="mono">CheckinHub-2.0.01.apk</dd><dt>版本</dt><dd>2.0.01（versionCode 33）</dd><dt>大小</dt><dd>22,590,173 字节（约 21.54 MiB）</dd><dt>适用系统</dt><dd>Android 7.0 及以上（minSdk 24）</dd><dt>相对 v2.0</dt><dd>+4,420,055 字节：519 枚官方美术资产 4,276,254 字节，其余为构建差异</dd></dl>
-      <a class="btn" href="https://gitee.com/whyatt/checkin-hub/releases/download/v2.0.01/CheckinHub-2.0.01.apk" rel="noopener">Gitee 国内主源下载 CheckinHub-2.0.01.apk</a>
+      <dl class="kv"><dt>文件名</dt><dd class="mono">CheckinHub-3.0.apk</dd><dt>版本</dt><dd>3.0（versionCode 34）</dd><dt>大小</dt><dd>22,647,517 字节（约 21.60 MiB）</dd><dt>适用系统</dt><dd>Android 7.0 及以上（minSdk 24）</dd><dt>相对 v2.0.01</dt><dd>+57,344 字节；官方美术保持原样，主要是 UI 代码与本机渲染差异</dd></dl>
+      <a class="btn" href="https://gitee.com/whyatt/checkin-hub/releases/download/v3.0/CheckinHub-3.0.apk" rel="noopener">Gitee 国内主源下载 CheckinHub-3.0.apk</a>
       <a class="btn secondary" href="https://gitee.com/whyatt/checkin-hub/releases" rel="noopener">打开 Gitee 发行版页面</a>
-      <p class="hint">主源 <a href="https://gitee.com/whyatt/checkin-hub/releases">gitee.com/whyatt/checkin-hub/releases</a>；<a href="https://github.com/Read-More-Books/CheckinHub/releases/tag/v2.0.01">GitHub 备用镜像 v2.0.01</a>。v2.0 及以上可在应用内检查更新（33 严格大于 32）；v1.4 已撤回，v1.3/v1.4 的旧更新代码无完整性门禁，请从本页手动下载当前版。若按钮暂时 404，请以发行版页面实际状态为准；不要从聊天群或网盘拿安装包。</p>
+      <p class="hint">主源 <a href="https://gitee.com/whyatt/checkin-hub/releases">gitee.com/whyatt/checkin-hub/releases</a>；<a href="https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.0">GitHub 备用镜像 v3.0</a>。v2.0 及以上可在应用内检查更新（34 严格大于 33）；v1.4 已撤回，v1.3/v1.4 的旧更新代码无完整性门禁，请从本页手动下载当前版。若按钮暂时 404，请以发行版页面实际状态为准；不要从聊天群或网盘拿安装包。</p>
     </section>
     <section class="card">
       <h2>校验信息</h2>
-      <dl class="kv"><dt>APK SHA-256</dt><dd class="mono">d8936b2e3551b67948d9f0aee8c52cef15c579f5bef6af7bbf6a9f4ea32883d7</dd><dt>清单 SHA-256</dt><dd class="mono">b127323d8749a964cc2039d5dfbd7690c7dc3c4304daec0a24520c53c6c3e37b</dd><dt>签名证书</dt><dd class="mono">7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4</dd><dt>完整性清单</dt><dd><a href="https://gitee.com/whyatt/checkin-hub/releases/download/v2.0.01/CheckinHub-update.json">CheckinHub-update.json</a>：schema 1 / 2.0.01 / v2.0.01 / 33，大小与 SHA-256 均绑定本 APK。</dd></dl>
-      <p class="hint">桌面验证：apksigner <strong>Verifies</strong>，v2/v3 true，同一正式证书；zipalign 4 字节校验通过；aapt2 versionCode 33 / versionName 2.0.01。离线 154 项测试通过，Android Release 0 errors / 113 warnings。未真机验证。</p>
+      <dl class="kv"><dt>APK SHA-256</dt><dd class="mono">796187b2be18cd08f9b24c5f16542bb52738511bcfa106da53f0b399bed28c63</dd><dt>清单 SHA-256</dt><dd class="mono">5d2fcc5f21c5d5181397abac8ff4fdc8cbe9adb97f63a4803dc4613dcb8d8df0</dd><dt>签名证书</dt><dd class="mono">7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4</dd><dt>完整性清单</dt><dd><a href="https://gitee.com/whyatt/checkin-hub/releases/download/v3.0/CheckinHub-update.json">CheckinHub-update.json</a>：schema 1 / 3.0 / v3.0 / 34，216 bytes，大小与 SHA-256 均绑定本 APK。</dd></dl>
+      <p class="hint">桌面验证：apksigner <strong>Verifies</strong>，v2/v3 true，同一正式证书；zipalign 4 字节校验通过；aapt2 versionCode 34 / versionName 3.0。离线 160 项测试通过，Android Release 0 errors / 113 warnings。未真机验收。</p>
     </section>
   </div>
-  <h2 class="section-title">2.0.01 改了什么</h2>
+  <h2 class="section-title">3.0 改了什么</h2>
   <ul class="notes">
-    <li><strong>出金角色 / 武器终于用官方美术：</strong>「最近出金」用 44dp 彩色官方原图；卡池内最近出金也从 14dp 单色通用符号换成 24dp 官方缩略图。覆盖原神、星铁、绝区零、鸣潮共 <strong>519 枚</strong>最高稀有度物品（角色/代理人/共鸣者 262，武器/光锥/音擎 257），全部来自米哈游官方 Wiki 与库街区官方 Wiki，最长边 160px 的 WebP 随 APK 离线打包，不热链、不联网加载、不重绘。名字精确匹配并兼容官方别名、空白和间隔号；三四星、未知名称、解码失败仍显示原通用类别符号，不冒充。详见<a href="docs/THIRD_PARTY_NOTICES.md">来源、权利归属与逐游戏清单</a>。</li>
-    <li><strong>游戏相关位置先用游戏自己的图标：</strong>抽卡游戏切换、导入标题、分析概览头使用已随包的官方游戏图标；四枚手绘近似游戏标记从项目删除，不再以自绘符号充当官方游戏标识。v2.0 通用语义图标保留 43 枚（仍是 Phosphor 上游；历史 47 枚的换代说明只代表 v2.0）。</li>
-    <li><strong>星铁「深海勿扰 / 芳华绝耀」为什么不是一个池的别名：</strong>它们是同时开放、各自有独立跃迁名与官方图的角色活动跃迁。官方日历接口把同档期的角色池合并在一条 Label，v2.0 的补图去重保留了合并标题。v2.0.01 只在每个名字都能匹配到当期官方 Wiki 单池且图在官方域时才拆成各自单名卡；各用对应官方首图与各自起止时间。匹配不全保留原样，不猜图；光锥池、常驻、复映和重复刷新边界不变。</li>
-    <li><strong>进度条：只有方案，等你选。</strong>已确认的问题：一条 5dp 连续色条把「完成几次」「还剩几次」「奖励能否领」混成一种长度信号。下图是<strong>合成设计示意，不是手机截图，也未合入 APK</strong>。推荐 A 分段打卡轨；也给出 B 渐变计量条和 C 环形计数器。</li>
-    <li><strong>抽卡记录获取的网络调研已落盘：</strong>星铁最可复制的是 PC 社区工具读取官方日志后导出 UIGF v4.1 文件，本 App 已有导入；安卓可研究 HoYoGet Next 的云星铁/ADB 捕获临时链接后粘入已有输入。鸣潮有新日志工具可取出唤取链接（convene-import）或独立分析（GoneTone）。<strong>都是社区工具，未在本机实跑；没有把星铁/鸣潮包装成已实现原生长期直读。</strong>详见<a href="docs/android-gacha-acquisition-research-2.0.01.md">有来源、日期与证据等级的调研</a>。</li>
+    <li><strong>新纸面：青笺苔墨。</strong>浅色改为暖米纸 <span class="mono">#F4EFE4</span>、象牙卡 <span class="mono">#FFFDF8</span>、深森林墨字与深青主色 <span class="mono">#0E6F65</span>；烟蓝/藕紫/赭金/陶红作低饱和状态色。深浅主题共用新控件：圆角18纸卡、轻投影（仅浅色）、深青实心圆角主按钮、系统衬线页标题。背景是静态 Canvas 水彩晕染、纸纤维与叶枝，无新增位图、网络或动画。小字对比度逐对实测，四级浅色墨在纸面最低 4.71:1。</li>
+    <li><strong>手机五栏导航。</strong>不再是旧通用顶栏＋随页面变化的操作 dock；每页在自己滚动内容里有衬线大标题、圆菜单钮、状态小点和动作。底部圆角象牙纸托盘固定：<strong>总览 / 卡池 / 抽卡记录 / 签到记录 / 设置</strong>，选中态有淡青图标底、深青字与短横及无障碍当前项描述。总览再点一次或页头圆钮打开抽屉，社区等次级目的地仍可达；平板保留侧栏。</li>
+    <li><strong>今日日签 hero。</strong>放回总览最前并用一张280dp大卡讲清楚：右侧大环显示真实 <span class="mono">Settled/Total</span> 与百分比，左侧同等强调落定数与日期纸签，底部是真实自然周七天的日期、周几、状态。已完成/未完成/签到中/待签到/无记录/未到均有文字与形态，未来不伪造完成，数字与环同帧更新。接入原有落定日印与低动效回退。<strong>范围是签到总览汇总环；原神每日委托等任务明细进度条没有改。</strong></li>
+    <li><strong>抽卡记录仍以官方图为主。</strong>四枚纵向水彩书签依次苔绿、烟蓝、藕紫、胭脂粉，主体是46dp随包官方游戏图标；导入44dp、概览62dp也不变。最近出金仍是官方彩色角色/武器原图（44dp、池内24dp）与诚实通用兜底；仅把行改成独立暖纸卡、统计六格改成柔和浅染纸卡。月度默认用真实 Total/Max 的竖向圆角渐变柱，零值不画假柱，柱顶抽数、柱下★出金数；超过6个月的展开沿用原横向明细。</li>
+    <li><strong>设置分类有当前态。</strong>锚点由等白胶囊改为选中深青实心反色、未选暖纸细描边；点击立刻选中并滚动到分组。其余设置分组、开关、日志、账号、签到与更新逻辑不变。</li>
+    <li><strong>沿用官方资产。</strong>519 枚最高稀有度角色/武器 WebP、原神/星铁/绝区零/鸣潮官方游戏图标、43 枚圆角通用语义图标全部保留，不把官方图重绘成单色 emblem。来源与权利归属见<a href="docs/THIRD_PARTY_NOTICES.md">第三方与官方资产说明</a>。</li>
   </ul>
-  <h2 class="section-title">进度条方向：只出方案，确认前不动代码</h2>
-  <div class="two-col">
-    <div class="choice"><h3>A · 分段打卡轨 <span class="tag">推荐</span></h3><p>每日委托 4 项就是 4 个等权圆角格：完成填满并带勾，右侧 3 / 4；满格未领与已领取有不同终态。大总数自动退回连续轨道。</p></div>
-    <div class="choice"><h3>B · 渐变计量条</h3><p>改动最保守：加厚到约 12dp 的连续渐变条、数字胶囊、100% 奖励终点，仍适用任意分母。</p></div>
-    <div class="choice"><h3>C · 环形计数器</h3><p>最紧凑：左侧用 56dp 圆环装 3/4，释放横向空间；混排时不如横向条易于扫视。</p></div>
-    <div class="choice"><h3>共同底线</h3><p>只表达接口已有事实，不伪造任务名、里程碑或奖励；剩余次数不画成已完成；不只靠颜色，不只引进度条代码。</p></div>
-  </div>
-  <p class="hint"><a href="docs/design/progress-v2.0.01/proposal.png"><img src="docs/design/progress-v2.0.01/proposal.png" alt="进度条三条方向的合成设计对比板：A 分段打卡轨、B 渐变计量条、C 环形计数器" style="display:block;max-width:100%;height:auto;margin-top:14px;border:1px solid var(--line);border-radius:10px" loading="lazy" /></a><a href="docs/progress-indicator-proposal-v2.0.01.md">阅读完整规格与状态走查</a>，确认方向（A / B / C 或组合）后才实施。</p>
+  <h2 class="section-title">青笺苔墨 · 总览合成预览</h2>
+  <p class="hint">按实现的色值、尺寸与官方随包社区图标合成，用来传达层级与配色；<strong>是设计示意，不是手机截图，不是真机验收。</strong>示例账号、日期与12/16数值不是用户数据。实际页面还可能因字体/密度/设备主题而不同。</p>
+  <a href="docs/design/mossletter-v3.0/preview-overview.png"><img class="preview" src="docs/design/mossletter-v3.0/preview-overview.png" alt="青笺苔墨总览合成设计预览：衬线签到总览标题、深青全部签到按钮、280dp今日日签大环与七日节奏、官方社区图标账号卡、五栏象牙纸底部导航" loading="lazy" /></a>
+  <p class="caption">阅读 <a href="docs/mossletter-ui-design-v3.0.md">完整设计规范与状态表</a> · <a href="docs/release-notes-3.0.md">v3.0 发布说明与验证</a></p>
   <h2 class="section-title">四步安装说明</h2>
   <ol class="steps">
-    <li><strong>先核对来源与版本。</strong>用手机浏览器打开本页或 <a href="https://gitee.com/whyatt/checkin-hub/releases">Gitee 发行版</a>，选 <span class="mono">CheckinHub-2.0.01.apk</span>；确认版本 2.0.01 / versionCode 33、大小与 SHA-256。</li>
+    <li><strong>先核对来源与版本。</strong>用手机浏览器打开本页或 <a href="https://gitee.com/whyatt/checkin-hub/releases">Gitee 发行版</a>，选 <span class="mono">CheckinHub-3.0.apk</span>；确认版本 3.0 / versionCode 34、大小与 SHA-256。</li>
     <li><strong>允许本次来源安装。</strong>在浏览器下载完成页或系统文件管理器中打开 APK；系统安装器若提示，只为本次来源开启“允许安装未知应用”。</li>
-    <li><strong>覆盖安装或首次安装。</strong>v2.0、v1.5 等同包名同正式证书版本可直接覆盖并保留本机数据；v1.4 已撤回，不要重装。从调试签名或更早签名时代来的包不能覆盖，需先自行备份可导出的数据；卸载会清本机私有数据（应用无云同步）。</li>
-    <li><strong>安装不成功时记录系统原话。</strong>“安装包已损坏 / 版本降级 / 签名不一致 / 解析出错”对应根因不同，请在设置诊断/发布渠道反馈系统原文；不要反复点安装或改签名。</li>
+    <li><strong>覆盖安装或首次安装。</strong>v2.0、v2.0.01、v1.5 等同包名同正式证书版本可直接覆盖并保留本机数据；v1.4 已撤回，不要重装。从调试签名或更早签名时代来的包不能覆盖，需先自行备份可导出的数据；卸载会清本机私有数据（应用无云同步）。</li>
+    <li><strong>安装不成功时记录系统原话。</strong>“安装包已损坏 / 版本降级 / 签名不一致 / 解析出错”对应根因不同，请在设置诊断/发布渠道反馈系统原文；不要反复点安装或改签名。详细大致路径见<a href="docs/android-install-guide.md">安装指引</a>。</li>
   </ol>
-  <h2 class="section-title">上一版与真实验证边界</h2>
+  <h2 class="section-title">上一版、调研与真实验证边界</h2>
   <ul class="notes">
-    <li><strong>v2.0 里程碑仍可查：</strong><a href="docs/release-notes-2.0.md">v2.0 发布说明</a>与<a href="docs/android-icon-system-v2.0.md">47 枚圆角双相图标系统</a>是当时交付的历史；v2.0.01 退役其中 4 个游戏标记，通用语义图标余 43 个。历史 APK、哈希、旧版本号与旧 tag 未被改写。</li>
-    <li><strong>本版发布时验证到什么程度：</strong>离线 <strong>154 passed / 0 failed</strong>；新资产 519/519 为可解码 WebP，在重新构建的 APK 内逐名存在且与资产目录一致；Release <strong>0 errors / 113 warnings</strong>；同签名 v2/v3、zipalign、aapt2 通过。v2.0 的 152 项测试全部保留并更新必要的版本基线，另加 Round14 的 2 组官方图鉴/离线显示回归。</li>
-    <li><strong>没有验证什么：</strong>当前环境无 Android 真机或模拟器，adb 设备为空；无法证明具体厂商 ROM 上的视觉效果、图片缩放质感、真实账号能读取全部记录或第三方获取工具可用。对比板是 Pillow 合成图，不是 Android 截图；网络调研里社区工具的操作结果以其作者说明为限。请把真机发现的问题连同系统原话反馈。</li>
+    <li><strong>上一版 v2.0.01：</strong><a href="docs/release-notes-2.0.01.md">官方出金美术、星铁双名池修复与获取调研</a>；<a href="docs/android-gacha-acquisition-research-2.0.01.md">抽卡记录网络复核</a>仍是最近可操作的社区路线记录，工具未在本机实跑。旧的三方向进度条提案与图仅留作历史，任务明细进度条仍未改。</li>
+    <li><strong>本版验证到什么程度：</strong>离线 <strong>160 passed / 0 failed</strong>；Release <strong>0 errors / 113 warnings</strong>；APK 22,647,517 bytes、SHA-256及清单如上；apksigner v2/v3同证书、zipalign -c 4、aapt2 versionCode34/versionName3.0通过；800个zip条目无 CRC 坏项、519个官方WebP仍在、旧四游戏手绘资源不存在。新增六组主题/导航/日签状态/抽卡/月柱/设置契约回归，原154项继续通过，版本基线更新为本版。</li>
+    <li><strong>没有验证什么：</strong>当前环境无 Android 真机或模拟器，无法证明具体厂商 ROM 上衬线回退、圆环/月柱栅格化、深浅主题最终观感或应用内升级→系统安装成功。预览是 Pillow 按参数合成图，不是安卓截屏。请把真机发现的问题连同系统原话反馈。</li>
   </ul>
   <footer>
-    <div>CheckinHub · 版本 2.0.01（versionCode 33） · 小改 / 修订 +0.01，沿用同一把正式签名证书。</div>
-    <div class="links"><a href="https://gitee.com/whyatt/checkin-hub">Gitee 仓库</a><a href="https://github.com/Read-More-Books/CheckinHub">GitHub 镜像</a><a href="docs/release-notes-2.0.01.md">2.0.01 发布说明</a><a href="docs/versioning.md">版本规则</a><a href="docs/THIRD_PARTY_NOTICES.md">第三方与官方资产说明</a><a href="docs/android-gacha-acquisition-research-2.0.01.md">抽卡获取调研</a></div>
-    <p>本页是静态页面，无外部脚本、字体或网络图片依赖。图标审阅图、进度方案板都是仓库内本地合成图，不是真机截图。</p>
+    <div>CheckinHub · 版本 3.0（versionCode 34） · 大改 / 里程碑 +1，沿用同一把正式签名证书。</div>
+    <div class="links"><a href="https://gitee.com/whyatt/checkin-hub">Gitee 仓库</a><a href="https://github.com/Read-More-Books/CheckinHub">GitHub 镜像</a><a href="docs/release-notes-3.0.md">3.0 发布说明</a><a href="docs/mossletter-ui-design-v3.0.md">青笺苔墨设计规范</a><a href="docs/versioning.md">版本规则</a><a href="docs/THIRD_PARTY_NOTICES.md">官方与第三方资产说明</a></div>
+    <p>本页是静态页面，无外部脚本、字体或网络图片依赖。总览预览是仓库内本地合成图，不是真机截图。</p>
   </footer>
 </div>
 </body>

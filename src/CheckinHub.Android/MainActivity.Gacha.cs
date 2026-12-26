@@ -47,11 +47,12 @@ public partial class MainActivity
 
     private Color GachaGameTone(string key) => key switch
     {
-        "genshin" => Palette.Amber,
-        "hsr" => Palette.Violet,
-        "zzz" => Palette.Coral,
-        "wuwa" => Palette.Accent,
-        _ => Palette.Violet,
+        // 参考四张水彩书签的色序：苔绿 / 烟蓝 / 藕紫 / 胭脂粉；仅作视觉着色，图仍是随包官方游戏图标。
+        "genshin" => Palette.Accent,
+        "hsr" => Palette.Info,
+        "zzz" => Palette.Violet,
+        "wuwa" => Palette.Coral,
+        _ => Palette.SageRose,
     };
 
     /// <summary>语义归类来自 Core 的可单测目录；UI 只把角色映射为冷蓝、武器族映射为暖金。</summary>
@@ -91,64 +92,61 @@ public partial class MainActivity
     /// <summary>四游戏一级切换。每项保留本机抽数作为预览，点击只切换页面，不会混合统计或改动记录。</summary>
     private View BuildGachaGameSelector()
     {
-        var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var wrap = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        wrap.SetGravity(GravityFlags.CenterVertical);
         var keys = GachaGameCatalog.GameKeys;
-        for (var start = 0; start < keys.Count; start += 2)
+        for (var index = 0; index < keys.Count; index++)
         {
-            var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            for (var offset = 0; offset < 2 && start + offset < keys.Count; offset++)
+            var key = keys[index];
+            var active = key == _gachaGame;
+            var tone = GachaGameTone(key);
+            var saved = _gachaService!.LoadLatestSummary(key)?.TotalPulls ?? 0;
+
+            // 四枚纵向水彩书签：官方彩色游戏图标是唯一主体，下面仅短名与本机记录数。
+            // 选中态加浓同色洗染、描边与底部短横，并同步无障碍当前项描述，不只靠颜色。
+            var tile = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            tile.SetGravity(GravityFlags.CenterHorizontal);
+            tile.SetMinimumHeight(UiKit.Dp(112));
+            tile.SetPadding(UiKit.Dp(3), UiKit.Dp(11), UiKit.Dp(3), UiKit.Dp(8));
+            tile.ContentDescription = $"{GachaShortGameName(key)}，{(saved > 0 ? saved.ToString("N0") + " 抽" : "暂无记录")}{(active ? "，当前选中" : string.Empty)}";
+            tile.Background = UiKit.Ripple(active
+                ? UiKit.RoundRect(Palette.Alpha(tone, 0.17f), 20, Palette.Alpha(tone, 0.64f), 1.6f)
+                : UiKit.RoundRect(Palette.Alpha(tone, 0.075f), 20, Palette.Alpha(tone, 0.23f), 1f), Palette.InkAlpha(18), 20);
+            tile.Clickable = true;
+            tile.Focusable = true;
+            tile.Enabled = !_gachaFetching;
+            tile.Alpha = _gachaFetching && !active ? 0.46f : 1f;
+
+            tile.AddView(new GameIconView(this, key, 46), new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));
+            var title = UiKit.Text(this, GachaShortGameName(key), 13.5f, active ? tone : Palette.Text, bold: active);
+            title.Gravity = GravityFlags.CenterHorizontal;
+            title.SetSingleLine(true);
+            tile.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(7) });
+            var count = UiKit.Text(this, saved > 0 ? $"{saved:N0} 抽" : "暂无记录", 9.5f, active ? tone : Palette.Text3, mono: saved > 0);
+            count.Gravity = GravityFlags.CenterHorizontal;
+            count.SetSingleLine(true);
+            tile.AddView(count, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
+            var underline = new View(this);
+            underline.Background = UiKit.RoundRect(active ? tone : Color.Transparent, 999);
+            tile.AddView(underline, new LinearLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(3)) { TopMargin = UiKit.Dp(5) });
+
+            tile.Click += (_, _) =>
             {
-                var key = keys[start + offset];
-                var active = key == _gachaGame;
-                var tone = GachaGameTone(key);
-                var saved = _gachaService!.LoadLatestSummary(key)?.TotalPulls ?? 0;
-                var tile = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-                tile.SetGravity(GravityFlags.CenterVertical);
-                tile.SetMinimumHeight(UiKit.Dp(64));
-                tile.SetPadding(UiKit.Dp(11), UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10));
-                tile.Background = UiKit.Ripple(active
-                    ? UiKit.RoundRect(Palette.Alpha(tone, 0.14f), 16, Palette.Alpha(tone, 0.62f), 1.5f)
-                    : UiKit.RoundRect(Palette.InputBg, 16, Palette.LineTint(28), 1f), Palette.InkAlpha(18), 16);
-                tile.Clickable = true;
-                tile.Focusable = true;
-                tile.Enabled = !_gachaFetching;
-                tile.Alpha = _gachaFetching && !active ? 0.46f : 1f;
-
-                tile.AddView(new GameIconView(this, key, 38), new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { RightMargin = UiKit.Dp(8) });
-
-                var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-                col.AddView(UiKit.Text(this, GachaShortGameName(key), 15.5f, active ? tone : Palette.Text, bold: true));
-                var count = UiKit.Text(this, saved > 0 ? $"{saved:N0} 抽" : "暂无记录", 10f, active ? tone : Palette.Text3, mono: saved > 0);
-                count.SetPadding(0, UiKit.Dp(3), 0, 0);
-                col.AddView(count);
-                tile.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-                if (active)
-                {
-                    var dot = new View(this);
-                    dot.Background = UiKit.RoundRect(tone, 999);
-                    tile.AddView(dot, new LinearLayout.LayoutParams(UiKit.Dp(6), UiKit.Dp(6)) { RightMargin = UiKit.Dp(1) });
-                }
-
-                tile.Click += (_, _) =>
-                {
-                    if (_gachaFetching || _gachaGame == key) return;
-                    UiKit.Haptic(tile);
-                    _gachaGame = key;
-                    _gachaLinkInput = string.Empty;
-                    _gachaShowLinkImport = false;
-                    _gachaMessage = string.Empty;
-                    _gachaMessageError = false;
-                    _gachaShowAllGold = false;
-                    _gachaShowAllMonths = false;
-                    _gachaProgressText = string.Empty;
-                    RenderPage();
-                };
-                var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
-                if (offset > 0) lp.LeftMargin = UiKit.Dp(8);
-                row.AddView(tile, lp);
-            }
-            if (start > 0) row.SetPadding(0, UiKit.Dp(8), 0, 0);
-            wrap.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                if (_gachaFetching || _gachaGame == key) return;
+                UiKit.Haptic(tile);
+                _gachaGame = key;
+                _gachaLinkInput = string.Empty;
+                _gachaShowLinkImport = false;
+                _gachaMessage = string.Empty;
+                _gachaMessageError = false;
+                _gachaShowAllGold = false;
+                _gachaShowAllMonths = false;
+                _gachaProgressText = string.Empty;
+                RenderPage();
+            };
+            var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
+            if (index > 0) lp.LeftMargin = UiKit.Dp(6);
+            wrap.AddView(tile, lp);
         }
         return wrap;
     }
@@ -313,17 +311,22 @@ public partial class MainActivity
     {
         var tile = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         tile.SetGravity(GravityFlags.CenterVertical);
-        tile.SetPadding(UiKit.Dp(10), UiKit.Dp(11), UiKit.Dp(9), UiKit.Dp(11));
-        tile.Background = UiKit.RoundRect(Palette.InkAlpha(5), 14, Palette.LineTint(22), 1);
+        tile.SetPadding(UiKit.Dp(10), UiKit.Dp(12), UiKit.Dp(8), UiKit.Dp(12));
+        tile.Background = UiKit.RoundRect(Palette.Alpha(tint, 0.085f), 16, Palette.Alpha(tint, 0.20f), 1);
         var badge = new FrameLayout(this);
-        badge.Background = UiKit.RoundRect(Palette.Alpha(tint, 0.13f), 10);
-        badge.AddView(UiKit.Icon(this, iconRes, 18, tint),
-            new FrameLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { Gravity = GravityFlags.Center });
-        tile.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34)) { RightMargin = UiKit.Dp(9) });
+        badge.Background = UiKit.RoundRect(Palette.Alpha(tint, 0.15f), 12, Palette.Alpha(tint, 0.23f), 1);
+        badge.AddView(UiKit.Icon(this, iconRes, 19, tint),
+            new FrameLayout.LayoutParams(UiKit.Dp(19), UiKit.Dp(19)) { Gravity = GravityFlags.Center });
+        tile.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(38), UiKit.Dp(38)) { RightMargin = UiKit.Dp(8) });
         var col = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        col.AddView(UiKit.Text(this, value, 20f, tint, bold: true, mono: true));
-        var caption = UiKit.Text(this, label, 10f, Palette.Text3);
-        caption.SetPadding(0, UiKit.Dp(2), 0, 0);
+        var valueView = UiKit.Text(this, value, 19.0f, tint, bold: true, mono: true);
+        valueView.SetSingleLine(true);
+        valueView.Ellipsize = TextUtils.TruncateAt.End;
+        col.AddView(valueView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var caption = UiKit.Text(this, label, 9.7f, Palette.Text2);
+        caption.SetSingleLine(true);
+        caption.Ellipsize = TextUtils.TruncateAt.End;
+        caption.SetPadding(0, UiKit.Dp(3), 0, 0);
         col.AddView(caption);
         tile.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         return tile;
@@ -416,6 +419,15 @@ public partial class MainActivity
         }
         panel.AddView(head);
         var months = _gachaShowAllMonths ? summary.Months : summary.Months.Take(6).ToList();
+        if (_gachaShowAllMonths == false && months.Count is > 0 and <= 6)
+        {
+            // 默认态用竖向圆角柱：一眼比较月度抽数，柱顶数字是抽数、柱下星标是当月出金次数。
+            // 展开到 6 个月以上时保留紧凑横向明细，长列表不会把竖轴压成不可读的细线。
+            var chart = new GachaMonthChartView(this);
+            chart.SetData(months);
+            panel.AddView(chart, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(GachaMonthChartView.HeightDp)) { TopMargin = UiKit.Dp(7) });
+            return panel;
+        }
         var maxTotal = Math.Max(1, months.Count > 0 ? months.Max(m => m.Total) : 1);
         for (var i = 0; i < months.Count; i++)
         {
@@ -468,7 +480,9 @@ public partial class MainActivity
             var nameTone = isUnknown ? Palette.Text : tone;
             var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             row.SetGravity(GravityFlags.CenterVertical);
-            row.SetPadding(0, UiKit.Dp(i == 0 ? 13 : 9), 0, UiKit.Dp(8));
+            // 每条出金是有边界的暖纸小卡，而不是长白面板里的一排裸文字；官方角色/武器图仍是视觉主体。
+            row.SetPadding(UiKit.Dp(9), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
+            row.Background = UiKit.RoundRect(Palette.Surface2, 16, Palette.LineTint(26), 1);
             var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);
             if (officialArt != null)
             {
@@ -508,8 +522,7 @@ public partial class MainActivity
                 right.AddView(verdict, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
             }
             row.AddView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(6) });
-            panel.AddView(row);
-            if (i < visible.Count - 1) panel.AddView(UiKit.Divider(this, Palette.LineTint(14)));
+            panel.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(i == 0 ? 12 : 8) });
         }
         if (summary.RecentFiveStars.Count > 8)
         {

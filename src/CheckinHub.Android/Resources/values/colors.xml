@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#F4F8F6</color>
-    <color name="accent">#067668</color>
-    <color name="bg_light">#F4F8F6</color>
-    <color name="accent_light">#067668</color>
-    <color name="bg_dark">#060C10</color>
-    <color name="accent_dark">#5FE3CE</color>
+    <color name="bg">#F4EFE4</color>
+    <color name="accent">#0E6F65</color>
+    <color name="bg_light">#F4EFE4</color>
+    <color name="accent_light">#0E6F65</color>
+    <color name="bg_dark">#0B1715</color>
+    <color name="accent_dark">#82DCC8</color>
     <!-- 日印图标 v3：自适应图标 / 启动背景的浅色（晨光纸）与深色（极光墨）基色 -->
     <color name="ic_launcher_background">#F1F7F5</color>
     <color name="ic_launcher_background_light">#F1F7F5</color>

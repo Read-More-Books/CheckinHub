@@ -149,20 +149,24 @@ internal static class Round11GachaPolishTests
             Check(GachaItemClassifier.FromRecord("wuwa", "5", "unknown") == BannerPoolType.Unspecified, "unknown item stays neutral");
         });
 
-        run("R17 gacha page structure: game tiles are the first control; active game uses its official app icon in the tab, import panel and analysis summary", () =>
+        run("R17 gacha page structure: pastel bookmarks are the first control; official app icon anchors the tab, import panel and analysis summary", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var selectorCall = gacha.IndexOf("AddWithTopMargin(content, BuildGachaGameSelector(), 2);", StringComparison.Ordinal);
             var login = gacha.IndexOf("AppendGachaLoginMethods(importPanel, rule);", StringComparison.Ordinal);
             Check(selectorCall > 0 && login > selectorCall, "game selector is rendered above the active game's '读取官方抽卡记录' panel");
             Contains(gacha, "var keys = GachaGameCatalog.GameKeys;", "same four canonical games drive tabs");
-            Contains(gacha, "for (var start = 0; start < keys.Count; start += 2)", "two-column large game tiles rather than tiny chips");
-            Contains(gacha, "tile.SetMinimumHeight(UiKit.Dp(64));", "game tiles are visually dominant");
+            Contains(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Horizontal };", "four pastel bookmarks share one reference-style row");
+            Contains(gacha, "for (var index = 0; index < keys.Count; index++)", "one bookmark per canonical game, still data-driven");
+            Contains(gacha, "tile.SetMinimumHeight(UiKit.Dp(112));", "tall watercolor bookmarks are visually dominant");
+            Contains(gacha, "tile.SetGravity(GravityFlags.CenterHorizontal);", "icon, name and record preview are centered like stationery bookmarks");
+            Contains(gacha, "Palette.Alpha(tone, 0.17f), 20, Palette.Alpha(tone, 0.64f), 1.6f", "active bookmark strengthens both wash and outline");
+            Contains(gacha, "tile.ContentDescription = $", "selected bookmark exposes full accessible description");
             Contains(gacha, "\"hsr\" => \"星铁\",", "short game label fits tab");
             Contains(gacha, "var active = key == _gachaGame;", "selected state per game");
             Contains(gacha, "if (_gachaFetching || _gachaGame == key) return;", "tap switches active page only when idle");
             Contains(gacha, "tile.Click += (_, _) =>", "game is clickable");
-            Contains(gacha, "tile.AddView(new GameIconView(this, key, 38),", "tab uses the bundled official game app icon, not a hand-drawn approximation");
+            Contains(gacha, "tile.AddView(new GameIconView(this, key, 46), new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));", "tab uses the bundled official game app icon as its largest object, not a hand-drawn approximation");
             Contains(gacha, "intro.AddView(new GameIconView(this, rule.GameKey, 44),", "reading header uses the active game official app icon");
             Contains(gacha, "top.AddView(new GameIconView(this, rule.GameKey, 62),", "analysis summary uses the official game app icon as its primary mark");
             NotContains(gacha, "UiKit.Icon(this, Resource.Drawable.ic_banner, 24, Palette.Violet)", "old generic banner icon removed from reading header");

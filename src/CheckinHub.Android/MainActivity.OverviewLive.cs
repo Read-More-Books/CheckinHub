@@ -67,7 +67,12 @@ public partial class MainActivity
             return;
         var hasAccounts = _profile.Accounts.Count > 0;
         if (_ovHeaderRefresh != null)
+        {
             _ovHeaderRefresh.Enabled = hasAccounts && !IsBusy;
+            // 手机页头空间有限：签到进行时由停止按钮接管，刷新圆钮暂时让位，结束后原位恢复。
+            if (_layoutMode == ShellLayout.Compact)
+                _ovHeaderRefresh.Visibility = _running ? ViewStates.Gone : ViewStates.Visible;
+        }
         if (_ovHeaderStop != null)
             _ovHeaderStop.Visibility = _running && !_stopping ? ViewStates.Visible : ViewStates.Gone;
         if (_ovHeaderCheckin != null)
@@ -99,9 +104,6 @@ public partial class MainActivity
         var changed = new List<string>();
         _animateProgressBarsOnce = false;
 
-        if (UpdateOverviewSection(content, "accounts", ComputeAccountsSectionSignature(), () => BuildAccountsPanel(null)))
-            changed.Add("accounts");
-
         var pulseSig = ComputePulseSectionSignature();
         if (pulseSig != _ovPulseSig)
         {
@@ -116,6 +118,9 @@ public partial class MainActivity
             _ovPulseSig = pulseSig;
             changed.Add("pulse");
         }
+
+        if (UpdateOverviewSection(content, "accounts", ComputeAccountsSectionSignature(), () => BuildAccountsPanel(null)))
+            changed.Add("accounts");
 
         var scopeSig = $"{SelectedRoleCount()}/{TotalRoleCount()}";
         if (scopeSig != _ovScopeSig)
