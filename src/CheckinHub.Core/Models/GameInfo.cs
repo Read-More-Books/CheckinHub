@@ -124,6 +124,12 @@ public sealed class GameInfoSnapshot
 
     public string Error { get; set; } = string.Empty;
 
+    /// <summary>本次没有刷新成功，当前展示的是上一次成功读取的缓存；FetchedAt 仍是原始读取时间。</summary>
+    public bool IsStale { get; set; }
+
+    /// <summary>本次刷新失败的原因（仅展示层填充，不写入缓存）。</summary>
+    public string StaleReason { get; set; } = string.Empty;
+
     public List<ResourceStat> Resources { get; set; } = new();
 
     public List<ProgressStat> Activities { get; set; } = new();

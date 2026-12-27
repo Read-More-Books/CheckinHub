@@ -191,6 +191,14 @@ public partial class MainActivity
             }
 
             // 手机端登录路径排序：同机完成的手机号登录为主路径，手动导入次之，扫码放最末位。
+            if (adapter is IPasswordLoginAdapter passwordAdapter && passwordAdapter.SupportsPasswordLogin)
+            {
+                var passwordDesc = community == Community.MiHoYo
+                    ? "官方已提供 · 米游社账号 / 手机号 / 邮箱 + 密码，同机完成（必要时弹出官方滑块验证）"
+                    : "官方已提供 · 账号 + 密码，同机完成";
+                AddMethod(Resource.Drawable.ic_key, "账号密码登录", passwordDesc, () => ShowPasswordLoginDialog(community, target));
+            }
+
             if (adapter is IPhoneLoginAdapter phoneAdapter)
             {
                 var desc = community switch

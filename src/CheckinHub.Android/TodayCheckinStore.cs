@@ -53,6 +53,9 @@ public sealed class TodayAccountRecord
 
     public ActiveCheckinLease? ActiveRun { get; set; }
 
+    /// <summary>用户确认今天已在官方 App 手动完成签到的时间；不是服务端确认，仅用于当天避免重复自动签到。</summary>
+    public DateTimeOffset? ManuallyCompletedAt { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -268,6 +271,30 @@ public sealed class TodayCheckinStore
         }
     }
 
+    /// <summary>
+    /// 用户自己在官方 App 完成今天的签到后，记下「今日已手动完成」。
+    /// 不伪造服务端成功记录（Completed 不变），只让今日自动签到跳过该账号；次日记录随日期自然失效。
+    /// </summary>
+    public bool MarkManuallyCompletedToday(AccountRecord account)
+    {
+        if (account == null || string.IsNullOrWhiteSpace(account.Id)) return false;
+        try
+        {
+            return Mutate((document, now) =>
+            {
+                var today = LocalDateKey(now);
+                var record = GetOrCreateRecord(document, account.Id, today, now);
+                record.ManuallyCompletedAt = now;
+                record.UpdatedAt = now;
+                return (true, true);
+            });
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool IsAccountCompleteToday(
         AccountRecord account,
         TodayAccountRecord? record,
@@ -280,6 +307,18 @@ public sealed class TodayCheckinStore
             return false;
 
         NormalizeRecord(record);
+
+        // 用户明确确认今天已在官方 App 手动完成：当天视为已完成，避免重复自动请求触发更多风控；
+        // 这不是服务端完成证据，Completed / Evidence 不因此改写，次日自动恢复检查。
+        if (record.ManuallyCompletedAt.HasValue
+            && LocalDateKey(record.ManuallyCompletedAt) == record.LocalDate)
+        {
+            totalCount = account.Community == Community.Netease
+                ? Math.Max(record.Expected.Count, 1)
+                : BuildRequiredTargets(account).Count;
+            completedCount = totalCount;
+            return true;
+        }
 
         // 网易大神没有本地勾选角色，按最近一次运行实际产生的目标项判断。
         if (account.Community == Community.Netease)

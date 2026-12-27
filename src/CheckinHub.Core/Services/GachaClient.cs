@@ -31,7 +31,7 @@ public sealed class GachaClient
     private const string MiHoYoUa =
         "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.106.2";
     private const string WuwaUa =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)  KuroGameBox/3.5.0";
+        "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.122 Mobile Safari/537.36";
 
     public async Task<GachaClientResult> FetchAsync(
         string gameKey,
@@ -355,6 +355,10 @@ public sealed class GachaClient
             ["Content-Type"] = "application/json;charset=UTF-8",
             ["User-Agent"] = WuwaUa,
             ["Accept"] = "application/json",
+            ["Accept-Language"] = "zh-CN,zh;q=0.9",
+            // 与官方唤取记录页 Axios 发出的浏览器请求保持同源头，避免被网关当成异常客户端。
+            ["Origin"] = "https://aki-gm-resources.aki-game.com",
+            ["Referer"] = "https://aki-gm-resources.aki-game.com/aki/gacha/index.html",
         };
         // 对照官方 gacha 1.0.0 公开前端：按卡池调用 /gacha/record/query，
         // 一次返回该池全部可见记录，页面自己切片，所以不发未获证实的 page/size。
@@ -365,9 +369,20 @@ public sealed class GachaClient
             var pool = rule.Pools[i];
             progress?.Report($"正在拉取记录 · {pool.Label}（{i + 1}/{rule.Pools.Count}）");
             var body = WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg);
-            var (response, networkError) = await PostWithRetryAsync(url, body, headers, ct).ConfigureAwait(false);
+            var (response, networkError, statusCode) = await PostWithRetryAsync(url, body, headers, ct).ConfigureAwait(false);
             if (response == null)
             {
+                if (statusCode is 403 or 429)
+                {
+                    return new GachaClientResult
+                    {
+                        State = GachaFetchState.RateLimited,
+                        Records = result.Records,
+                        Message = statusCode == 403
+                            ? "官方记录接口返回 HTTP 403（拒绝访问）：可能是刚登录后短时间读取多个卡池过快，或临时读取授权已失效。请等待几分钟，再从官方页面打开一次「唤取记录」。"
+                            : "官方记录接口返回 HTTP 429（请求过多），请稍后再试。",
+                    };
+                }
                 return new GachaClientResult
                 {
                     State = GachaFetchState.NetworkError,
@@ -380,13 +395,14 @@ public sealed class GachaClient
             var message = response.Message;
             if (!WuwaGachaProtocol.IsSuccess(code, message))
             {
-                var expired = i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase);
-                var rateLimited = code == 429 || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("frequent", StringComparison.OrdinalIgnoreCase) || message.Contains("too many", StringComparison.OrdinalIgnoreCase);
+                var rateLimited = code is 403 or 429 || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("限流", StringComparison.Ordinal) || message.Contains("frequent", StringComparison.OrdinalIgnoreCase) || message.Contains("too many", StringComparison.OrdinalIgnoreCase);
+                // 限流优先于「首池即过期」的启发式：HTTP 200 里的 429/频繁 不能误导用户重新登录。
+                var expired = !rateLimited && (i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase));
                 return new GachaClientResult
                 {
-                    State = expired ? GachaFetchState.AuthKeyExpired : rateLimited ? GachaFetchState.RateLimited : GachaFetchState.Error,
+                    State = rateLimited ? GachaFetchState.RateLimited : expired ? GachaFetchState.AuthKeyExpired : GachaFetchState.Error,
                     Records = result.Records,
-                    Message = expired ? "唤取记录授权已过期或无效，请回到官方页面再打开一次「唤取记录」" : rateLimited ? "官方接口提示请求过于频繁，请稍后再试" : "官方记录接口本次没有返回可用数据，请稍后再试",
+                    Message = rateLimited ? "官方接口提示请求过于频繁或被限流，请稍后再试，不要连续重试" : expired ? "唤取记录授权已过期或无效，请回到官方页面再打开一次「唤取记录」" : "官方记录接口本次没有返回可用数据，请稍后再试",
                 };
             }
 
@@ -446,18 +462,23 @@ public sealed class GachaClient
         return (null, lastError);
     }
 
-    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error)> PostWithRetryAsync(
+    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error, int StatusCode)> PostWithRetryAsync(
         string url, string body, Dictionary<string, string> headers, CancellationToken ct)
     {
         string lastError = string.Empty;
+        var lastStatus = 0;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             try
             {
                 var response = await CheckinHub.Core.Net.HttpUtil.PostJsonAsync(url, body, headers, ct).ConfigureAwait(false);
                 if (response.HttpOk && response.Json != null)
-                    return (response, string.Empty);
+                    return (response, string.Empty, response.StatusCode);
+                lastStatus = response.StatusCode;
                 lastError = $"HTTP {response.StatusCode}";
+                // 4xx（尤其 403/429）是拒绝访问/限流信号，继续重试只会加重风控，立即交回上层说明原因。
+                if (response.StatusCode is >= 400 and < 500)
+                    return (null, lastError, lastStatus);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -471,7 +492,7 @@ public sealed class GachaClient
             if (attempt < 2)
                 await Task.Delay(800 * (attempt + 1), ct).ConfigureAwait(false);
         }
-        return (null, lastError);
+        return (null, lastError, lastStatus);
     }
 
     private static async Task<CheckinHub.Core.Net.ApiResponse?> RetryRateLimitAsync(

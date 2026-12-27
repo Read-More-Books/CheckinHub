@@ -1458,6 +1458,7 @@ public partial class MainActivity
             "打开 App 自动刷新" or "后台刷新" => (Resource.Drawable.ic_refresh, Palette.Sky),
             "后台周期" => (Resource.Drawable.ic_history, Palette.Sky),
             "缓存有效期" => (Resource.Drawable.ic_lock, Palette.Sky),
+            "未刷新提醒阈值" => (Resource.Drawable.ic_history, Palette.Warning),
             "满体提醒" or "体力已满通知" => (Resource.Drawable.ic_bolt, Palette.Warning),
             "提前提醒" or "精确闹钟" => (Resource.Drawable.ic_alarm, Palette.Warning),
             "夜间免打扰" or "免打扰时段" => (Resource.Drawable.ic_moon, Palette.Violet),

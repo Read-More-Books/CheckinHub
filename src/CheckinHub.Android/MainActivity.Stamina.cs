@@ -368,6 +368,21 @@ public partial class MainActivity
             RenderPage();
         }))).ToList());
         AddSettingContent(group, "缓存有效期", "按账号记录各自成功时间；有效期内启动不重复取资源。资源与战绩是独立缓存、分别手动刷新。", cacheContent);
+
+        // 未刷新提示阈值：显示上次读取的数据，超过这个时长提示及时更新；默认 6 小时。
+        var staleHours = ReminderPrefs.InfoStaleHours(this);
+        var stalePresets = new (int Hours, string Label)[]
+        {
+            (1, "1 小时"), (3, "3 小时"), (6, "6 小时"), (12, "12 小时"), (24, "24 小时"), (48, "48 小时"),
+        };
+        var staleContent = BuildChipRow(stalePresets.Select(p => (p.Label, staleHours == p.Hours, (Action)(() =>
+        {
+            ReminderPrefs.SaveInt(this, ReminderPrefs.KeyInfoStaleHours, p.Hours);
+            SetStatus($"未刷新提醒阈值已设为 {p.Label}");
+            _settingsDirty = true;
+            RenderPage();
+        }))).ToList());
+        AddSettingContent(group, "未刷新提醒阈值", "未刷新时直接显示上次读取的数据与读取时间；超过这个时长会提示点「刷新」及时更新。默认 6 小时。", staleContent);
         return group;
     }
 

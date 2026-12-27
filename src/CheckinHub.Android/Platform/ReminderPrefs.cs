@@ -13,6 +13,7 @@ public static class ReminderPrefs
     public const string KeyBgRefreshEnabled = "bg_refresh_enabled";
     public const string KeyStaminaCycleMinutes = "stamina_refresh_minutes";
     public const string KeyInfoCacheMinutes = "info_cache_minutes";
+    public const string KeyInfoStaleHours = "info_stale_hours";
     public const string KeyStaminaReminderEnabled = "stamina_reminder_enabled";
     public const string KeyStaminaAdvanceMinutes = "stamina_advance_minutes";
     public const string KeyQuietEnabled = "quiet_hours_enabled";
@@ -84,6 +85,9 @@ public static class ReminderPrefs
     public static int CycleMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyStaminaCycleMinutes, 360), 15, 1440);
 
     public static int InfoCacheMinutes(Context c) => Math.Clamp(Prefs(c).GetInt(KeyInfoCacheMinutes, 5), 1, 1440);
+
+    /// <summary>未刷新数据超过多少小时后提示及时更新；默认 6 小时，可在设置里选择。</summary>
+    public static int InfoStaleHours(Context c) => Math.Clamp(Prefs(c).GetInt(KeyInfoStaleHours, 6), 1, 72);
 
     public static bool StaminaReminderEnabled(Context c) => Prefs(c).GetBoolean(KeyStaminaReminderEnabled, false);
 

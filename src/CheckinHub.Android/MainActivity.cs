@@ -369,6 +369,7 @@ public partial class MainActivity : Activity
             SetStatus("就绪 · 还没有账号，可在社区页添加");
             UpdateStatusBar();
             RenderPage();
+            TryResumeInterruptedWuwaImport();
             return;
         }
 
@@ -437,6 +438,7 @@ public partial class MainActivity : Activity
 
         // 只有当前页面真实展示资源且用户保留「打开 App 自动刷新」时才执行一次可见/选中范围读取。
         await AutoRefreshVisibleInfoOnStartupAsync();
+        TryResumeInterruptedWuwaImport();
     }
 
     private bool IsAccountCompletedToday(

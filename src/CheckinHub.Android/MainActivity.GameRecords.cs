@@ -2,6 +2,7 @@ using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
+using CheckinHub.Android.Platform;
 using CheckinHub.Android.Ui;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Services;
@@ -73,7 +74,7 @@ public partial class MainActivity
                     if (generation != _battleGeneration || IsDestroyed)
                         return;
                     _battleSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
-                    _battleSnapshots.AddRange(snapshots);
+                    _battleSnapshots.AddRange(snapshots.Select(ToDisplayBattle));
                     _store.Save(_profile);
                     if (ShouldRenderDataPanels())
                         RequestDataPageRender();
@@ -82,7 +83,8 @@ public partial class MainActivity
             if (generation != _battleGeneration)
                 return;
             _battleSnapshots.Clear();
-            _battleSnapshots.AddRange(results);
+            _battleSnapshots.AddRange(results.Select(ToDisplayBattle));
+            SaveContentCache();
             _battleLoadedAt = DateTimeOffset.Now;
             var recordedAt = DateTimeOffset.Now;
             RecordRefreshHealth(ledger => ledger.RecordBattle(results, recordedAt));
@@ -177,6 +179,12 @@ public partial class MainActivity
             return panel;
         }
 
+        var freshness = BuildFreshnessNotice(snapshots
+            .Where(s => s.HasAnyData || s.IsStale)
+            .Select(s => (s.FetchedAt, s.IsStale, s.StaleReason)).ToList());
+        if (freshness != null)
+            body.AddView(freshness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(4) });
+
         var first = true;
         foreach (var snapshot in snapshots)
         {
@@ -218,6 +226,11 @@ public partial class MainActivity
             subLine.SetPadding(UiKit.Dp(64), 0, UiKit.Dp(12), UiKit.Dp(3));
             section.AddView(subLine);
         }
+
+        var overdue = DateTimeOffset.Now - snapshot.FetchedAt > TimeSpan.FromHours(ReminderPrefs.InfoStaleHours(this));
+        var readLine = UiKit.Text(this, LastReadText(snapshot.FetchedAt), 10f, overdue ? Palette.Warning : Palette.Text3, mono: true);
+        readLine.SetPadding(UiKit.Dp(64), 0, UiKit.Dp(12), UiKit.Dp(2));
+        section.AddView(readLine);
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {

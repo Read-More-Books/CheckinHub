@@ -103,7 +103,7 @@ internal static class Round19WuwaCloudTests
             Has(client, "WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg)", "real protocol builder wired");
             Has(client, "await Task.Delay(cfg.PoolSpacingMs, ct)", "per-pool pacing wired");
             HasNot(client, "\"page\"", "no guessed API pagination fields in client");
-            Has(client, "State = expired ? GachaFetchState.AuthKeyExpired : rateLimited ? GachaFetchState.RateLimited : GachaFetchState.Error", "non-zero pool result is not all-green");
+            Has(client, "State = rateLimited ? GachaFetchState.RateLimited : expired ? GachaFetchState.AuthKeyExpired : GachaFetchState.Error", "non-zero pool result is not all-green and app-level rate limiting is not misreported as expired login");
             Has(client, "result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, pool.PoolType, link.PlayerId))", "all pools mapped to proper pool ids");
             HasNot(Source("src/CheckinHub.Core/Services/GachaShareLink.cs"), "Console.Write", "no link logging");
         });
@@ -278,9 +278,12 @@ internal static class Round19WuwaCloudTests
             Has(android, "正在打开唤取记录", "opening-record state present");
             Has(android, "正在拉取记录", "fetching state present");
             Has(android, "同步完成", "sync-complete state present");
-            Has(android, "登录页面已关闭，正在继续打开「唤取记录」", "login-closed transition continues opening");
+            Has(android, "官方登录窗口已关闭，正在继续打开「唤取记录」", "login-closed transition continues opening");
             Has(android, "_config.AutoClickWindowMs", "timeout read from config");
-            Has(android, "if (_clickAttempts >= 2", "auto-click attempts bounded, then falls back");
+            Has(android, "if (_clickAttempts >= MaxAutoClicks", "auto-click attempts bounded, then falls back");
+            Has(android, "private const int MaxAutoClicks = 6;", "bounded auto reopen/login cycles");
+            Has(android, "LoginAppearGraceMs = 15000", "waits for official SDK login iframe before retrying click");
+            Has(android, "官方记录接口返回 403/请求较多", "record API 403/429 classified honestly instead of reported as network failure");
             Has(android, "if (preview.AddedCount > 0)", "confirmation only offered for new records");
             Has(android, "builder.SetPositiveButton(\"确认保存到本机\", (_, _) => CommitWuwaCloudPreview(preview));", "only explicit positive action commits preview");
             Has(android, "这是保存前预览，本机记录还没有改动。", "preview clearly says local data untouched");

@@ -206,6 +206,7 @@ public partial class MainActivity
         _todayCheckins = new TodayCheckinStore(_dataDirectory);
         _refreshHealthStore = new RefreshHealthStore(_dataDirectory);
         _refreshHealth = _refreshHealthStore.Load();
+        InitializeContentCache();
         _gachaService = new GachaService(new GachaRecordStore(System.IO.Path.Combine(_dataDirectory, "gacha-records")));
     }
 

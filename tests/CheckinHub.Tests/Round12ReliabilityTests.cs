@@ -118,8 +118,8 @@ internal static class Round12ReliabilityTests
         {
             var root = FindRoot();
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>40</ApplicationVersion>", "v3.2.01 monotonic code = previous 36 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.4</ApplicationDisplayVersion>", "local retry wiring regression is a two-digit patch of v3.2");
+            Contains(csproj, "<ApplicationVersion>41</ApplicationVersion>", "v3.5 monotonic code = previous 40 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.5</ApplicationDisplayVersion>", "v3.5 is a feature iteration over v3.4");
             foreach (var pattern in new[] { "META-INF/kotlin*", "META-INF/androidx*", "kotlin/**", "commonMain/**", "nativeMain/**" })
                 Contains(csproj, "AndroidPackagingOptionsExclude Include=\"$([MSBuild]::Escape('" + pattern + "'))\"", "dependency metadata exclusion must be passed literally to the packaging task");
             Contains(csproj, "AndroidPackagingOptionsInclude Remove=\"$([MSBuild]::Escape('*.kotlin_builtins'))\"", "default Kotlin builtins re-include removed");

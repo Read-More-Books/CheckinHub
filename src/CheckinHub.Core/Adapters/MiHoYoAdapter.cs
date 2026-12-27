@@ -19,7 +19,7 @@ namespace CheckinHub.Core.Adapters;
 ///   · 手动导入 Cookie。
 /// 签到：米游社社区打卡（bbs signIn）+ 游戏签到福利（api-takumi luna info/sign，需 DS + x-rpc-signgame）。
 /// </summary>
-public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameInfoProvider, IBattleRecordProvider
+public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPasswordLoginAdapter, IGameInfoProvider, IBattleRecordProvider
 {
     private const string BbsVersion = "2.106.2";
     private const string RecordBase = "https://api-takumi-record.mihoyo.com";
@@ -30,6 +30,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     private const string WebSalt = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK";
     private const string PassportSalt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
     private const string PassportExchangeSalt = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
+    /// <summary>网页端账号密码登录专用 DS salt（与短信登录、游戏记录 salt 不同）。</summary>
+    private const string PasswordLoginSalt = "LyD1rXqMv2GJhnwdvCBjFOKGiKuLY3aO";
     private const string ExchangeAppVersion = "2.119.0";
     private const string ExchangeSdkVersion = "2.44.0";
     private const string LoginAppVersion = "2.119.0";
@@ -117,6 +119,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     public bool SupportsQrLogin => true;
 
     public bool RequiresCaptcha => false;
+
+    public bool SupportsPasswordLogin => true;
 
     /// <summary>
     /// 米游社在触发风控时会在响应头返回 X-Rpc-Aigis，需要界面弹出极验组件并把验证结果 JSON 返回。
@@ -338,6 +342,175 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
 
         return await BuildAccountFromStokenAsync(
             _loginDeviceId ?? string.Empty, _loginDeviceFp ?? string.Empty, stoken, aid, mid, cancellationToken).ConfigureAwait(false);
+    }
+
+    // ---------------- 账号 / 手机号 / 邮箱 + 密码（官方网页通行证） ----------------
+
+    /// <summary>
+    /// 官方网页通行证 loginByPassword：账号与密码都做 RSA PKCS#1 v1.5 加密，DS 使用登录专用 salt。
+    /// 成功响应直接通过 Set-Cookie 下发 ltoken_v2 / cookie_token_v2 会话，不依赖短信或扫码。
+    /// 密码只存在于本次请求内存，不写入日志、异常文本或账号记录。
+    /// </summary>
+    public async Task<AccountRecord> LoginByPasswordAsync(string account, string password, CancellationToken cancellationToken)
+    {
+        var loginName = (account ?? string.Empty).Trim();
+        var secret = password ?? string.Empty;
+        if (loginName.Length == 0)
+            throw new InvalidOperationException("请输入米游社账号、手机号或邮箱");
+        if (secret.Length == 0)
+            throw new InvalidOperationException("请输入通行证密码");
+        if (loginName.Length > 128 || secret.Length > 128)
+            throw new InvalidOperationException("账号或密码过长，请检查后重试");
+
+        EnsureLoginDevice();
+        var body = JsonSerializer.Serialize(new
+        {
+            account = RsaEncrypt(loginName),
+            password = RsaEncrypt(secret),
+        });
+
+        var response = await PostWebPasswordAsync(body, null, cancellationToken).ConfigureAwait(false);
+        if (response.RetCode != 0)
+        {
+            var aigisHeader = response.Header("x-rpc-aigis");
+            if (string.IsNullOrEmpty(aigisHeader))
+                throw new InvalidOperationException(DescribePasswordLoginError(response));
+
+            var aigis = await SolveAigisAsync(aigisHeader, cancellationToken).ConfigureAwait(false);
+            response = await PostWebPasswordAsync(body, aigis, cancellationToken).ConfigureAwait(false);
+            if (response.RetCode != 0)
+                throw new InvalidOperationException(DescribePasswordLoginError(response));
+        }
+
+        return await BuildAccountFromWebCookiesAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<ApiResponse> PostWebPasswordAsync(string body, string? aigis, CancellationToken cancellationToken)
+    {
+        EnsureLoginDevice();
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json, text/plain, */*",
+            ["Content-Type"] = "application/json",
+            ["User-Agent"] = LoginUserAgent,
+            ["x-rpc-device_id"] = _loginDeviceId ?? string.Empty,
+            ["x-rpc-device_fp"] = _loginDeviceFp ?? string.Empty,
+            ["x-rpc-device_name"] = _loginDeviceName ?? string.Empty,
+            ["x-rpc-device_model"] = _loginDeviceModel ?? string.Empty,
+            ["x-rpc-platform"] = "4",
+            ["x-rpc-app_id"] = AppId,
+            ["x-rpc-client_type"] = "4",
+            ["x-rpc-source"] = "v2.webLogin",
+            ["x-rpc-game_biz"] = "bbs_cn",
+            ["x-rpc-sdk_version"] = "2.31.0",
+            ["ds"] = PasswordLoginDs(),
+        };
+        if (!string.IsNullOrEmpty(aigis))
+            headers["x-rpc-aigis"] = aigis;
+        return WithHostFailoverAsync(PassportHosts, host => HttpUtil.PostJsonAsync(
+            host + "/account/ma-cn-passport/web/loginByPassword", body, headers, cancellationToken));
+    }
+
+    /// <summary>网页登录 DS：md5(salt=...&t=...&r=...)；r 为 6 位小写十六进制。</summary>
+    private static string PasswordLoginDs()
+    {
+        var t = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var r = Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
+        var raw = $"salt={PasswordLoginSalt}&t={t}&r={r}";
+        var digest = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+        return $"{t},{r},{digest}";
+    }
+
+    private static string DescribePasswordLoginError(ApiResponse response)
+    {
+        var message = response.Message;
+        var detail = string.IsNullOrEmpty(message) ? $"retcode {response.RetCode}" : $"{message}（{response.RetCode}）";
+        return response.RetCode switch
+        {
+            -3102 => "安全验证未通过，请重新点击登录并完成滑块验证",
+            -3101 => $"需要完成安全验证（{detail}），请重试",
+            -3006 => $"请求过于频繁（{detail}），请稍后再试",
+            -3235 => "账号存在安全风险，请先到米游社官方 App 处理后再登录",
+            -3201 or -3254 => "账号已被限制登录，请先到米游社官方 App 查看处理",
+            -4400 => "账号已锁定，请稍后再试或到米游社官方 App 查看",
+            _ => $"米游社账号密码登录失败：{detail}",
+        };
+    }
+
+    private async Task<AccountRecord> BuildAccountFromWebCookiesAsync(ApiResponse response, CancellationToken cancellationToken)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in response.Cookies)
+        {
+            if (!string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+                dict[pair.Key.Trim()] = pair.Value.Trim();
+        }
+
+        var cookieToken = Pick(dict, "cookie_token_v2", "cookie_token");
+        var ltoken = Pick(dict, "ltoken_v2", "ltoken");
+        var stoken = Pick(dict, "stoken_v2", "stoken");
+        if (cookieToken.Length == 0 || ltoken.Length == 0)
+            throw new InvalidOperationException("登录成功，但官方没有返回完整的会话 Cookie（cookie_token_v2 / ltoken_v2）。请重试，或改用手机号登录 / 扫码登录。");
+
+        var data = response.Json?["data"];
+        var mid = Pick(dict, "mid_v2", "ltmid_v2", "account_mid_v2", "mid");
+        var uid = Pick(dict, "stuid_v2", "stuid", "ltuid_v2", "ltuid", "account_id_v2", "account_id", "login_uid");
+        if (uid.Length == 0) uid = Str(data?["user_info"]?["aid"]);
+        if (uid.Length == 0) uid = Str(data?["user_info"]?["uid"]);
+        if (mid.Length == 0) mid = Str(data?["user_info"]?["mid"]);
+
+        var full = new Dictionary<string, string>(dict, StringComparer.OrdinalIgnoreCase)
+        {
+            ["cookie_token"] = cookieToken,
+            ["ltoken_v2"] = ltoken,
+        };
+        if (stoken.Length > 0) full["stoken"] = stoken;
+        if (mid.Length > 0) full["mid"] = mid;
+        if (uid.Length > 0) full["uid"] = uid;
+        var cookie = BuildCookie(full);
+
+        var deviceId = _loginDeviceId ?? string.Empty;
+        var deviceFp = _loginDeviceFp ?? string.Empty;
+        var account = new AccountRecord
+        {
+            Community = Community,
+            DisplayName = "米游社账号",
+            Identity = uid,
+            Secrets =
+            {
+                ["cookie"] = cookie,
+                ["stoken"] = stoken,
+                ["mid"] = mid,
+                ["uid"] = uid,
+                ["cookie_token"] = cookieToken,
+                ["ltoken_v2"] = ltoken,
+            },
+            Meta =
+            {
+                ["deviceId"] = deviceId,
+                ["deviceFp"] = deviceFp,
+                ["loginMethod"] = "password",
+            },
+        };
+
+        var (retcode, message, roles) = await GetRolesAsync(cookie, null, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
+        if (retcode == 0 && roles.Count > 0)
+        {
+            account.DisplayName = roles[0].Nickname;
+            account.Roles = MapRoles(roles);
+            if (string.IsNullOrEmpty(account.Identity))
+                account.Identity = roles[0].Uid;
+        }
+        else if (retcode != 0 && IsAuthError(retcode))
+        {
+            throw new InvalidOperationException($"密码验证成功，但读取角色失败：{(string.IsNullOrEmpty(message) ? $"retcode {retcode}" : message)}。请稍后重试。");
+        }
+        else if (retcode != 0)
+        {
+            account.Meta["roleError"] = message;
+        }
+
+        return account;
     }
 
     private void EnsureLoginDevice()

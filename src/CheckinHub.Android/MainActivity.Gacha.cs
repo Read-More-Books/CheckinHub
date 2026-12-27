@@ -261,10 +261,10 @@ public partial class MainActivity
             importPanel.AddView(honest);
             var wechatQuery = new AuroraButton(this, "去微信查询跃迁记录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, small: true);
             wechatQuery.Enabled = !_gachaFetching;
-            wechatQuery.ContentDescription = "打开微信并复制官方小程序名称，由你在微信内登录查看跃迁统计";
+            wechatQuery.ContentDescription = "复制官方小程序口令并打开微信，由你粘贴打开小程序查看跃迁统计";
             wechatQuery.Click += (_, _) => { if (!_gachaFetching) OpenHsrOfficialMiniProgramQuery(); };
             importPanel.AddView(wechatQuery, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
-            var wechatHint = UiKit.Text(this, "将打开微信并复制官方小程序名称「崩坏星穹铁道官方」，在微信搜索框粘贴即可登录查看。这里只提供查询入口，不会自动导入记录；小程序只展示五星统计，不是完整逐抽历史。", 10f, Palette.Text2);
+            var wechatHint = UiKit.Text(this, "点按会复制官方小程序口令并直接打开微信：口令为「#小程序://星穹铁道/LISjIvWkaQIFzwg」，在微信搜索框或聊天输入框粘贴即可进入小程序。该口令不是系统链接，微信没有提供从外部应用直接唤起它的公开接口，所以还需要你在微信里粘贴一次；若未识别可搜索「崩坏星穹铁道官方」。这里只提供查询入口，不会自动导入记录；小程序只展示五星统计，不是完整逐抽历史。", 10f, Palette.Text2);
             wechatHint.SetLineSpacing(0f, 1.38f);
             wechatHint.SetPadding(UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2), 0);
             importPanel.AddView(wechatHint);

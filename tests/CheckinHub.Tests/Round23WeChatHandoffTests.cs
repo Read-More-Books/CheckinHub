@@ -58,7 +58,7 @@ internal static class Round23WeChatHandoffTests
         run("R35 WeChat handoff: UI states scope honestly and does not claim automatic import or full history", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            foreach (var token in new[] { "去微信查询跃迁记录", "崩坏星穹铁道官方", "打开微信并复制官方小程序名称", "只提供查询入口，不会自动导入记录", "小程序只展示五星统计，不是完整逐抽历史" })
+            foreach (var token in new[] { "去微信查询跃迁记录", "崩坏星穹铁道官方", "复制官方小程序口令并直接打开微信", "微信没有提供从外部应用直接唤起它的公开接口", "还需要你在微信里粘贴一次", "只提供查询入口，不会自动导入记录", "小程序只展示五星统计，不是完整逐抽历史" })
                 Contains(gacha, token, "HSR WeChat handoff guidance");
             NotContains(gacha, "自动导出小程序", "does not promise unavailable mini-program export");
             NotContains(gacha, "自动读取小程序", "does not claim reading another app data");

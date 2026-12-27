@@ -32,8 +32,12 @@ public sealed class WuwaCloudEndpointConfig
     /// <summary>官方云工具当前为所有卡池下发的 resources_id；手动分享链未带该字段时使用。不是 Cookie 或账号密钥。</summary>
     public string OfficialCardPoolResourceId { get; init; } = "5c13a63f85465e9fcc0f24d6efb15083";
 
-    /// <summary>官方前端一次返回该卡池当前可见的全部记录，没有 page/size 参数；以卡池为单位顺序查询并留间隔。</summary>
-    public int PoolSpacingMs { get; init; } = 350;
+    /// <summary>
+    /// 官方前端一次返回该卡池当前可见的全部记录，没有 page/size 参数；以卡池为单位顺序查询并留间隔。
+    /// 官方页面按用户选择的单个卡池按需请求，本应用一次读全部 13 池，因此把间隔放宽到 1.2 秒，
+    /// 降低短时间连发被网关以 403 拒绝的概率（测试可注入更短间隔）。
+    /// </summary>
+    public int PoolSpacingMs { get; init; } = 1200;
 }
 
 public static class WuwaCloudDefaults

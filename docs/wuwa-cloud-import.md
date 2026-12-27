@@ -1,6 +1,6 @@
 # 鸣潮 · 云工具页自动获取抽卡记录（v3.4 实现与验证记录）
 
-状态：**代码、离线验证和本地签名候选已完成；未发布到 Gitee/GitHub，未在真机或真实库洛账号上验收。** 线上正式版仍是 v3.3.01；v3.4 是本次新增能力的候选版本（versionCode 40）。
+状态：本文第 1–10 节是 v3.4 云工具功能的实现与历史验证记录。**v3.5（versionCode 41）是在其上的未发布修复候选**：登录窗超时关闭 / 中断续接 / 403 说明见第 11 节；仍未在真机或真实库洛账号上验收。第 10 节的星铁云游戏主入口属已被 v3.4 正式发布清理的历史候选，当前产品不包含它。
 
 ## 1. 先定方案：沿用现有原生工程
 
@@ -27,7 +27,7 @@ CheckinHub Android 已经是 **C# / .NET 10 for Android** 原生应用，不是�
 5. **真实请求体只有六项**：playerId、cardPoolId、cardPoolType（数字）、serverId、languageCode、recordId。其中捕获 URL 的 resources_id 在官方前端里正是 cardPoolId；player_id→playerId，svr_id→serverId。官方接受 code 0、200 或「成功」。当前公开前端没有向接口发送 page/size/end_id；一次返回该池全部可见记录，再在浏览器本地切片显示。
 6. 当前官方枚举覆盖卡池 1–13；显示名已对齐（例如 1 角色活动唤取、12 角色忆旅唤取、13 武器忆旅唤取）。字段映射取自官方表格：resourceType、resourceId、name、time；qualityLevel 用于稀有度着色。现有 GachaRecord 的 Rank/Time/ItemType 等映射保持统一分析。
 
-**因此没有编造“分页直到空页”。** 实际接口以卡池为单位取全量，本次实现为客户端按枚举 1–13 逐池请求，池间隔默认 350ms，每个池一次只用刚取得的临时授权；中途非成功响应立即停为失败预览，不写盘，不把部分结果标成完整同步。如果官方以后确实改成真分页，应重新验证参数/游标/终止条件，再通过 WuwaCloudEndpointConfig 与协议层适配，而不是现在发送未经证实的 page/size。
+**因此没有编造“分页直到空页”。** 实际接口以卡池为单位取全量，本次实现为客户端按枚举 1–13 逐池请求；v3.4 候选初版池间隔为 350ms，v3.5 为降低短时连发被网关拒绝的概率放宽到默认 1200ms（测试可注入更短间隔），每个池一次只用刚取得的临时授权；中途非成功响应立即停为失败预览，不写盘，不把部分结果标成完整同步。如果官方以后确实改成真分页，应重新验证参数/游标/终止条件，再通过 WuwaCloudEndpointConfig 与协议层适配，而不是现在发送未经证实的 page/size。
 
 ## 3. 用户流程与状态
 
@@ -108,3 +108,12 @@ CheckinHub Android 已经是 **C# / .NET 10 for Android** 原生应用，不是�
 - **登录保留共用**：WebView 存储整个应用共用，故鸣潮与星铁改为共用 wuwa_cloud_keep_login 布尔和同一清除按钮；两个复选框都标「保留官方网页登录（两游戏共用·默认关闭）」。默认清、主动保留才 Flush；清除只影响系统网页登录，不动本机抽卡记录。除布尔外不保存任何凭据。
 - **最终验证（取代此前一切中间候选数字）**：离线 **213 passed / 0 failed**，新增 Round22LaunchCenterHsrCloudTests 六组并更新旧 HSR/启动断言，后续同候选追加 Round23 三组微信查询交接（210 为追加前阶段值）；强制 Release **0 errors / 137 warnings**，改动文件无新增警告；最终 APK **25,224,414 bytes**，SHA-256 **62e67b246b750a0aeecb28f77452ece773c15aa63b9ae62a8e44101e8bb30c16**；apksigner v2/v3 true（同正式证书）、zipalign、versionCode40/3.4、ZIP805项 CRC 与523 WebP一致。Release arm64/x64 linked Android/Core 保留 StartHsrCloudImport、HsrCloudCapturePolicy、云游戏自动读取、HsrGachaProtocol、FetchHsrAsync 等符号。未发布、未提交、未改线上清单。
 - **未验证**：无真机/真实账号。官方云星铁在目标手机本应用 WebView 的登录、排队、横屏/键盘表现、打开历史时是否实际触发可旁听请求、带真实授权六池返回与联动/风控均未实测。公开 HoYoGet-Next 的同一路线不构成对本应用云窗的设备验收；离线协议、静态接线与签名/哈希仅证明实现边界。若官方页面不可用或改版会明确失败并可手动兜底。
+
+## 11. v3.5 修复：登录窗超时自行关闭、切应用后不能续接、403 报错（未发布候选）
+
+**用户现象**：点击登录接收短信验证码时云工具窗“意外关闭”，验证码仍能收到；重新登录后再打开唤取记录失败并显示 403。用户提供的 v3.4 精简诊断只有 SlowOp/Jank 与 `OnTrimMemory level=UiHidden(20)`，0 份 crash、0 条异常记录。
+
+- **从官方当前公开前端读到的机制**：云主包 `index-d9a70bd6.js`、`tools-940c4e54.js`、`modal-0a071ac8.js` 与官方 H5 SDK `usercenter.kurogames.com/pro/h5_sdk/index.html` 的 `assets/index.a5d8ef39.js` 中，iframe 初始化超时常量为 12 秒；超时会走 `Modal.hideLoading`、提示「操作超时，请稍后再试。」并隐藏 `.kr-sdk-iframe`、清理监听并 reject。计时到登录界面 `onShowView` 为止，不是整段等短信的时间；所以“初始化慢”确实会让官方登录组件自行关闭，但本例是否正是这次超时，没有真机日志不能下定论。另：官方 `login()` 有 `loginPedding`，重复调用在挂起期间直接返回；旧版 App 首次点击后若 iframe 未及时出现，或登录窗关闭后很快再次点击，最多 2 次就可能把重开机会错过。诊断的 `OnTrimMemory UiHidden` 与 0 crash 也不能排除切到短信/通知栏时系统回收后台 Activity 或 WebView 渲染进程（这类回收不会留下 crash 文件）。
+- **登录窗 / 中断恢复**：自动点击改为有界状态机：点击后给官方 SDK 15 秒创建登录 iframe，期间不重复点击；若检测到登录 iframe 曾显示，关闭后至少再给一次重开机会；最多 6 次自动点击，仍不行就明确请用户手动点一次「唤取记录」卡片。状态文字直接说明官方登录窗若超时关闭会自动重新打开、验证码可下拉通知栏查看。开始云工具时只写一个非敏感布尔 `wuwa_cloud_pending_import`：若用户主动关闭 / 改用粘贴 / 取消，则清掉；若只是切到短信 App 导致 Activity/进程被系统回收，下次启动自动回到抽卡→鸣潮→读取并重新打开云工具，用户不必重新找入口。
+- **403 的诚实归因与止血**：无法在本机匿名复现用户看到的 403。公开官方 gacha 页的 Axios 只带 `Content-Type: application/json`，请求 `gmserver-api.aki-game2.com/gacha/record/query`，且页面只按用户选择的单个卡池请求；本地匿名访问记录接口返回的是 HTTP 200 JSON（如 code -4），官方资源页也返回 200，未拿真实授权请求。旧版 `GachaClient.PostWithRetryAsync` 会把任何非 2xx（包括 403/429）连续重试 3 次，再返回 null，上层只映射成 `NetworkError`，界面不会显示 403；这既误导又可能放大风控。因此 403 可能来自官方记录接口 / Kong 网关限流或 WAF，也可能来自 WebView 主页面被拒，具体层级未实测确认。v3.5 改为：记录接口 HTTP 403/429 不再重试并明确显示「403（拒绝访问）/请求较多」及等待几分钟、重新从官方页打开唤取记录的建议；HTTP 200 里的 code 403/429 或「频繁 / 限流」也优先归类 RateLimited，不再被首池过期启发式误报成授权过期；请求头对齐官方记录页来源（`Origin` / `Referer` 指向 `aki-gm-resources.aki-game.com`）并使用浏览器型 WebView UA；13 池顺序请求间隔从 350ms 放宽到 1200ms；WebView 主框架收到 403/429 时在状态区解释可能为临时风控或网页会话失效，建议先重新加载、仍失败改用粘贴链接且不要连续重试。
+- **仍需真实设备/账号确认**：以上是源码/公开前端契约/本地 loopback 测试可证明的修复，不声称已在 OPPO PGBM10 或真实库洛账号上验收 403 已消失。若 403 来自账号或出口 IP 的短时风控，等待与解除官方验证仍由平台控制；App 不再重试轰炸、不再把 403 说成网络异常，并保留手动粘贴链接兜底。

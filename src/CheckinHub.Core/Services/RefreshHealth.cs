@@ -30,6 +30,12 @@ public sealed class AccountRefreshHealth
     public string LastFailureStage { get; set; } = string.Empty;
     public string LastFailureMessage { get; set; } = string.Empty;
     public DateTimeOffset? CooldownUntil { get; set; }
+
+    /// <summary>用户点「知道了」收起风控提示的时间；只隐藏提示，不解除冷却或自动任务暂停。</summary>
+    public DateTimeOffset? AlertDismissedAt { get; set; }
+
+    /// <summary>用户确认「今天已在官方 App 手动完成」的本地日期（yyyy-MM-dd）。仅当天抑制提示与重复自动签到，不伪造服务端成功，也不提前清零风控冷却。</summary>
+    public string ManualResolvedForDate { get; set; } = string.Empty;
 }
 
 public sealed class RefreshHealthLedger
@@ -54,11 +60,43 @@ public sealed class RefreshHealthLedger
 
     /// <summary>仍在冷却中的平台验证/频率限制是需要在界面醒目提示人工处理的事项；网络失败和普通错误不进入这里。</summary>
     public IReadOnlyList<AccountRefreshHealth> ActivePlatformAlerts(DateTimeOffset now)
-        => Accounts.Values
+    {
+        var today = LocalDateKey(now);
+        return Accounts.Values
             .Where(s => s.LastFailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit
-                        && s.CooldownUntil.HasValue && s.CooldownUntil.Value > now)
+                        && s.CooldownUntil.HasValue && s.CooldownUntil.Value > now
+                        && !IsAlertDismissed(s)
+                        && !string.Equals(s.ManualResolvedForDate, today, StringComparison.Ordinal))
             .OrderBy(s => s.AccountId, StringComparer.Ordinal)
             .ToList();
+    }
+
+    public static string LocalDateKey(DateTimeOffset now)
+        => now.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>本次风控失败之后用户是否已点过「知道了」。新的失败会更新时间并让提示重新出现。</summary>
+    public static bool IsAlertDismissed(AccountRefreshHealth state)
+        => state.AlertDismissedAt.HasValue && state.LastFailureAt.HasValue
+           && state.AlertDismissedAt.Value >= state.LastFailureAt.Value;
+
+    /// <summary>只收起当前这次风控提示，保留风控暂停与冷却；返回是否确有可收起的提示。</summary>
+    public bool DismissAlert(string accountId, DateTimeOffset now)
+    {
+        if (!TryGet(accountId, out var state)) return false;
+        if (state.LastFailureKind != RefreshFailureKind.PlatformVerificationOrRateLimit) return false;
+        state.AlertDismissedAt = now;
+        return true;
+    }
+
+    /// <summary>用户明确告知今天已在官方 App 手动完成：今天不再提示、不再自动签到；保留平台风控冷却，明天恢复检查。</summary>
+    public bool MarkManualResolvedToday(string accountId, DateTimeOffset now)
+    {
+        if (!TryGet(accountId, out var state)) return false;
+        state.ManualResolvedForDate = LocalDateKey(now);
+        // 只按「今天」抑制；不写通用的已读时间，否则明天的提示也会被一并压住。
+        state.AlertDismissedAt = null;
+        return true;
+    }
 
     public void Remove(string accountId) => Accounts.Remove(accountId);
 
@@ -137,6 +175,8 @@ public sealed class RefreshHealthLedger
         state.LastFailureKind = kind;
         state.LastFailureStage = stage;
         state.LastFailureMessage = Clean(message);
+        state.AlertDismissedAt = null;
+        state.ManualResolvedForDate = string.Empty;
         var cooldown = CooldownFor(kind);
         if (cooldown > TimeSpan.Zero)
         {
@@ -156,6 +196,8 @@ public sealed class RefreshHealthLedger
             state.LastFailureStage = string.Empty;
             state.LastFailureMessage = string.Empty;
             state.CooldownUntil = null;
+            state.AlertDismissedAt = null;
+            state.ManualResolvedForDate = string.Empty;
         }
     }
 
@@ -223,6 +265,8 @@ public sealed class RefreshHealthLedger
                 state.LastFailureStage = string.Empty;
                 state.LastFailureMessage = string.Empty;
                 state.CooldownUntil = null;
+                state.AlertDismissedAt = null;
+                state.ManualResolvedForDate = string.Empty;
             }
             return;
         }

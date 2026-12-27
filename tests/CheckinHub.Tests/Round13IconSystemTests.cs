@@ -159,8 +159,8 @@ internal static class Round13IconSystemTests
             foreach (var token in new[] { "1.5 → 2.0", "2.0 → 2.1", "2.0 → 2.0.01", "2.0.01 → 2.0.02", "主版本提升时次版本、修订号清零", "固定 `+1`", "不改写已经发布的版本号和 tag", "只做小修补或纯视觉微调时**不要**用这一档" })
                 Contains(policy, token, "policy records " + token);
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>40</ApplicationVersion>", "v3.2.01 monotonic code = previous 36 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.4</ApplicationDisplayVersion>", "local retry wiring regression takes the two-digit patch band under v3.2");
+            Contains(csproj, "<ApplicationVersion>41</ApplicationVersion>", "v3.5 monotonic code = previous 40 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.5</ApplicationDisplayVersion>", "v3.5 takes the feature iteration band");
             Contains(policy, "v1.5 → **v2.0（+1）**", "the current release records why it takes the major band");
             Contains(policy, "Android 全部 **47** 枚自绘语义图标", "decision grounded in this delivery's scope");
             Contains(policy, "v2.0.01 → **v3.0（+1）**", "the new major release records why it takes the major band");
@@ -169,7 +169,8 @@ internal static class Round13IconSystemTests
             Contains(policy, "v3.2 → **v3.2.01（+0.01，versionCode 36→37）**", "prior local bug fix records why it takes the patch band");
             Contains(policy, "v3.2.01 → **v3.3（+0.1，versionCode 37→38）**", "prior appearance, risk handoff and import guidance feature iteration records why it takes the minor band");
             Contains(policy, "v3.3 → **v3.3.01（+0.01，versionCode 38→39）**", "prior optical icon-size correction records why it takes the patch band");
-            Contains(policy, "v3.3.01 → **v3.4（+0.1，versionCode 39→40）**", "latest official WuWa cloud import takes the feature iteration band");
+            Contains(policy, "v3.3.01 → **v3.4（+0.1，versionCode 39→40）**", "prior official WuWa cloud import takes the feature iteration band");
+            Contains(policy, "v3.4 → **v3.5（+0.1，versionCode 40→41）**", "latest login, risk acknowledgement, freshness cache and WuWa resilience iteration takes the feature iteration band");
         });
     }
 

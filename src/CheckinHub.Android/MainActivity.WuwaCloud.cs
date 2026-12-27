@@ -21,12 +21,35 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private const string WuwaKeepLoginPreference = "wuwa_cloud_keep_login";
+    private const string WuwaPendingImportPreference = "wuwa_cloud_pending_import";
     private WuwaCloudImportSession? _wuwaCloudSession;
+
+    /// <summary>登录/读取被系统回收后再次打开 App：直接回到鸣潮云工具页继续，不要求用户重新找入口。</summary>
+    private void TryResumeInterruptedWuwaImport()
+    {
+        try
+        {
+            if (!_prefs.GetBoolean(WuwaPendingImportPreference, false)) return;
+            if (_wuwaCloudSession != null || _gachaFetching) return;
+            _page = AppPage.Gacha;
+            _gachaGame = "wuwa";
+            _gachaInfoTab = GachaInfoTab.Read;
+            RenderPage();
+            _root.PostDelayed(() =>
+            {
+                if (IsDestroyed || IsFinishing || _wuwaCloudSession != null || _gachaFetching) return;
+                StartWuwaCloudImport();
+            }, 450);
+        }
+        catch { }
+    }
 
     private void StartWuwaCloudImport()
     {
         if (_gachaFetching || _gachaGame != "wuwa" || _wuwaCloudSession != null) return;
         UiKit.HideSoftKeyboard(this);
+        // 先记为「进行中」：若登录时切到短信 App 导致进程/页面被系统回收，下次打开直接恢复到这里。
+        _prefs.Edit()!.PutBoolean(WuwaPendingImportPreference, true)!.Apply();
         _wuwaCloudSession = new WuwaCloudImportSession(this);
         _wuwaCloudSession.Open();
     }
@@ -55,7 +78,7 @@ public partial class MainActivity
     {
         GachaFetchState.Empty => "本次没有读到可显示的唤取记录。请确认登录的是有抽卡记录的库洛账号，或稍后重试。已有记录不受影响。",
         GachaFetchState.AuthKeyExpired => "读取授权已过期或无效。请重新点「云工具页自动获取」，登录后再打开一次「唤取记录」。本次同步失败，已有记录不受影响。",
-        GachaFetchState.RateLimited => "官方提示请求较多，请稍等几分钟再试。本次同步失败，已有记录不受影响。",
+        GachaFetchState.RateLimited => "官方记录接口返回 403/请求较多（拒绝访问或限流）。这通常是刚登录后一次读取多个卡池过快、或临时读取授权失效；请等待几分钟，重新从官方页面打开一次「唤取记录」，不要连续点重试。本次同步失败，已有记录不受影响。",
         GachaFetchState.NetworkError => "网络连接没有完成，请检查网络后重试。本次同步失败，已有记录不受影响。",
         GachaFetchState.InvalidLink => "没有取得完整的官方读取授权，请重新登录并手动点击「唤取记录」一次；也可以改用下方的手动粘贴。本次同步失败，已有记录不受影响。",
         _ => "官方记录接口暂时没有正常返回，请稍后重试。本次同步失败，已有记录不受影响。",
@@ -174,6 +197,10 @@ public partial class MainActivity
         private double _activeMs;
         private double _lastSampleMs;
         private double _lastClickMs = -10000;
+        private double _lastLoginSeenMs = -100000;
+        private bool _pendingClickWithoutLogin;
+        private const int MaxAutoClicks = 6;
+        private const double LoginAppearGraceMs = 15000;
         private WuwaCloudCapture? _capture;
         private GachaLinkInfo? _link;
         private CancellationTokenSource? _fetchCts;
@@ -194,7 +221,7 @@ public partial class MainActivity
             var heading = UiKit.Text(owner, "云工具页自动获取 · 鸣潮", 17f, Palette.Text, bold: true);
             head.AddView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             var close = new AuroraButton(owner, "关闭", Resource.Drawable.ic_close, ButtonKind.Ghost, small: true);
-            close.Click += (_, _) => CloseInternal(cancelFetch: true);
+            close.Click += (_, _) => CloseInternal(cancelFetch: true, clearPending: true);
             head.AddView(close, new LinearLayout.LayoutParams(UiKit.Dp(82), UiKit.Dp(38)));
             root.AddView(head);
 
@@ -205,7 +232,7 @@ public partial class MainActivity
             privacy.SetPadding(0, UiKit.Dp(4), 0, UiKit.Dp(6));
             root.AddView(privacy);
 
-            _status = UiKit.Text(owner, "等待登录：请在下方的内置官方页面完成登录、短信或扫码验证。", 12f, Palette.Violet, bold: true);
+            _status = UiKit.Text(owner, "等待登录：请在内置官方页面完成登录；若官方登录窗口超时关闭会自动重新打开。验证码可下拉通知栏查看，尽量不要切走应用。", 12f, Palette.Violet, bold: true);
             _status.SetLineSpacing(0f, 1.38f);
             root.AddView(_status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(7) });
 
@@ -254,7 +281,7 @@ public partial class MainActivity
                 var message = _manualAnnounced
                     ? null
                     : "需要手动粘贴：可把官方唤取记录分享链接粘贴到下方输入框，再点「读取到本机」。";
-                CloseInternal(cancelFetch: true);
+                CloseInternal(cancelFetch: true, clearPending: true);
                 _owner.OnWuwaCloudManualFallback(message);
             };
             actions.AddView(manual, new LinearLayout.LayoutParams(0, UiKit.Dp(42), 1f));
@@ -265,7 +292,7 @@ public partial class MainActivity
 
             _dialog.SetContentView(root);
             _dialog.SetCanceledOnTouchOutside(false);
-            _dialog.SetOnCancelListener(new WuwaCancelListener(() => CloseInternal(cancelFetch: true)));
+            _dialog.SetOnCancelListener(new WuwaCancelListener(() => CloseInternal(cancelFetch: true, clearPending: true)));
 
             _onTick = Tick;
             _onProbe = HandleProbe;
@@ -324,6 +351,8 @@ public partial class MainActivity
             _activeMs = 0;
             _lastSampleMs = _clock.Elapsed.TotalMilliseconds;
             _lastClickMs = -10000;
+            _lastLoginSeenMs = -100000;
+            _pendingClickWithoutLogin = false;
             _manualAnnounced = false;
             _loginVisible = false;
             _pageFinished = false;
@@ -374,21 +403,23 @@ public partial class MainActivity
             if (loginVisible)
             {
                 // 登录验证由官方 iframe 承担；这段时间暂停自动点击计时，不触碰、不读取其输入。
+                // 官方云页面自己的登录组件在 iframe 加载/初始化过慢时会于约 12 秒后自行隐藏；
+                // 若它消失且尚未登录，下一次自动点击会重新调用官方 login() 打开登录窗，而不是停在空白状态。
                 _loginVisible = true;
-                _status.Text = "等待登录：请在官方页面完成登录、短信或扫码验证。";
+                _lastLoginSeenMs = now;
+                _pendingClickWithoutLogin = false;
+                _status.SetTextColor(Palette.Violet);
+                _status.Text = "等待登录：请在官方页面完成登录、短信或扫码验证。官方登录窗口若超时关闭会自动重新打开；验证码可下拉通知栏查看。";
                 return;
             }
 
             if (_loginVisible)
             {
                 _loginVisible = false;
+                _pendingClickWithoutLogin = false;
                 _lastSampleMs = now;
-                if (_clickAttempts >= 2)
-                {
-                    AnnounceManualClick();
-                    return;
-                }
-                _status.Text = "登录页面已关闭，正在继续打开「唤取记录」…";
+                _status.SetTextColor(Palette.Violet);
+                _status.Text = "官方登录窗口已关闭，正在继续打开「唤取记录」…若刚才未登录成功，会自动重新打开登录窗口。";
             }
 
             if (!targetVisible)
@@ -405,8 +436,11 @@ public partial class MainActivity
                 return;
             }
 
-            // 第一次点击通常是在唤起官方登录（未登录时官方卡片自己会调用 login）。登录窗口关闭后允许第二次自动点击。
-            if (_clickAttempts >= 2 || now - _lastClickMs < 1300) return;
+            // 刚点过卡片时给官方 SDK 时间创建登录 iframe（它自己的初始化超时约 12 秒）；
+            // 不要连续点击卡片，否则会把官方组件的 loginPedding 占住并掩盖真正的超时。
+            var graceMs = now - _lastLoginSeenMs < 5000 ? 4000 : LoginAppearGraceMs;
+            if (_pendingClickWithoutLogin && now - _lastClickMs < graceMs) return;
+            if (_clickAttempts >= MaxAutoClicks || now - _lastClickMs < 1300) return;
             if (_clickAttempts == 0) _status.Text = "正在打开唤取记录…";
             _evaluating = true;
             try
@@ -415,17 +449,21 @@ public partial class MainActivity
                 {
                     _evaluating = false;
                     if (_disposed || _fetching || _capture != null) return;
-                    _clickAttempts++;
-                    _lastClickMs = _clock.Elapsed.TotalMilliseconds;
-                    if (!raw.Trim().Trim('"').Equals("true", StringComparison.OrdinalIgnoreCase) && _clickAttempts >= 2)
+                    var clicked = raw.Trim().Trim('"').Equals("true", StringComparison.OrdinalIgnoreCase);
+                    if (clicked)
+                    {
+                        _clickAttempts++;
+                        _lastClickMs = _clock.Elapsed.TotalMilliseconds;
+                        _pendingClickWithoutLogin = true;
+                    }
+                    if (!clicked && _clickAttempts >= MaxAutoClicks - 1)
                         AnnounceManualClick();
                 }));
             }
             catch
             {
                 _evaluating = false;
-                _clickAttempts++;
-                _lastClickMs = now;
+                _status.Text = "暂时无法操作官方页面，请点「重新加载」或改用「粘贴链接」。";
             }
         }
 
@@ -451,6 +489,7 @@ public partial class MainActivity
             if (capture == null) return;
             _handler.RemoveCallbacks(_onTick);
             _fetching = true;
+            _owner._prefs.Edit()!.PutBoolean(WuwaPendingImportPreference, false)!.Apply();
             _status.SetTextColor(Palette.Violet);
             _status.Text = "已找到唤取记录，正在拉取记录…";
             try
@@ -502,7 +541,7 @@ public partial class MainActivity
             }
         }
 
-        private void CloseInternal(bool cancelFetch)
+        private void CloseInternal(bool cancelFetch, bool clearPending = false)
         {
             if (_disposed) return;
             _disposed = true;
@@ -511,6 +550,10 @@ public partial class MainActivity
             if (cancelFetch)
             {
                 try { _fetchCts?.Cancel(); } catch { }
+            }
+            if (clearPending)
+            {
+                try { _owner._prefs.Edit()!.PutBoolean(WuwaPendingImportPreference, false)!.Apply(); } catch { }
             }
             try
             {
@@ -570,6 +613,20 @@ public partial class MainActivity
                 base.OnReceivedError(view, request, error);
                 if (request?.IsForMainFrame == true && !_session._disposed)
                     _session._status.Text = "官方页面加载不完整。请检查网络后点「重新加载」，或改用「粘贴链接」。";
+            }
+
+            public override void OnReceivedHttpError(WebView? view, IWebResourceRequest? request, WebResourceResponse? errorResponse)
+            {
+                base.OnReceivedHttpError(view, request, errorResponse);
+                if (_session._disposed || request?.IsForMainFrame != true || errorResponse == null) return;
+                var status = errorResponse.StatusCode;
+                if (status != 403 && status != 429) return;
+                _session._loginVisible = false;
+                _session._pendingClickWithoutLogin = false;
+                _session._status.SetTextColor(Palette.Amber);
+                _session._status.Text = status == 429
+                    ? "官方页面返回 HTTP 429（请求过多）。请等待几分钟，再点「重新加载」或改用「粘贴链接」。"
+                    : "官方页面返回 HTTP 403（拒绝访问）：可能是临时风控或网页会话失效。请先点「重新加载」；仍失败请改用「粘贴链接」，不要连续重试。";
             }
         }
     }

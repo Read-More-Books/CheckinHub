@@ -268,6 +268,11 @@ public partial class MainActivity
         void RebuildBody()
         {
             body.RemoveAllViews();
+            var freshness = BuildFreshnessNotice(snapshots
+                .Where(s => s.HasData || s.IsStale)
+                .Select(s => (s.FetchedAt, s.IsStale, s.StaleReason)).ToList());
+            if (freshness != null)
+                body.AddView(freshness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(4) });
             var now = DateTimeOffset.Now;
             var unixNow = now.ToUnixTimeSeconds();
             var rows = new List<(GameInfoSnapshot Snapshot, ProgressStat Banner)>();

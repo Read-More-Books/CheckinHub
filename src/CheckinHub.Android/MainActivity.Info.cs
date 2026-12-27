@@ -22,6 +22,145 @@ public partial class MainActivity
     private CancellationTokenSource? _infoCts;
     private int _infoGeneration;
     private bool _activitySoonOnly;
+    private ContentCacheStore _contentCacheStore = null!;
+    private readonly Dictionary<string, GameInfoSnapshot> _infoCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BattleRecordSnapshot> _battleCache = new(StringComparer.Ordinal);
+    private const string CachedDisplayReason = "显示上次读取的本地缓存";
+
+    private static string InfoSlotKey(GameInfoSnapshot s)
+        => string.Join("\u001f", s.AccountId, s.Uid, s.GameKey, s.Game, s.RoleName, s.Server);
+
+    private static string BattleSlotKey(BattleRecordSnapshot s)
+        => string.Join("\u001f", s.AccountId, s.Uid, s.GameKey, s.Game, s.RoleName, s.Server);
+
+    private static GameInfoSnapshot CopyInfo(GameInfoSnapshot s, bool stale, string reason) => new()
+    {
+        AccountId = s.AccountId, Community = s.Community, AccountName = s.AccountName, Game = s.Game, GameKey = s.GameKey,
+        RoleName = s.RoleName, Uid = s.Uid, Server = s.Server, FetchedAt = s.FetchedAt, State = s.State, Error = s.Error,
+        IsStale = stale, StaleReason = reason, Resources = s.Resources, Activities = s.Activities, Events = s.Events,
+    };
+
+    private static BattleRecordSnapshot CopyBattle(BattleRecordSnapshot s, bool stale, string reason) => new()
+    {
+        AccountId = s.AccountId, Community = s.Community, AccountName = s.AccountName, Game = s.Game, GameKey = s.GameKey,
+        RoleName = s.RoleName, Uid = s.Uid, Server = s.Server, FetchedAt = s.FetchedAt, State = s.State, Error = s.Error,
+        IsStale = stale, StaleReason = reason, Modes = s.Modes,
+    };
+
+    /// <summary>启动时载入上次成功读取的资源 / 活动 / 战绩：离线或刷新失败也能先看到上次的真实数据与读取时间。</summary>
+    private void InitializeContentCache()
+    {
+        _contentCacheStore = new ContentCacheStore(_dataDirectory);
+        ContentCacheDocument document;
+        try { document = _contentCacheStore.Load(); } catch { document = new ContentCacheDocument(); }
+        // 只恢复当前仍存在的账号：已删除/重置的账号不应从旧缓存里“复活”成幽灵卡片。
+        var currentAccountIds = _profile.Accounts.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var snapshot in document.Info)
+        {
+            if (snapshot != null && snapshot.HasData && currentAccountIds.Contains(snapshot.AccountId)) _infoCache[InfoSlotKey(snapshot)] = CopyInfo(snapshot, false, string.Empty);
+        }
+        foreach (var snapshot in document.Battle)
+        {
+            if (snapshot != null && snapshot.HasAnyData && currentAccountIds.Contains(snapshot.AccountId)) _battleCache[BattleSlotKey(snapshot)] = CopyBattle(snapshot, false, string.Empty);
+        }
+        _infoSnapshots.AddRange(_infoCache.Values.Select(s => CopyInfo(s, true, CachedDisplayReason)));
+        _battleSnapshots.AddRange(_battleCache.Values.Select(s => CopyBattle(s, true, CachedDisplayReason)));
+    }
+
+    private GameInfoSnapshot ToDisplayInfo(GameInfoSnapshot incoming)
+    {
+        var key = InfoSlotKey(incoming);
+        if (incoming.HasData)
+        {
+            _infoCache[key] = CopyInfo(incoming, false, string.Empty);
+            return incoming;
+        }
+        if (!_infoCache.TryGetValue(key, out var cached)) return incoming;
+        var reason = string.IsNullOrWhiteSpace(incoming.Error) ? "本次未刷新成功" : incoming.Error;
+        var display = CopyInfo(cached, true, reason);
+        display.State = incoming.State == InfoState.Ok ? InfoState.Partial : incoming.State;
+        display.Error = incoming.Error;
+        return display;
+    }
+
+    private BattleRecordSnapshot ToDisplayBattle(BattleRecordSnapshot incoming)
+    {
+        var key = BattleSlotKey(incoming);
+        if (incoming.HasAnyData)
+        {
+            _battleCache[key] = CopyBattle(incoming, false, string.Empty);
+            return incoming;
+        }
+        if (!_battleCache.TryGetValue(key, out var cached)) return incoming;
+        var reason = string.IsNullOrWhiteSpace(incoming.Error) ? "本次未刷新成功" : incoming.Error;
+        var display = CopyBattle(cached, true, reason);
+        display.State = incoming.State == InfoState.Ok ? InfoState.Partial : incoming.State;
+        display.Error = incoming.Error;
+        return display;
+    }
+
+    private void SaveContentCache()
+    {
+        try
+        {
+            var accountIds = _profile.Accounts.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+            var document = new ContentCacheDocument();
+            document.Info.AddRange(_infoCache.Values.Where(s => accountIds.Contains(s.AccountId)).Select(s => CopyInfo(s, false, string.Empty)));
+            document.Battle.AddRange(_battleCache.Values.Where(s => accountIds.Contains(s.AccountId)).Select(s => CopyBattle(s, false, string.Empty)));
+            _contentCacheStore.Save(document);
+        }
+        catch
+        {
+            // 缓存写盘失败不影响本次已取得的数据与界面。
+        }
+    }
+
+    private static string LastReadText(DateTimeOffset fetchedAt)
+        => "上次读取 " + fetchedAt.ToLocalTime().ToString("MM-dd HH:mm");
+
+    /// <summary>未刷新 / 超过阈值时的统一提示：直接说明正在显示上次读取的数据、读取时间，并引导点刷新及时更新。</summary>
+    private View? BuildFreshnessNotice(IReadOnlyList<(DateTimeOffset FetchedAt, bool IsStale, string StaleReason)> items)
+    {
+        if (items.Count == 0) return null;
+        var hours = ReminderPrefs.InfoStaleHours(this);
+        var now = DateTimeOffset.Now;
+        var oldest = items.Min(i => i.FetchedAt);
+        var newest = items.Max(i => i.FetchedAt);
+        var anyStale = items.Any(i => i.IsStale);
+        var failureReason = items
+            .Where(i => i.IsStale && !string.IsNullOrWhiteSpace(i.StaleReason) && i.StaleReason != CachedDisplayReason)
+            .Select(i => i.StaleReason.Replace('\r', ' ').Replace('\n', ' ').Trim())
+            .FirstOrDefault();
+        var newestOverdue = now - newest > TimeSpan.FromHours(hours);
+        var oldestOverdue = now - oldest > TimeSpan.FromHours(hours);
+        if (!anyStale && !oldestOverdue) return null;
+
+        var range = oldest == newest
+            ? LastReadText(oldest)
+            : $"上次读取 {oldest.ToLocalTime():MM-dd HH:mm} 至 {newest.ToLocalTime():MM-dd HH:mm}";
+        // 冷启动直接读缓存时并没有发过请求，不能说「本次刷新失败」；只有本次确实带有失败原因时才用失败措辞。
+        var text = anyStale
+            ? failureReason != null
+                ? $"本次刷新没有成功（{(failureReason.Length > 60 ? failureReason[..60] + "…" : failureReason)}），正在直接显示上次读取的数据（{range}）。"
+                : $"正在直接显示上次读取的数据（{range}），不是本次实时刷新结果。"
+            : $"{range}。";
+        if (newestOverdue)
+            text += $"已超过 {hours} 小时未更新，请点「刷新」及时更新。";
+        else if (oldestOverdue)
+            text += $"部分数据已超过 {hours} 小时未更新，请点「刷新」及时更新。";
+
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetPadding(UiKit.Dp(14), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(9));
+        row.SetGravity(GravityFlags.Top);
+        row.Background = UiKit.RoundRect(Palette.WarningSoft, 10);
+        var icon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 16f, Palette.Warning);
+        row.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { TopMargin = UiKit.Dp(2), RightMargin = UiKit.Dp(8) });
+        var label = UiKit.Text(this, text, 11.5f, Palette.Warning);
+        label.SetLineSpacing(0, 1.4f);
+        row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        AnimatorUtil.FadeIn(row, 140, 0f, 100);
+        return row;
+    }
 
     // R13：默认折叠是每次进入/刷新的状态；本轮会话内记住用户主动展开的组。
     private readonly HashSet<string> _expandedInfoGroups = new(StringComparer.Ordinal);
@@ -121,7 +260,7 @@ public partial class MainActivity
                     if (generation != _infoGeneration || IsDestroyed)
                         return;
                     _infoSnapshots.RemoveAll(s => snapshots.Any(p => p.AccountId == s.AccountId));
-                    _infoSnapshots.AddRange(snapshots);
+                    _infoSnapshots.AddRange(snapshots.Select(ToDisplayInfo));
                     _store.Save(_profile);
                     if (ShouldRenderDataPanels())
                         RequestDataPageRender();
@@ -129,7 +268,8 @@ public partial class MainActivity
             });
             if (generation != _infoGeneration)
                 return;
-            _infoSnapshots = results.ToList();
+            _infoSnapshots = results.Select(ToDisplayInfo).ToList();
+            SaveContentCache();
             _infoLoadedAt = DateTimeOffset.Now;
             var recordedAt = DateTimeOffset.Now;
             RecordRefreshHealth(ledger => ledger.RecordInfo(_infoSnapshots, recordedAt));
@@ -230,6 +370,12 @@ public partial class MainActivity
         panel.AddView(body);
         // 始终填充 body；折叠只改可见性。区块本身在失败/超时/无数据时也保留。
         RegisterSection(key, panel, header, body, quickNav: community == null);
+
+        var freshness = BuildFreshnessNotice(snapshots
+            .Where(s => s.HasData || s.IsStale)
+            .Select(s => (s.FetchedAt, s.IsStale, s.StaleReason)).ToList());
+        if (freshness != null)
+            body.AddView(freshness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(4) });
 
         var hasContent = false;
         foreach (var snapshot in snapshots)
@@ -517,7 +663,12 @@ public partial class MainActivity
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(snapshot.Error))
+        var overdue = DateTimeOffset.Now - snapshot.FetchedAt > TimeSpan.FromHours(ReminderPrefs.InfoStaleHours(this));
+        var readLine = UiKit.Text(this, LastReadText(snapshot.FetchedAt), 10f, overdue ? Palette.Warning : Palette.Text3, mono: true);
+        readLine.SetPadding(0, UiKit.Dp(8), 0, 0);
+        card.AddView(readLine);
+
+        if (!snapshot.IsStale && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
             var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error), 11.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.35f);
@@ -633,6 +784,12 @@ public partial class MainActivity
                     .Where(s => IsPlain(s) && IsShown(s, unixNow) && !ProgressStatusPresenter.IsFinished(s) && !ProgressVisibility.IsUnopened(s, unixNow))
                     .Select(stat => (snapshot.Game, stat))), now);
             var soonCount = ending.Sum(g => g.Count);
+
+            var freshness = BuildFreshnessNotice(snapshots
+                .Where(s => s.HasData || s.IsStale)
+                .Select(s => (s.FetchedAt, s.IsStale, s.StaleReason)).ToList());
+            if (freshness != null)
+                body.AddView(freshness, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { BottomMargin = UiKit.Dp(4) });
 
             var anyError = snapshots.Any(s => !string.IsNullOrWhiteSpace(s.Error));
             if (allStats.Count == 0 && !anyError)
