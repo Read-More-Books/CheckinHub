@@ -1,16 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.3.01（versionCode 39）**：[Gitee 仓库](https://gitee.com/whyatt/checkin-hub) · [Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.3.01) · [GitHub 镜像与备用 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.3.01)。
+> **当前正式版 v3.4（versionCode 40）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.4) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.4)。
 >
-> **v3.3.01 是小改／修订（+0.01，versionCode 固定 38→39）。** 只把深渊与战绩的宽扁手柄轮廓提高到38dp，仍居中放在原44dp圆角盒中；其他板块图标仍28dp。保留 v3.3 的全部功能：本地背景与板块透明度、醒目平台风控人工验证一次、崩铁/鸣潮手把手导入、Gitee直连更新回退。APK CheckinHub-3.3.01.apk：22,758,109 bytes，SHA-256 5fc9afa59a93edda252dbeae77891c16500ef625a8d2c3f89f0929c629c931fe；更新清单225 bytes，SHA-256 020242e7572194034dc381575f9a693166a909d7f83a35bf8c894fc5f81f7cb4。详见 [3.3.01 发布说明](docs/release-notes-3.3.01.md)。
->
-> **上一版 v3.3（中改 +0.1，versionCode 38）**：侧栏/抽屉/轨道换用 v5「双签落印」图标，应用英文名统一为 CheckinHub；设置新增纯本地背景、板块不透明度与背景柔化（背景副本与账号一样在私有数据内跨覆盖更新保留，不上传）；平台风控触发时全页面顶部醒目朱砂警示，明确请到官方 App 手动验证一次，再由用户点一次受保护的手动重试；崩铁与鸣潮抽卡页新增详细手把手导入、官方有效期与失败指导；更新器新增 Gitee API 限流后的 Gitee 直连发布清单，GitHub 备用线路中断不再误导为主源错误。自动签到仍默认关闭。详见 [3.3 发布说明](docs/release-notes-3.3.md)。
->
-> **上一版 v3.2.01（小改／修订 +0.01，versionCode 37）**：修复 v3.2 深渊与战绩无缓存空态“重试”误走资源回调的接线回归；v3.2 的后台/提醒默认关闭显式开启、已选角色范围、分账号健康与冷却、独立手动缓存、已完成重签默认跳过、不自动弹验证等安全基线全部保留，详见 [3.2.01 发布说明](docs/release-notes-3.2.01.md) 与 [3.2 发布说明](docs/release-notes-3.2.md)。
->
-> **更早里程碑**：v3.1 选定 A 分段打卡轨、四游戏抽卡长期档案导出与恢复（[3.1 发布说明](docs/release-notes-3.1.md)）；v3.0 青笺苔墨暖纸水彩视觉、手机五栏导航与真实日签环（[3.0 发布说明](docs/release-notes-3.0.md) · [设计规范](docs/mossletter-ui-design-v3.0.md)）；v2.0.01 官方出金美术随包、星铁双名池独立（[2.0.01 发布说明](docs/release-notes-2.0.01.md)）；v2.0 的 47 枚自绘语义图标换代（[2.0 发布说明](docs/release-notes-2.0.md) · [图标系统审阅板](docs/android-icon-system-v2.0.md)）。官方资产来源见[第三方说明](docs/THIRD_PARTY_NOTICES.md)。
->
-> 版本规则写入 [AGENTS.md](AGENTS.md) 与 [docs/versioning.md](docs/versioning.md)：全量/里程碑 +1、成模块功能 +0.1、小修补 +0.01；`versionCode` 每次发布固定 +1（v3.2.01：36→37；v3.2：35→36）。主版本只按改动级别取，不为升号而升号、也不回避真正的大改。v1.4 撤回、v1.5 安装修复等旧记录仍有效。
+> **v3.4 是中改／功能迭代（+0.1，versionCode 39→40）。** 抽卡图鉴纠错与读取/分析双分页；星铁直读实测失败后关闭，改为 UIGF/SRGF 多文件预览导入与微信查询入口；新增设置「恢复默认设置」；启动整组标志居中。正式包 CheckinHub-3.4.apk：25,232,606 bytes，SHA-256 9387e01aa3cd6fa1dc50801a7abe8d4270f32eeefe47c75045f89d9c7368ef06。未真机验收，详见 [v3.4 发布说明](docs/release-notes-3.4.md)。
 
 
 

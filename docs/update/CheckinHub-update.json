@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "version": "3.4",
+  "tag": "v3.4",
+  "versionCode": 40,
+  "title": "CheckinHub v3.4 · 抽卡体验与设置恢复",
+  "notes": "抽卡图鉴纠错、读取/分析双分页；星铁直读实测失败后关闭并改为 UIGF/SRGF 多文件预览导入与微信官方小程序查询入口；设置新增恢复默认；启动整组标志居中。",
+  "apk": "CheckinHub-3.4.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.4/CheckinHub-3.4.apk",
+  "size": 25232606,
+  "sha256": "9387e01aa3cd6fa1dc50801a7abe8d4270f32eeefe47c75045f89d9c7368ef06",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.4/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.4"
+}
