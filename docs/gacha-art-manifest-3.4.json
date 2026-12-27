@@ -1,0 +1,1013 @@
+{
+ "schema": 1,
+ "game": "wuwa",
+ "version": "4.0",
+ "upstream": "juliy819/wuwa-gacha-tool-resources",
+ "release": "resources-2026.12.23-939499b1",
+ "archive_url": "https://github.com/juliy819/wuwa-gacha-tool-resources/releases/download/resources-2026.12.23-939499b1/resource-pack.zip",
+ "archive_sha256": "096382ed3524675b95a88e22129a4f0a40e90c1c83ac419b1b31c7c23c707415",
+ "catalog_sha256": "939499b15aec8a95e02c32fd036f5b62266671337b61322153ae09170b581f2b",
+ "upstream_assets_sha256": "24f9a8c4b1e07ef4206823753658a61b12445f03b4692d4b764fc26fedb7c5c3",
+ "note": "Only fifth-rarity role/weapon icons are packaged. resourceId is the official gacha resourceId; source mirror packs game data from nanoka. GachaGe used only as an independent validation oracle, never as an asset source.",
+ "items": [
+  {
+   "resourceId": "1104",
+   "name": "凌阳",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1104.webp",
+   "bytes": 32440,
+   "sha256": "b362edd08a899099983ddf9869a23755ecf79fdab9ed7d86878606bb166ec120"
+  },
+  {
+   "resourceId": "1105",
+   "name": "折枝",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1105.webp",
+   "bytes": 36304,
+   "sha256": "dad78aee2badefe028a29a1ced102ec2330c42138e74d3089379ff4d3ede6f2d"
+  },
+  {
+   "resourceId": "1107",
+   "name": "珂莱塔",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1107.webp",
+   "bytes": 33892,
+   "sha256": "51eaa7a390a2f6b7c4b371225f2dccfaa40f94a10ab8a85b61685bfbd7180ca9"
+  },
+  {
+   "resourceId": "1108",
+   "name": "绯雪",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1108.webp",
+   "bytes": 34308,
+   "sha256": "a220d2ef9cbaf60bfc6bfb4d56843455a521b886a1cc311676b2dc72049a8a77"
+  },
+  {
+   "resourceId": "1109",
+   "name": "洛瑟菈",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1109.webp",
+   "bytes": 33378,
+   "sha256": "9cb5580d9feab6547521927eb92f3a1c56ad7f189f88bd355ab3c971961200a4"
+  },
+  {
+   "resourceId": "1110",
+   "name": "穗穗",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1110.webp",
+   "bytes": 33550,
+   "sha256": "a06262ae0b37714b9aa7aec0360f3618be04afe6c2c4b65a7ecd887198106434"
+  },
+  {
+   "resourceId": "1203",
+   "name": "安可",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1203.webp",
+   "bytes": 27764,
+   "sha256": "5d66b6d009b43106b0d18bc6cc433c088db47f1e4408ed2e61235dedfa853c13"
+  },
+  {
+   "resourceId": "1205",
+   "name": "长离",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1205.webp",
+   "bytes": 32996,
+   "sha256": "cdf81f1bad6d318bc0a5baa3fe6fed92f7c0dac84fee1b854382652be0e4783f"
+  },
+  {
+   "resourceId": "1206",
+   "name": "布兰特",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1206.webp",
+   "bytes": 36636,
+   "sha256": "f6442d115ff2b81570b774cd614cbfbcf66245a674250ddd98566abde502e9c9"
+  },
+  {
+   "resourceId": "1207",
+   "name": "露帕",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1207.webp",
+   "bytes": 39596,
+   "sha256": "dfaa713398996dc21eae132daeac2bc89031fcb95eebb079c53c0efd5eb6e286"
+  },
+  {
+   "resourceId": "1208",
+   "name": "嘉贝莉娜",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1208.webp",
+   "bytes": 36074,
+   "sha256": "cd5312155dd35acd198b37a651fb3842ca32314f11e43c91e8dda446a417a913"
+  },
+  {
+   "resourceId": "1209",
+   "name": "莫宁",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1209.webp",
+   "bytes": 33922,
+   "sha256": "a3a4dd279bdfd6026765e31d7e98ff356338929d0d2a757f15d9ca25723ec9eb"
+  },
+  {
+   "resourceId": "1210",
+   "name": "爱弥斯",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1210.webp",
+   "bytes": 37506,
+   "sha256": "de6a73f9000530fe80abd0376a484eb2fe4b39ef229fc36011de461308319b44"
+  },
+  {
+   "resourceId": "1211",
+   "name": "达妮娅",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1211.webp",
+   "bytes": 36912,
+   "sha256": "0ea0eac4dc0233c305963964c543b2f85efd193493205bbef7c6049b269b65a6"
+  },
+  {
+   "resourceId": "1212",
+   "name": "景燃",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1212.webp",
+   "bytes": 29700,
+   "sha256": "df3ce3d7a1a0478ba9d287377ba418f416ffd11613461a0a12b1df13aff7aabc"
+  },
+  {
+   "resourceId": "1213",
+   "name": "安娜",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1213.webp",
+   "bytes": 37994,
+   "sha256": "d39212500b6aafdd6ac9f8fc433470921cbe7bd4f88bbe3bb0f5f94bad020ae8"
+  },
+  {
+   "resourceId": "1301",
+   "name": "卡卡罗",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1301.webp",
+   "bytes": 30968,
+   "sha256": "b5b77668d66de0b7a9e77385fe20f05be869f30606c80148fff06968cc24ba27"
+  },
+  {
+   "resourceId": "1302",
+   "name": "吟霖",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1302.webp",
+   "bytes": 30234,
+   "sha256": "a807d05f3159491171085121fd8899f4a3b55633d2c98be91b06cbcd1ff59cb3"
+  },
+  {
+   "resourceId": "1304",
+   "name": "今汐",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1304.webp",
+   "bytes": 31984,
+   "sha256": "f6e2990df12fa79f2a17520ee43e50ff411f50d874ccd0bbc1424573537b227c"
+  },
+  {
+   "resourceId": "1305",
+   "name": "相里要",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1305.webp",
+   "bytes": 23870,
+   "sha256": "49456690c1d4c4be24fabd40dee5bc688d18381a210eb7af16b3423ffa9fabe6"
+  },
+  {
+   "resourceId": "1306",
+   "name": "奥古斯塔",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1306.webp",
+   "bytes": 33724,
+   "sha256": "5dfe57733dbf79ef8eba1327a34dfd38a216c3ac16c79f33f39c7c4f570668de"
+  },
+  {
+   "resourceId": "1308",
+   "name": "丽贝卡",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1308.webp",
+   "bytes": 31708,
+   "sha256": "cd4acee79f286e4be8f8dbb16efd26ff17e047bbaa809cb1d6c92d0036a18262"
+  },
+  {
+   "resourceId": "1309",
+   "name": "漂泊者·导电",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1309.webp",
+   "bytes": 24092,
+   "sha256": "b12fc0b9a42eb9692a60a9c681e9b0ce8a17121546ab9de2583bb10b355302e7"
+  },
+  {
+   "resourceId": "1310",
+   "name": "漂泊者·导电",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1310.webp",
+   "bytes": 27700,
+   "sha256": "a2d7fadadb790a193d5ee49126a412115bf891232a61a9f455f5c21c3f7631f7"
+  },
+  {
+   "resourceId": "1311",
+   "name": "心",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1311.webp",
+   "bytes": 37352,
+   "sha256": "1366236ebc0430a626478b5f51e26551c692905c6d3b038ebb939c1e3d3ea5a3"
+  },
+  {
+   "resourceId": "1312",
+   "name": "锁暝",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1312.webp",
+   "bytes": 33734,
+   "sha256": "6a175e54b3b64bf4514b0f6ad2d794a76b448069d7f3c298359a8bbf7d7a77a5"
+  },
+  {
+   "resourceId": "1404",
+   "name": "忌炎",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1404.webp",
+   "bytes": 35254,
+   "sha256": "882823f2f0c688bd9462e44acc318d86ee03cd93ecf12f8505e027a5437b18e2"
+  },
+  {
+   "resourceId": "1405",
+   "name": "鉴心",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1405.webp",
+   "bytes": 31378,
+   "sha256": "34ace62ec00455e6a5ea9fc16ef3e6b2140289219f6d0851eff1ae74ef2db4fd"
+  },
+  {
+   "resourceId": "1406",
+   "name": "漂泊者·气动",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1406.webp",
+   "bytes": 24092,
+   "sha256": "b12fc0b9a42eb9692a60a9c681e9b0ce8a17121546ab9de2583bb10b355302e7"
+  },
+  {
+   "resourceId": "1407",
+   "name": "夏空",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1407.webp",
+   "bytes": 38716,
+   "sha256": "e6e6b067d88de39b85d919d411282f9b0813ec30b13e63d9c24bf5b697396981"
+  },
+  {
+   "resourceId": "1408",
+   "name": "漂泊者·气动",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1408.webp",
+   "bytes": 27700,
+   "sha256": "a2d7fadadb790a193d5ee49126a412115bf891232a61a9f455f5c21c3f7631f7"
+  },
+  {
+   "resourceId": "1409",
+   "name": "卡提希娅",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1409.webp",
+   "bytes": 35056,
+   "sha256": "dc0a802bcec7ef96d6eaa748ffa7258b78efa07dba8af1ca70f2930a4368a83a"
+  },
+  {
+   "resourceId": "1410",
+   "name": "尤诺",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1410.webp",
+   "bytes": 37670,
+   "sha256": "0acdd97c458228ba19cc15699f4d04ea583aebac5465f44616d550fabac52357"
+  },
+  {
+   "resourceId": "1411",
+   "name": "仇远",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1411.webp",
+   "bytes": 37282,
+   "sha256": "ebe71e6bfdd1811f6b3cd656f4b540953d7f0d70089e872f8d8a6e6752aa69d4"
+  },
+  {
+   "resourceId": "1412",
+   "name": "西格莉卡",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1412.webp",
+   "bytes": 38802,
+   "sha256": "823cb682ec84807b0b801149fa47a1a74cf92c7c79ccda931df3195f22aa158c"
+  },
+  {
+   "resourceId": "1413",
+   "name": "清宵",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1413.webp",
+   "bytes": 39784,
+   "sha256": "169e5d82e6013aa1860e579eac347673ad80e770b85d332f51c1b86d9ac57ae5"
+  },
+  {
+   "resourceId": "1501",
+   "name": "漂泊者·衍射",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1501.webp",
+   "bytes": 24092,
+   "sha256": "b12fc0b9a42eb9692a60a9c681e9b0ce8a17121546ab9de2583bb10b355302e7"
+  },
+  {
+   "resourceId": "1502",
+   "name": "漂泊者·衍射",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1502.webp",
+   "bytes": 27700,
+   "sha256": "a2d7fadadb790a193d5ee49126a412115bf891232a61a9f455f5c21c3f7631f7"
+  },
+  {
+   "resourceId": "1503",
+   "name": "维里奈",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1503.webp",
+   "bytes": 30752,
+   "sha256": "493ef288fad904d9f47003232b6841327bd746d0ad75cd71d771db16fe030c1f"
+  },
+  {
+   "resourceId": "1505",
+   "name": "守岸人",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1505.webp",
+   "bytes": 34114,
+   "sha256": "7bb766529ef8ff1384f1cf501db14a6cf23b6f1acc8bba22507d6a9b1dda8114"
+  },
+  {
+   "resourceId": "1506",
+   "name": "菲比",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1506.webp",
+   "bytes": 29524,
+   "sha256": "af417222649b96e3d324854624d28d855c8ba35e195a1745b4108725b78b3c1e"
+  },
+  {
+   "resourceId": "1507",
+   "name": "赞妮",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1507.webp",
+   "bytes": 33434,
+   "sha256": "72e7feeca360bbf26bd5afdbc635cb17bbbf88ef709f6b4fb71de2cede1bfda9"
+  },
+  {
+   "resourceId": "1508",
+   "name": "千咲",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1508.webp",
+   "bytes": 31348,
+   "sha256": "03aa1a6ac79ff973061bcf6b0e750e3d92282bd8bbfbf3658fa10bdff148bba3"
+  },
+  {
+   "resourceId": "1509",
+   "name": "琳奈",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1509.webp",
+   "bytes": 34506,
+   "sha256": "4f7350c233f917eddc12f26bf39f60c6b0e758d0ad71cd9975e1f304b1d4e944"
+  },
+  {
+   "resourceId": "1510",
+   "name": "陆·赫斯",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1510.webp",
+   "bytes": 29882,
+   "sha256": "425c0438d5ab3301f1df1024845bb5969dcdb199f7aedae947975edc67319f55"
+  },
+  {
+   "resourceId": "1511",
+   "name": "露西",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1511.webp",
+   "bytes": 30280,
+   "sha256": "e2d2cdd337feed3342c796ec2c27a20795c501ad9291a28a8e4db02c43fc0d26"
+  },
+  {
+   "resourceId": "1512",
+   "name": "莉莉",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1512.webp",
+   "bytes": 35190,
+   "sha256": "08f4d950f9a488e2277ce012a5ccf8557fd8639101353750af501a658e3703d7"
+  },
+  {
+   "resourceId": "1513",
+   "name": "露希尔",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1513.webp",
+   "bytes": 40848,
+   "sha256": "4190a63128c574667c651f1f757a5b924bfa784b24ac24b5b4d2baca0fca5212"
+  },
+  {
+   "resourceId": "1603",
+   "name": "椿",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1603.webp",
+   "bytes": 36640,
+   "sha256": "456aed166428885ebcac49ec3444650d42fa4afbdf28c48f330d5aeb4a5fc7c0"
+  },
+  {
+   "resourceId": "1604",
+   "name": "漂泊者·湮灭",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1604.webp",
+   "bytes": 27700,
+   "sha256": "a2d7fadadb790a193d5ee49126a412115bf891232a61a9f455f5c21c3f7631f7"
+  },
+  {
+   "resourceId": "1605",
+   "name": "漂泊者·湮灭",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1605.webp",
+   "bytes": 24092,
+   "sha256": "b12fc0b9a42eb9692a60a9c681e9b0ce8a17121546ab9de2583bb10b355302e7"
+  },
+  {
+   "resourceId": "1606",
+   "name": "洛可可",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1606.webp",
+   "bytes": 35942,
+   "sha256": "99ac513f6198ab86ab4d1f440dd81daa6053a49e791fb29e42b24bec101b13b2"
+  },
+  {
+   "resourceId": "1607",
+   "name": "坎特蕾拉",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1607.webp",
+   "bytes": 34778,
+   "sha256": "4638ba34ef6397aec96685581dc387869a5a402304c3f78bbf7759197d07f779"
+  },
+  {
+   "resourceId": "1608",
+   "name": "弗洛洛",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1608.webp",
+   "bytes": 30176,
+   "sha256": "f12524c3da8dd950308ec5301ad70e577b9f9107f914312e48b14690b9c2e369"
+  },
+  {
+   "resourceId": "1610",
+   "name": "秧秧·玄翎",
+   "kind": "role",
+   "quality": 5,
+   "asset": "wuwa_1610.webp",
+   "bytes": 32210,
+   "sha256": "8e5db7be34e38ddc12d3282058be54035bdf0c337e5db009fd09cb6dc358dd53"
+  },
+  {
+   "resourceId": "21010015",
+   "name": "浩境粼光",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010015.webp",
+   "bytes": 19004,
+   "sha256": "68d6887992ce5a2fd77e91af2e2c07ebad5c786e49af6a1038c79d4e230b48e6"
+  },
+  {
+   "resourceId": "21010016",
+   "name": "苍鳞千嶂",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010016.webp",
+   "bytes": 17150,
+   "sha256": "4ca149139b179ebaf2272300dfaa1394c006964c7f3db206125b79a1fc915b5e"
+  },
+  {
+   "resourceId": "21010026",
+   "name": "时和岁稔",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010026.webp",
+   "bytes": 22158,
+   "sha256": "efdc1165c32c6f59c73ea54902bb769fa6df72c3c0e4f5af54dfd0f3fd767673"
+  },
+  {
+   "resourceId": "21010036",
+   "name": "焰痕",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010036.webp",
+   "bytes": 22104,
+   "sha256": "ab3d61ea3e8bb6e852517d5b47547cd757d5e476ff2356b6b5776e39edd825b0"
+  },
+  {
+   "resourceId": "21010045",
+   "name": "源能机锋",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010045.webp",
+   "bytes": 23244,
+   "sha256": "fb3d54b9e470474666a4400731bb7b4e0a43b4972393fed54564f2bce32ecafd"
+  },
+  {
+   "resourceId": "21010046",
+   "name": "驭冕铸雷之权",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010046.webp",
+   "bytes": 37638,
+   "sha256": "183921f8e69b5f3638c7537f4795f3073c4957ceffd9e8e6c179f250a0e452d6"
+  },
+  {
+   "resourceId": "21010056",
+   "name": "昙切",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010056.webp",
+   "bytes": 37800,
+   "sha256": "5e71dffe6b1f8cdfd08f96196cd79e940a5fcf7ed24760b24b99122dc7b0040c"
+  },
+  {
+   "resourceId": "21010066",
+   "name": "宙算仪轨",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010066.webp",
+   "bytes": 59334,
+   "sha256": "6f2c479a5a57ce96f1620904d41b7e34a5a13ad7e1eaea88b28f62b5ac282e63"
+  },
+  {
+   "resourceId": "21010076",
+   "name": "千般渡",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21010076.webp",
+   "bytes": 47390,
+   "sha256": "0f29d2968e9e26eb8f5c8bdbbb84e7bfcfde35777fdc24c01b2dbc52dd551fef"
+  },
+  {
+   "resourceId": "21020015",
+   "name": "千古洑流",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020015.webp",
+   "bytes": 17568,
+   "sha256": "b04b9785c826e7c0a6d103ce2f2957b85949a53728511d46586658b79488d259"
+  },
+  {
+   "resourceId": "21020016",
+   "name": "赫奕流明",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020016.webp",
+   "bytes": 23858,
+   "sha256": "9282b069348dd76f626023c5fea6c266262f8b5693a4922139dc3db30b26fdcd"
+  },
+  {
+   "resourceId": "21020026",
+   "name": "裁春",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020026.webp",
+   "bytes": 26950,
+   "sha256": "ddd78eee933cdf3b568eea351726c231eaf6207ee67178cfeabba6cc86b7a672"
+  },
+  {
+   "resourceId": "21020036",
+   "name": "不灭航路",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020036.webp",
+   "bytes": 28862,
+   "sha256": "093d1dbe1d252caad4eafc26da83a1623483815b0f2843680336351499ea5291"
+  },
+  {
+   "resourceId": "21020045",
+   "name": "镭射切变",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020045.webp",
+   "bytes": 22040,
+   "sha256": "dfcec6ef8e94c0e0ea24970805917a520bcc789ff3cb816469f7a5f2975e4383"
+  },
+  {
+   "resourceId": "21020046",
+   "name": "血誓盟约",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020046.webp",
+   "bytes": 24956,
+   "sha256": "2ccde74cd8be2937cd6cf7953ec74e5b7654dd56f2d8ccf7b597ede11e32cfd0"
+  },
+  {
+   "resourceId": "21020056",
+   "name": "不屈命定之冠",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020056.webp",
+   "bytes": 44776,
+   "sha256": "9bd2697b77ed3c6ba4da8f0e615c4f6b83a3e7ad7b0dc2f3bbfeb61f619b86e8"
+  },
+  {
+   "resourceId": "21020066",
+   "name": "裁竹",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020066.webp",
+   "bytes": 26342,
+   "sha256": "c94a7f49043ad2a9f31037215bf37b87bce3033f1d8748c6fd3a0737e2c8dcb5"
+  },
+  {
+   "resourceId": "21020076",
+   "name": "永远的启明星",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020076.webp",
+   "bytes": 44630,
+   "sha256": "1e936677bef74387e98a306dcff09f2b0f952b1b4c062590a8aa9d1dbd39d83c"
+  },
+  {
+   "resourceId": "21020086",
+   "name": "灼霜",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020086.webp",
+   "bytes": 41856,
+   "sha256": "f2c30e9c173ba172abbb7a5461697a946329e4894a766f087456c662055eaab5"
+  },
+  {
+   "resourceId": "21020096",
+   "name": "天之苍苍",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020096.webp",
+   "bytes": 31904,
+   "sha256": "f422c5e4854f95449008b21b8c718e37470a8b81b15239e63ee72357c1cf9ef2"
+  },
+  {
+   "resourceId": "21020106",
+   "name": "云琅",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020106.webp",
+   "bytes": 43808,
+   "sha256": "b47a7cfbab6c6e932a1e89de71584597d322a48df68ce372c685f3eba9024254"
+  },
+  {
+   "resourceId": "21020107",
+   "name": "沉冥",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21020107.webp",
+   "bytes": 51242,
+   "sha256": "504628809034b6eadb8f2f41f226142c32726e4e0b494bd20aaba88fd460de05"
+  },
+  {
+   "resourceId": "21030015",
+   "name": "停驻之烟",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030015.webp",
+   "bytes": 13584,
+   "sha256": "65b888fe54a7ea3151ca002329f9af2ca5750d2e9f0ace1cc154a8bd978c91c0"
+  },
+  {
+   "resourceId": "21030016",
+   "name": "死与舞",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030016.webp",
+   "bytes": 18080,
+   "sha256": "6cfb7a1ad21ee4f83397b17177c49166cac5e23f6199454c165809aabbb63939"
+  },
+  {
+   "resourceId": "21030026",
+   "name": "林间的咏叹调",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030026.webp",
+   "bytes": 17500,
+   "sha256": "ee24573fdaebe383e9afeebbf4c2794d99f435e7cd5eb07c39084abd532ee5ae"
+  },
+  {
+   "resourceId": "21030036",
+   "name": "光影双生",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030036.webp",
+   "bytes": 31058,
+   "sha256": "98893844ddab19652d5644e4249398354b3ee401b1015b475078c5d959796074"
+  },
+  {
+   "resourceId": "21030045",
+   "name": "相位涟漪",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030045.webp",
+   "bytes": 15408,
+   "sha256": "5aa70e8c80a32fd409f519b025c6bcb5da6ea98b52f9d76348b2ab1509342daf"
+  },
+  {
+   "resourceId": "21030046",
+   "name": "溢彩荧辉",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030046.webp",
+   "bytes": 32484,
+   "sha256": "beef8a455833d16c5a2c1b88c4535e18d90c06aee5873100f625d18a4ee8734e"
+  },
+  {
+   "resourceId": "21030056",
+   "name": "蜃影",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030056.webp",
+   "bytes": 30082,
+   "sha256": "d9a5d00399c86448b7e31526e047735737fa9e6c0b1a1abff3d93a1ce98bd398"
+  },
+  {
+   "resourceId": "21030066",
+   "name": "碎骨",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030066.webp",
+   "bytes": 35262,
+   "sha256": "8fd161b2c1fd31b7d441757204183fc78de48e2816720e67b1bd865739b6f819"
+  },
+  {
+   "resourceId": "21030076",
+   "name": "安魂",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030076.webp",
+   "bytes": 21860,
+   "sha256": "ceed562c7fead16fa94f0d6ab6124a64a21c1d718d2cbd6d32561758073e6fa3"
+  },
+  {
+   "resourceId": "21030086",
+   "name": "喵呜",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21030086.webp",
+   "bytes": 26262,
+   "sha256": "4a0275da0737225e91c8a807e8400f8f4d5b948c9da7723989ef3877fb1ff972"
+  },
+  {
+   "resourceId": "21040015",
+   "name": "擎渊怒涛",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040015.webp",
+   "bytes": 17432,
+   "sha256": "9f7ab4fc11908c2110b6d610b898ff49d40287deef4bab1ef81887fbb37e8d31"
+  },
+  {
+   "resourceId": "21040016",
+   "name": "诸方玄枢",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040016.webp",
+   "bytes": 17952,
+   "sha256": "928f93f9ea113a77050cbb2cf6f69a90b7a5e810f68706c18448b906b44b4b36"
+  },
+  {
+   "resourceId": "21040026",
+   "name": "悲喜剧",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040026.webp",
+   "bytes": 29700,
+   "sha256": "57b2e65f45fe367b83c4740ca828730722e6b946eb67840633f0ddc2197a3ed6"
+  },
+  {
+   "resourceId": "21040036",
+   "name": "焰光裁定",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040036.webp",
+   "bytes": 20806,
+   "sha256": "6cd57405cada16d38055f5bd7fb35e52ad2fdcf145fbbb33e6e926488a0ec3e9"
+  },
+  {
+   "resourceId": "21040045",
+   "name": "脉冲协臂",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040045.webp",
+   "bytes": 21790,
+   "sha256": "284fcf54e4d54c8e46d3c02133eac26d7803d19d29c2f12c4cea5b1eb10efb9c"
+  },
+  {
+   "resourceId": "21040046",
+   "name": "万物持存的注释",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040046.webp",
+   "bytes": 52522,
+   "sha256": "ab1b5672fdb26580a4a566c6b2e09dc3f250366a78ce1d4d2f430fe1b843a06d"
+  },
+  {
+   "resourceId": "21040056",
+   "name": "白昼之脊",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040056.webp",
+   "bytes": 41378,
+   "sha256": "bc758b8214fd8e0bbed02d151791dd0320d8ccafe69c1e8f6a51ec8554986d48"
+  },
+  {
+   "resourceId": "21040066",
+   "name": "昭日译注",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21040066.webp",
+   "bytes": 51108,
+   "sha256": "464a1cf7b3260c40aacc95b390205b4a6dc8b76e4d15a800edc83edb9c87c9dc"
+  },
+  {
+   "resourceId": "21050015",
+   "name": "漪澜浮录",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050015.webp",
+   "bytes": 15056,
+   "sha256": "370af35a0b4b9ab9b4dc1b4a09f3cc2ecbcbc9e9888c584abbbad5ec6895c7c5"
+  },
+  {
+   "resourceId": "21050016",
+   "name": "掣傀之手",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050016.webp",
+   "bytes": 18846,
+   "sha256": "8fc0bef361e0f98292a0bec5e1db037b36ea729953f235a17a0b4aa0511b244d"
+  },
+  {
+   "resourceId": "21050026",
+   "name": "琼枝冰绡",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050026.webp",
+   "bytes": 44860,
+   "sha256": "ac1c8030b0bee92a77100420afe2c37c0df9614a784620b057fc397ae08d4f75"
+  },
+  {
+   "resourceId": "21050036",
+   "name": "星序协响",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050036.webp",
+   "bytes": 40708,
+   "sha256": "eb53cf36c799f6e2933a15d911ff09ef20b09af0c6d312e20d01a66940b53a52"
+  },
+  {
+   "resourceId": "21050045",
+   "name": "玻色星仪",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050045.webp",
+   "bytes": 25108,
+   "sha256": "ef5a1b99e61e81b767d28837b82fc2998e3c073226333fd60ffc974b0d438541"
+  },
+  {
+   "resourceId": "21050046",
+   "name": "和光回唱",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050046.webp",
+   "bytes": 31892,
+   "sha256": "e2a9a6138837b131ecb1ba425c2e19d75625fc48586e0695b5c1d31b3c965557"
+  },
+  {
+   "resourceId": "21050056",
+   "name": "海的呢喃",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050056.webp",
+   "bytes": 39532,
+   "sha256": "b1a240f8c42632dd4ccb6040feacc60ca5cd6539cf828036950875f025920ea1"
+  },
+  {
+   "resourceId": "21050066",
+   "name": "幽冥的忘忧章",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050066.webp",
+   "bytes": 38056,
+   "sha256": "97ece08bbac7521ff343edd64b0506adf099c3b792d2f10ee6aaa212f4e14bb9"
+  },
+  {
+   "resourceId": "21050076",
+   "name": "赝作的矮星",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050076.webp",
+   "bytes": 48880,
+   "sha256": "9010251a7438c50dd1f5c1f4a7aff10f99cc59a563882e4440c6e815fef36879"
+  },
+  {
+   "resourceId": "21050086",
+   "name": "存帧",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050086.webp",
+   "bytes": 45442,
+   "sha256": "0a9f5a8ca019108a764a3c48209614952f5126d92d38020726a49e30ecdc1b0b"
+  },
+  {
+   "resourceId": "21050096",
+   "name": "栖霞饮露",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050096.webp",
+   "bytes": 51664,
+   "sha256": "20c3cf85fa64b117851215a689b921356ec47e4c9757033309f7ac6c76a33b9d"
+  },
+  {
+   "resourceId": "21050116",
+   "name": "玉阙玄华",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050116.webp",
+   "bytes": 61202,
+   "sha256": "f3c8b781eceb59d4fdf833cfde3cb125cd4982da804b07bd4df65f3a149b3fba"
+  },
+  {
+   "resourceId": "21050126",
+   "name": "魇欲",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_21050126.webp",
+   "bytes": 48550,
+   "sha256": "c63c7e02d8bf48c753c65278af5f56c063a8de563bed83fff0935066f4006c18"
+  },
+  {
+   "resourceId": "80080007",
+   "name": "投影·桃夭灼灼",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_80080007.webp",
+   "bytes": 21382,
+   "sha256": "ac4e9256d222b002aacb80d04376c7c75657cdb35ac6543f214a5593ddcec280"
+  },
+  {
+   "resourceId": "80080009",
+   "name": "投影·千技成锋",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_80080009.webp",
+   "bytes": 44170,
+   "sha256": "d04f3a19f4ae921fca2133c1e012cbdd3c884f6bb93d0cc93483bbd87a35ea07"
+  },
+  {
+   "resourceId": "80080010",
+   "name": "投影·不复往昔",
+   "kind": "weapon",
+   "quality": 5,
+   "asset": "wuwa_80080010.webp",
+   "bytes": 51104,
+   "sha256": "bbd89f8736540c84b250b882047144220b9abd42f43aa1ac14cddedaf78c219c"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "observedToolsFrontend": "temporary public cloud bundle tools-940c4e54.js, build 2026-12-15",
+  "entryUrl": "https://mc.kurogames.com/cloud/index.html#/tools",
+  "pollIntervalMs": 900,
+  "autoClickWindowMs": 30000,
+  "targetCandidates": [
+    { "containerSelector": "div.tool-item", "text": "唤取记录" }
+  ],
+  "fallbackLeafSelector": "button, a, [role='button'], div, span, p",
+  "fallbackClickableAncestorSelector": "button, a, [role='button'], div.tool-item",
+  "loginFrameSelectors": [ ".kr-sdk-iframe" ]
+}

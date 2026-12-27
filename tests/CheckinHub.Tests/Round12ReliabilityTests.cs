@@ -111,15 +111,15 @@ internal static class Round12ReliabilityTests
             Check(!launch.Contains("float cx = w / 2f", StringComparison.Ordinal) && !launch.Contains("float centerY = h / 2f", StringComparison.Ordinal), "old local Width/Height center assumption removed");
             Contains(launch, "DaymarkArt.Draw(canvas, cx, centerY", "icon uses resolved center");
             Contains(launch, "DrawWordmark(canvas, cx, wordBaseline", "wordmark shares resolved horizontal axis");
-            Contains(launch, "DrawDayRhythm(canvas, cx, captionBaseline", "loading wave shares resolved horizontal axis");
+            Contains(launch, "DrawDayRhythm(canvas, cx, centerY + signalTopFromCenter)", "loading wave shares resolved horizontal axis and the measured lockup layout");
         });
 
         run("R18 packaging: excludes Kotlin Multiplatform metadata and keeps lean APK payload in current release", () =>
         {
             var root = FindRoot();
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>39</ApplicationVersion>", "v3.2.01 monotonic code = previous 36 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.3.01</ApplicationDisplayVersion>", "local retry wiring regression is a two-digit patch of v3.2");
+            Contains(csproj, "<ApplicationVersion>40</ApplicationVersion>", "v3.2.01 monotonic code = previous 36 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.4</ApplicationDisplayVersion>", "local retry wiring regression is a two-digit patch of v3.2");
             foreach (var pattern in new[] { "META-INF/kotlin*", "META-INF/androidx*", "kotlin/**", "commonMain/**", "nativeMain/**" })
                 Contains(csproj, "AndroidPackagingOptionsExclude Include=\"$([MSBuild]::Escape('" + pattern + "'))\"", "dependency metadata exclusion must be passed literally to the packaging task");
             Contains(csproj, "AndroidPackagingOptionsInclude Remove=\"$([MSBuild]::Escape('*.kotlin_builtins'))\"", "default Kotlin builtins re-include removed");

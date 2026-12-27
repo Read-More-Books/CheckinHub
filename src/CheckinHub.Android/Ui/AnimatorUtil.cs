@@ -545,6 +545,8 @@ internal static class DaymarkArtLegacyV4
 /// </summary>
 public static class DaymarkArt
 {
+    /// <summary>暖纸底纸（8..100）相对 116dp 可见框的半边长比例；启动页按它量整组标志，避免凭视觉再猜偏移。</summary>
+    public const float TileHalfRatio = 46f / 108f;
     private static readonly Color Paper = Color.Rgb(243, 233, 215);
     private static readonly Color Pine = Color.Rgb(20, 61, 53);
     private static readonly Color Seal = Color.Rgb(200, 75, 49);
@@ -634,4 +636,3 @@ public static class DaymarkArt
         canvas.Restore();
     }
 }
-

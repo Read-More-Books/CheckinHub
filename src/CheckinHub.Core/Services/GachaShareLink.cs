@@ -26,15 +26,19 @@ public sealed class GachaLinkInfo
     public string PlayerId { get; set; } = string.Empty;
 
     public string ServerId { get; set; } = string.Empty;
+
+    /// <summary>鸣潮当前官方记录页查询要求的 resources_id（官方前端作为 cardPoolId 发送）。只在内存中使用。</summary>
+    public string ResourcesId { get; set; } = string.Empty;
 }
 
 public static class GachaShareLink
 {
     private const string WuwaDefaultServer = "76402e5b20be2c39f095a152090afddc";
 
-    private static readonly Regex WuwaRecordId = new(@"record_?[Ii]d[=:""\s]+([a-zA-Z0-9]{32})", RegexOptions.Compiled);
-    private static readonly Regex WuwaPlayerId = new(@"player_?[Ii]d[=:""\s]+(\d{6,12})", RegexOptions.Compiled);
+    private static readonly Regex WuwaRecordId = new(@"record_?[Ii]d[=:""\s]+([a-zA-Z0-9_-]{16,256})", RegexOptions.Compiled);
+    private static readonly Regex WuwaPlayerId = new(@"player_?[Ii]d[=:""\s]+(\d{5,20})", RegexOptions.Compiled);
     private static readonly Regex WuwaServerId = new(@"(?:svr|server)_?[Ii]d[=:""\s]+([a-fA-F0-9]{32})", RegexOptions.Compiled);
+    private static readonly Regex WuwaResourcesId = new(@"resources_?[Ii]d[=:""\s]+([a-zA-Z0-9_-]{8,128})", RegexOptions.Compiled);
     private static readonly Regex UrlRegex = new(@"https?://[^\s""'<>]+", RegexOptions.Compiled);
 
     public static bool TryParse(string? gameKey, string? input, out GachaLinkInfo info, out string error)
@@ -48,7 +52,8 @@ public static class GachaShareLink
             return false;
         }
 
-        var text = (input ?? string.Empty).Trim();
+        // 从网页/部分云页面复制时可能得到 HTML 转义后的 &amp;；只在解析时还原分隔符，不改凭据本身。
+        var text = (input ?? string.Empty).Trim().Replace("&amp;", "&", StringComparison.OrdinalIgnoreCase);
         if (text.Length == 0)
         {
             error = rule.AuthKind == "wuwa"
@@ -68,7 +73,7 @@ public static class GachaShareLink
     private static bool TryParseWuwa(
         GachaGameRule rule, string source, string wholeText, out GachaLinkInfo info, out string error)
     {
-        info = new GachaLinkInfo { GameKey = rule.GameKey, AuthKind = "wuwa" };
+        info = new GachaLinkInfo { GameKey = rule.GameKey, AuthKind = "wuwa", Lang = "zh-Hans" };
         error = string.Empty;
         var recordMatch = WuwaRecordId.Match(wholeText);
         var playerMatch = WuwaPlayerId.Match(wholeText);
@@ -79,9 +84,11 @@ public static class GachaShareLink
         }
 
         var serverMatch = WuwaServerId.Match(wholeText);
+        var resourcesMatch = WuwaResourcesId.Match(wholeText);
         info.RecordId = recordMatch.Groups[1].Value;
         info.PlayerId = playerMatch.Groups[1].Value;
         info.ServerId = serverMatch.Success ? serverMatch.Groups[1].Value : WuwaDefaultServer;
+        info.ResourcesId = resourcesMatch.Success ? resourcesMatch.Groups[1].Value : WuwaCloudDefaults.Current.OfficialCardPoolResourceId;
         info.Overseas = wholeText.Contains("aki-game.net", StringComparison.OrdinalIgnoreCase)
                         || wholeText.Contains("oversea", StringComparison.OrdinalIgnoreCase);
         return true;
@@ -116,7 +123,9 @@ public static class GachaShareLink
                 continue;
             if (key is "page" or "size" or "gacha_type" or "end_id")
                 continue;
-            var decoded = Uri.UnescapeDataString(rawValue.Replace('+', ' '));
+            // authkey 是 base64 形态，literal '+' 属于凭据本身；把它当表单空格会破坏星铁长授权。
+            // 百分号编码的 %2B 和未编码的 '+' 都在解码后保留为 '+'，发送时统一重新编码。
+            var decoded = Uri.UnescapeDataString(rawValue);
             pairs[key] = decoded;
         }
 

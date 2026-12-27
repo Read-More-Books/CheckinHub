@@ -82,6 +82,7 @@ public static class GachaAnalyzer
                     stats.FiveStars.Add(new GachaFiveStarRecord
                     {
                         Name = hitName,
+                        ResourceId = (record.ResourceId ?? string.Empty).Trim(),
                         Time = record.Time,
                         PoolType = poolType,
                         PoolLabel = stats.Label,

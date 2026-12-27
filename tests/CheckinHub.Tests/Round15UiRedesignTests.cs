@@ -108,9 +108,9 @@ internal static class Round15UiRedesignTests
             HasNot(gacha, "GachaGameIconRes", "no redrawn replacement for game identity");
             Has(gacha, "tile.Background = UiKit.Ripple(active", "bookmark selection uses ripple");
             Has(gacha, "UiKit.RoundRect(Palette.Alpha(tint, 0.085f), 16, Palette.Alpha(tint, 0.20f), 1);", "six metrics use paper-tinted cards");
-            Has(gacha, "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);", "recent five-stars remain official-art first");
+            Has(gacha, "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44);", "recent five-stars remain official-art first and identity-aware");
             Has(gacha, "row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);", "each red-letter row is a separate warm-paper card that optionally follows panel opacity");
-            Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, 24);", "per-pool recents still use official thumbnails");
+            Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24);", "per-pool recents still use official thumbnails keyed by stable ID");
         });
 
         run("R21 month chart: zero stays zero, bars proportional to real totals, top counts and all-months fallback retained", () =>

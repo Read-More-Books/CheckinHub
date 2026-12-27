@@ -15,9 +15,18 @@ public sealed class GachaClientResult
     public List<GachaRecord> Records { get; set; } = new();
 }
 
-/// <summary>抽卡记录拉取：米游社三游戏按 authkey 分页；鸣潮按唤取分享链接。</summary>
+/// <summary>抽卡记录拉取：米游社三游戏按 authkey 分页（星铁走独立跃迁协议与入口）；鸣潮按官方唤取协议。</summary>
 public sealed class GachaClient
 {
+    private readonly WuwaCloudEndpointConfig _wuwaCloud;
+    private readonly HsrGachaEndpointConfig _hsr;
+
+    public GachaClient(WuwaCloudEndpointConfig? wuwaCloud = null, HsrGachaEndpointConfig? hsr = null)
+    {
+        _wuwaCloud = wuwaCloud ?? WuwaCloudDefaults.Current;
+        _hsr = hsr ?? new HsrGachaEndpointConfig();
+    }
+
     private const int PageSize = 20;
     private const string MiHoYoUa =
         "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.106.2";
@@ -37,6 +46,8 @@ public sealed class GachaClient
 
         if (rule.AuthKind == "wuwa")
             return await FetchWuwaAsync(rule, link, cancellationToken, progress).ConfigureAwait(false);
+        if (rule.GameKey == "hsr")
+            return await FetchHsrAsync(rule, link, existingIds, cancellationToken, progress).ConfigureAwait(false);
         return await FetchMiHoYoAsync(rule, link, existingIds, cancellationToken, progress).ConfigureAwait(false);
     }
 
@@ -44,8 +55,6 @@ public sealed class GachaClient
     {
         ("genshin", false) => "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog",
         ("genshin", true) => "https://public-operation-hk4e-sg.hoyoverse.com/gacha_info/api/getGachaLog",
-        ("hsr", false) => "https://public-operation-hkrpg.mihoyo.com/common/hkrpg_gacha_record/api/getGachaLog",
-        ("hsr", true) => "https://public-operation-hkrpg-sg.hoyoverse.com/common/hkrpg_gacha_record/api/getGachaLog",
         ("zzz", false) => "https://public-operation-nap.mihoyo.com/common/gacha_record/api/getGachaLog",
         _ => "https://public-operation-nap-sg.hoyoverse.com/common/gacha_record/api/getGachaLog",
     };
@@ -205,88 +214,194 @@ public sealed class GachaClient
         return result;
     }
 
+    /// <summary>
+    /// 星铁独立读取：官方目前把普通跃迁（11/12/1/2）与联动跃迁（21/22）放在不同入口，分页游标也不与原神共用实现。
+    /// 六个池全部成功才标 Ok；任一池报错/超上限/格式不自洽都保留已取记录并标失败，由 GachaService 记 Complete=false。
+    /// </summary>
+    private async Task<GachaClientResult> FetchHsrAsync(
+        GachaGameRule rule, GachaLinkInfo link, IReadOnlySet<string> existingIds, CancellationToken ct, IProgress<string>? progress)
+    {
+        var result = new GachaClientResult();
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json",
+            ["User-Agent"] = MiHoYoUa,
+        };
+        const int maxPagesPerPool = 500;
+        var firstError = string.Empty;
+        var failed = false;
+        string? expectedUid = null;
+        for (var poolIndex = 0; poolIndex < rule.Pools.Count; poolIndex++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var pool = rule.Pools[poolIndex];
+            var page = 1;
+            var endId = "0";
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                progress?.Report($"正在读取 {pool.Label} · 第 {page} 页");
+                var url = HsrGachaProtocol.BuildPageUrl(_hsr, link.Overseas, link, pool.PoolType, page, PageSize, endId);
+                var (response, networkError) = await GetWithRetryAsync(url, headers, ct).ConfigureAwait(false);
+                if (response == null)
+                {
+                    return new GachaClientResult
+                    {
+                        State = GachaFetchState.NetworkError,
+                        Records = result.Records,
+                        Uid = expectedUid ?? string.Empty,
+                        Message = result.Records.Count > 0 ? "网络异常，已保留本次已拉取的记录（未完整同步）" : "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
+                    };
+                }
+
+                var code = response.RetCode;
+                var message = response.Message;
+                if (code is -101 or -100 || message.Contains("authkey", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new GachaClientResult
+                    {
+                        State = GachaFetchState.AuthKeyExpired,
+                        Records = result.Records,
+                        Uid = expectedUid ?? string.Empty,
+                        Message = result.Records.Count > 0
+                            ? "跃迁链接已过期或无效，已保留本次已拉取的记录（未完整同步）"
+                            : "跃迁链接已过期或无效，请重新打开官方跃迁历史记录并复制最新完整链接",
+                    };
+                }
+                if (code == -110 || message.Contains("frequently", StringComparison.OrdinalIgnoreCase) || message.Contains("频繁", StringComparison.Ordinal))
+                {
+                    var retried = await RetryRateLimitAsync(url, headers, result, ct).ConfigureAwait(false);
+                    if (retried == null)
+                    {
+                        return new GachaClientResult
+                        {
+                            State = GachaFetchState.RateLimited,
+                            Records = result.Records,
+                            Uid = expectedUid ?? string.Empty,
+                            Message = result.Records.Count > 0 ? "请求过于频繁，已保留本次已拉取的记录（未完整同步），请稍后再试" : "请求过于频繁，请稍后再试",
+                        };
+                    }
+                    response = retried;
+                    code = response.RetCode;
+                    message = response.Message;
+                }
+                if (code != 0)
+                {
+                    failed = true;
+                    if (firstError.Length == 0)
+                        firstError = $"{pool.Label}读取失败：{(message.Length > 0 ? message : "retcode " + code)}";
+                    break;
+                }
+
+                var parsed = HsrGachaProtocol.ParsePage(response.Json, pool.PoolType, expectedUid, endId, existingIds);
+                if (parsed.Status == HsrPageParseStatus.Malformed || parsed.Records.Count > PageSize)
+                {
+                    failed = true;
+                    if (firstError.Length == 0)
+                        firstError = $"{pool.Label}返回的数据无法校验：{(parsed.Error.Length > 0 ? parsed.Error : "单页记录数超过上限")}";
+                    break;
+                }
+                if (parsed.Status == HsrPageParseStatus.Empty)
+                    break;
+                expectedUid ??= parsed.Uid;
+                result.Uid = expectedUid;
+                result.Records.AddRange(parsed.Records);
+                if (parsed.HitExisting)
+                    break;
+                if (parsed.Records.Count < PageSize)
+                    break;
+                if (page >= maxPagesPerPool)
+                {
+                    failed = true;
+                    if (firstError.Length == 0)
+                        firstError = $"{pool.Label}超过单次 {maxPagesPerPool} 页上限，未标记为完整同步";
+                    break;
+                }
+                endId = parsed.LastId;
+                page++;
+                if (_hsr.PageSpacingMs > 0)
+                    await Task.Delay(_hsr.PageSpacingMs, ct).ConfigureAwait(false);
+            }
+            if (poolIndex + 1 < rule.Pools.Count && _hsr.PoolSpacingMs > 0)
+                await Task.Delay(_hsr.PoolSpacingMs, ct).ConfigureAwait(false);
+        }
+
+        if (result.Records.Count == 0)
+        {
+            return new GachaClientResult
+            {
+                State = failed ? GachaFetchState.Error : GachaFetchState.Empty,
+                Message = failed ? firstError : "未读取到跃迁记录；请确认该账号在官方记录页有记录，或链接已过期",
+            };
+        }
+        if (failed)
+        {
+            result.State = GachaFetchState.Error;
+            result.Message = $"部分卡池读取失败：{firstError}。已保留本次取得的 {result.Records.Count} 条记录，但本次未完整同步";
+            return result;
+        }
+        result.State = GachaFetchState.Ok;
+        result.Message = $"读取 {result.Records.Count} 条记录";
+        return result;
+    }
+
     private async Task<GachaClientResult> FetchWuwaAsync(GachaGameRule rule, GachaLinkInfo link, CancellationToken ct, IProgress<string>? progress)
     {
         var result = new GachaClientResult { Uid = link.PlayerId };
-        var url = link.Overseas
-            ? "https://gmserver-api.aki-game2.net/gacha/record/query"
-            : "https://gmserver-api.aki-game2.com/gacha/record/query";
+        var cfg = _wuwaCloud;
+        var url = link.Overseas ? cfg.GlobalApiUrl : cfg.ChinaApiUrl;
         var headers = new Dictionary<string, string>
         {
             ["Content-Type"] = "application/json;charset=UTF-8",
             ["User-Agent"] = WuwaUa,
             ["Accept"] = "application/json",
         };
-
+        // 对照官方 gacha 1.0.0 公开前端：按卡池调用 /gacha/record/query，
+        // 一次返回该池全部可见记录，页面自己切片，所以不发未获证实的 page/size。
+        // 每个池之间留间隔；没有拿到干净的完整一轮时绝不标 Complete。
         for (var i = 0; i < rule.Pools.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var pool = rule.Pools[i];
-            progress?.Report($"正在读取 {pool.Label}（服务器一次返回该池全部可见记录）");
-            var body = JsonSerializer.Serialize(new Dictionary<string, object?>
-            {
-                ["playerId"] = link.PlayerId,
-                ["cardPoolType"] = pool.PoolType,
-                ["serverId"] = link.ServerId,
-                ["languageCode"] = "zh-Hans",
-                ["recordId"] = link.RecordId,
-            });
+            progress?.Report($"正在拉取记录 · {pool.Label}（{i + 1}/{rule.Pools.Count}）");
+            var body = WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg);
             var (response, networkError) = await PostWithRetryAsync(url, body, headers, ct).ConfigureAwait(false);
             if (response == null)
             {
-                if (result.Records.Count > 0)
-                {
-                    result.State = GachaFetchState.NetworkError;
-                    result.Message = "网络异常，已保留已拉取记录";
-                    return result;
-                }
                 return new GachaClientResult
                 {
                     State = GachaFetchState.NetworkError,
-                    Message = "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
+                    Records = result.Records,
+                    Message = result.Records.Count > 0 ? "网络异常，已保留已拉取记录" : "网络异常，请检查连接后重试",
                 };
             }
 
             var code = response.Code;
             var message = response.Message;
-            if (code != 0)
+            if (!WuwaGachaProtocol.IsSuccess(code, message))
             {
-                if (i == 0)
+                var expired = i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase);
+                var rateLimited = code == 429 || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("frequent", StringComparison.OrdinalIgnoreCase) || message.Contains("too many", StringComparison.OrdinalIgnoreCase);
+                return new GachaClientResult
                 {
-                    return new GachaClientResult
-                    {
-                        State = GachaFetchState.AuthKeyExpired,
-                        Message = "唤取链接已过期或无效：请在游戏内重新打开一次「唤取记录」并复制新的链接"
-                                  + (message.Length > 0 ? $"（{message}）" : string.Empty),
-                    };
-                }
-                continue;
+                    State = expired ? GachaFetchState.AuthKeyExpired : rateLimited ? GachaFetchState.RateLimited : GachaFetchState.Error,
+                    Records = result.Records,
+                    Message = expired ? "唤取记录授权已过期或无效，请回到官方页面再打开一次「唤取记录」" : rateLimited ? "官方接口提示请求过于频繁，请稍后再试" : "官方记录接口本次没有返回可用数据，请稍后再试",
+                };
             }
 
             if (response.Json?["data"] is not JsonArray rows)
-                continue;
-            foreach (var row in rows)
             {
-                if (row == null)
-                    continue;
-                var quality = ReadInt(row["qualityLevel"]);
-                if (quality <= 0)
-                    continue;
-                result.Records.Add(new GachaRecord
+                return new GachaClientResult
                 {
-                    Id = string.Empty,
-                    PoolType = pool.PoolType,
-                    Name = Str(row["name"]),
-                    ItemType = Str(row["resourceType"]),
-                    Rank = quality,
-                    Time = Str(row["time"]),
-                    ResourceId = Str(row["resourceId"]),
-                    Uid = link.PlayerId,
-                });
+                    State = GachaFetchState.Error,
+                    Records = result.Records,
+                    Message = "官方记录接口返回了无法识别的数据，请稍后再试",
+                };
             }
-
-            if (i + 1 < rule.Pools.Count)
-                await Task.Delay(250, ct).ConfigureAwait(false);
+            result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, pool.PoolType, link.PlayerId));
+            if (i + 1 < rule.Pools.Count && cfg.PoolSpacingMs > 0)
+                await Task.Delay(cfg.PoolSpacingMs, ct).ConfigureAwait(false);
         }
 
         if (result.Records.Count == 0)
@@ -294,7 +409,7 @@ public sealed class GachaClient
             return new GachaClientResult
             {
                 State = GachaFetchState.Empty,
-                Message = "未读取到唤取记录；请确认链接对应账号有记录，或链接是否已过期",
+                Message = "没有读取到可显示的唤取记录；请确认该账号在官方记录页有记录",
             };
         }
 

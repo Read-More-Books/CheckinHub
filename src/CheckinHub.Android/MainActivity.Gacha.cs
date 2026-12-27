@@ -30,6 +30,10 @@ public partial class MainActivity
     private TextView? _gachaProgressLabel;
     private bool _gachaShowAllGold;
     private bool _gachaShowAllMonths;
+    // v3.4：抽卡信息架构只分读取与结果两页；结果页不再重复堆叠读取控件。
+    private enum GachaInfoTab { Read, Results }
+    private GachaInfoTab _gachaInfoTab = GachaInfoTab.Read;
+    private bool _gachaScrollToTop;
 
     private void EnsureGachaService()
     {
@@ -80,10 +84,10 @@ public partial class MainActivity
     private static BannerPoolType GachaRecordKind(string gameKey, string poolType, string? itemType)
         => GachaItemClassifier.FromRecord(gameKey, poolType, itemType);
 
-    /// <summary>出金物品优先用内置官方美术；仅真实解码成功才返回，图鉴没有或资产读取失败时由调用方保留原类别兜底。</summary>
-    private OfficialItemIconView? TryGachaOfficialArt(string gameKey, string? itemName, float sizeDp)
+    /// <summary>出金物品优先用内置官方美术；鸣潮按 resourceId 优先，仅真实解码成功才返回，缺失/未知身份或资产读取失败时由调用方保留原类别兜底。</summary>
+    private OfficialItemIconView? TryGachaOfficialArt(string gameKey, string? itemName, string? resourceId, float sizeDp)
     {
-        var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName);
+        var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName, resourceId);
         if (path == null) return null;
         var view = new OfficialItemIconView(this, path, sizeDp);
         return view.HasBitmap ? view : null;
@@ -142,6 +146,8 @@ public partial class MainActivity
                 _gachaShowAllGold = false;
                 _gachaShowAllMonths = false;
                 _gachaProgressText = string.Empty;
+                _gachaInfoTab = GachaDefaultInfoTab(key);
+                _gachaScrollToTop = true;
                 RenderPage();
             };
             var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
@@ -149,6 +155,50 @@ public partial class MainActivity
             wrap.AddView(tile, lp);
         }
         return wrap;
+    }
+
+    /// <summary>无记录先读取，有记录先看结果。只在进入抽卡页/切换游戏时采用；用户手动切页或保存后不被后续渲染覆盖。</summary>
+    private GachaInfoTab GachaDefaultInfoTab(string gameKey)
+    {
+        EnsureGachaService();
+        var summary = _gachaService!.LoadLatestSummary(gameKey);
+        return summary != null && summary.TotalPulls > 0 ? GachaInfoTab.Results : GachaInfoTab.Read;
+    }
+
+    /// <summary>抽卡页内切页或保存成功后归零滚动位置；只影响抽卡页。</summary>
+    private void JumpToGachaTop()
+    {
+        _scrollPositions[AppPage.Gacha] = 0;
+        _gachaScrollToTop = true;
+        RenderPage();
+    }
+
+    private View BuildGachaInfoTabs(GachaGameRule rule)
+    {
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        bar.SetGravity(GravityFlags.CenterVertical);
+        bar.ContentDescription = "抽卡信息分页";
+        void AddTab(GachaInfoTab tab, string label, int iconRes, bool first)
+        {
+            var active = _gachaInfoTab == tab;
+            // 选中态用主按钮的实心渐变，未选中保留次级玻璃描边；同时暴露无障碍选中态，不只靠颜色。
+            var button = new AuroraButton(this, label, iconRes, active ? ButtonKind.Primary : ButtonKind.Secondary);
+            button.Selected = active;
+            button.ContentDescription = label + (active ? "，当前选中" : "");
+            button.Enabled = !_gachaFetching || active;
+            button.Click += (_, _) =>
+            {
+                if (_gachaFetching || _gachaInfoTab == tab) return;
+                _gachaInfoTab = tab;
+                JumpToGachaTop();
+            };
+            var lp = new LinearLayout.LayoutParams(0, UiKit.Dp(44), 1f);
+            if (!first) lp.LeftMargin = UiKit.Dp(8);
+            bar.AddView(button, lp);
+        }
+        AddTab(GachaInfoTab.Read, "读取记录", Resource.Drawable.ic_refresh, true);
+        AddTab(GachaInfoTab.Results, "记录与分析", Resource.Drawable.ic_history, false);
+        return bar;
     }
 
     private void BuildGachaPage(LinearLayout content)
@@ -166,6 +216,12 @@ public partial class MainActivity
         // 游戏切换放在所有操作之前：先选游戏，再进入该游戏专属的读取区与详情。
         AddWithTopMargin(content, BuildGachaGameSelector(), 2);
 
+        var summary = _gachaService!.LoadLatestSummary(_gachaGame);
+        AddWithTopMargin(content, BuildGachaInfoTabs(rule), 10);
+
+        if (_gachaInfoTab == GachaInfoTab.Read)
+        {
+        // 读取页只负责获取、授权提示与进度；不再把整份分析结果接在同一长页下面。
         var importPanel = UiKit.GlassPanel(this);
         importPanel.SetPadding(UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(13));
         var intro = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -174,13 +230,49 @@ public partial class MainActivity
         intro.AddView(UiKit.Text(this, "读取官方抽卡记录", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         importPanel.AddView(intro);
 
-        // Genshin/ZZZ: already-logged-in account first. HSR: concise limitation. Wuwa: no dead login control.
+        // Genshin/ZZZ: 登录直读是整行主方法。Wuwa: 官方云工具页自动获取。
+        // HSR: 手机内官方云游戏只读旁路，成功后自动读取六池；手动链接只作为折叠兜底。
         AppendGachaLoginMethods(importPanel, rule);
 
-        var preferFile = rule.GameKey == "hsr";
+        if (rule.GameKey == "wuwa")
+        {
+            // v3.4：只针对鸣潮。官方页面内由用户亲自登录；WebView 仅只读旁听唤取记录请求并交给官方接口，
+            // 预览确认前不写本机。按钮不进云游戏本体、不排队、不需要另装浏览器或粘贴链接。
+            var cloudButton = new AuroraButton(this, "云工具页自动获取", Resource.Drawable.ic_download, ButtonKind.Primary, small: true);
+            cloudButton.Enabled = !_gachaFetching;
+            cloudButton.Click += (_, _) => { if (!_gachaFetching) StartWuwaCloudImport(); };
+            importPanel.AddView(cloudButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(44)) { TopMargin = UiKit.Dp(10) });
+            var cloudHint = UiKit.Text(this, "只需在内置官方页面登录一次：登录后自动打开「唤取记录」并读取全部卡池，先给你预览，确认后才写入本机。登录默认不保留；卡住时可手动点一次卡片，或改用下方粘贴链接。", 10.5f, Palette.Text2);
+            cloudHint.SetLineSpacing(0f, 1.38f);
+            cloudHint.SetPadding(0, UiKit.Dp(6), UiKit.Dp(2), 0);
+            importPanel.AddView(cloudHint);
+            var clearWebLogin = new AuroraButton(this, "清除保留的网页登录状态", Resource.Drawable.ic_close, ButtonKind.Ghost, small: true);
+            clearWebLogin.Enabled = !_gachaFetching;
+            clearWebLogin.Click += (_, _) => { if (!_gachaFetching) ClearWuwaCloudSavedLogin(); };
+            importPanel.AddView(clearWebLogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(38)) { TopMargin = UiKit.Dp(3) });
+        }
+
+        if (rule.GameKey == "hsr")
+        {
+            // 实测现有米游社 SToken 签发的 AuthKey 被星铁跃迁接口拒绝；不显示直读或云游戏主入口，只保留诚实提示与官方查询跳转。
+            var honest = UiKit.Text(this, "目前暂不支持通过米游社登录状态直接同步星铁抽卡记录，可以导入 UIGF/SRGF 文件进行记录管理和抽卡分析。", 11f, Palette.Text2);
+            honest.SetLineSpacing(0f, 1.38f);
+            honest.SetPadding(0, UiKit.Dp(8), 0, 0);
+            importPanel.AddView(honest);
+            var wechatQuery = new AuroraButton(this, "去微信查询跃迁记录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, small: true);
+            wechatQuery.Enabled = !_gachaFetching;
+            wechatQuery.ContentDescription = "打开微信并复制官方小程序名称，由你在微信内登录查看跃迁统计";
+            wechatQuery.Click += (_, _) => { if (!_gachaFetching) OpenHsrOfficialMiniProgramQuery(); };
+            importPanel.AddView(wechatQuery, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
+            var wechatHint = UiKit.Text(this, "将打开微信并复制官方小程序名称「崩坏星穹铁道官方」，在微信搜索框粘贴即可登录查看。这里只提供查询入口，不会自动导入记录；小程序只展示五星统计，不是完整逐抽历史。", 10f, Palette.Text2);
+            wechatHint.SetLineSpacing(0f, 1.38f);
+            wechatHint.SetPadding(UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2), 0);
+            importPanel.AddView(wechatHint);
+        }
+
         var archiveImportsOnly = rule.GameKey == "wuwa";
-        var fileButton = new AuroraButton(this, preferFile ? "选择 UIGF / SRGF 备份文件" : "从 UIGF / SRGF 备份导入",
-            Resource.Drawable.ic_folder_open, preferFile ? ButtonKind.Primary : ButtonKind.Secondary, small: true);
+        var fileButton = new AuroraButton(this, "从 UIGF / SRGF 备份导入",
+            Resource.Drawable.ic_folder_open, ButtonKind.Secondary, small: true);
         if (archiveImportsOnly) fileButton.Text = "导入 CheckinHub 抽卡档案";
         fileButton.Enabled = !_gachaFetching;
         fileButton.Click += (_, _) => { if (!_gachaFetching) OpenGachaImportFilePicker(); };
@@ -199,9 +291,17 @@ public partial class MainActivity
             exportButton.Click += (_, _) => { if (!_gachaFetching) StartGachaArchiveExport(); };
             importPanel.AddView(exportButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
         }
+        if (rule.GameKey == "wuwa" && _gachaService.HasLocalWuwaRecords())
+        {
+            // 鸣潮没有通行的 UIGF 分区；提供通用 CSV（所有本机 UID，按卡池/时间排序，UTF-8 BOM），由系统选择保存位置。
+            var csvButton = new AuroraButton(this, "导出鸣潮抽卡记录 CSV", Resource.Drawable.ic_download, ButtonKind.Secondary, small: true);
+            csvButton.Enabled = !_gachaFetching;
+            csvButton.Click += (_, _) => { if (!_gachaFetching) StartWuwaCsvExport(); };
+            importPanel.AddView(csvButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
+        }
 
-        // Manual share link is deliberately collapsed for supported games: it is the fallback, not the main chore.
-        if (rule.AuthKind != "wuwa")
+        // 原神/绝区零已有登录直读，分享链接折叠为兜底；星铁导入优先、旧手动链接仅作次级备用；鸣潮保留手动兜底。
+        if (rule.AuthKind != "wuwa" && rule.GameKey != "hsr")
         {
             var linkToggle = new AuroraButton(this, _gachaShowLinkImport ? "收起分享链接" : "使用分享链接", Resource.Drawable.ic_arrow_right, ButtonKind.Ghost, small: true);
             linkToggle.Enabled = !_gachaFetching;
@@ -213,44 +313,24 @@ public partial class MainActivity
             };
             importPanel.AddView(linkToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(36)) { TopMargin = UiKit.Dp(7) });
         }
+        else if (rule.GameKey == "hsr")
+        {
+            var linkToggle = new AuroraButton(this, _gachaShowLinkImport ? "收起分享链接" : "改用粘贴链接", Resource.Drawable.ic_arrow_right, ButtonKind.Ghost, small: true);
+            linkToggle.Enabled = !_gachaFetching;
+            linkToggle.Click += (_, _) =>
+            {
+                if (_gachaFetching) return;
+                _gachaShowLinkImport = !_gachaShowLinkImport;
+                RenderPage();
+            };
+            importPanel.AddView(linkToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(36)) { TopMargin = UiKit.Dp(7) });
+        }
 
+        // 星铁不再提供自动直读或云游戏；只有用户主动展开时才显示旧的官方记录链接输入。
         if (rule.AuthKind == "wuwa" || _gachaShowLinkImport)
         {
-            var input = new EditText(this)
-            {
-                Hint = "粘贴抽卡记录分享链接",
-                Text = _gachaLinkInput,
-                TextSize = 11.5f,
-                InputType = InputTypes.ClassText | InputTypes.TextFlagNoSuggestions,
-                Enabled = !_gachaFetching,
-            };
-            input.SetTextColor(Palette.Text);
-            input.SetHintTextColor(Palette.Text4);
-            input.SetPadding(UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10));
-            input.Background = UiKit.RoundRect(Palette.InputBg, 10, Palette.LineTint(28), 1);
-            input.SetSingleLine(false);
-            input.SetMaxLines(3);
-            input.TextChanged += (_, e) => _gachaLinkInput = e.Text?.ToString() ?? string.Empty;
-            var inputRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            inputRow.SetGravity(GravityFlags.CenterVertical);
-            inputRow.SetPadding(0, UiKit.Dp(9), 0, 0);
-            inputRow.AddView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            var fetchButton = new AuroraButton(this, _gachaFetching ? "读取中…" : "读取到本机", Resource.Drawable.ic_refresh, ButtonKind.Primary, small: true);
-            fetchButton.Enabled = !_gachaFetching;
-            fetchButton.Click += (_, _) => _ = FetchGachaAsync();
-            inputRow.AddView(fetchButton, new LinearLayout.LayoutParams(UiKit.Dp(108), UiKit.Dp(42)) { LeftMargin = UiKit.Dp(8) });
-            importPanel.AddView(inputRow);
-            var expiryCopy = rule.AuthKind == "wuwa"
-                ? "链接有效期由库洛官方控制，过期或失效后请重新打开唤取记录再分享。"
-                : "链接约 24 小时后过期（以官方实际为准），过期后请重新获取最新链接。";
-            var hint = UiKit.Text(this, rule.AuthHint + "。" + expiryCopy, 10.5f, Palette.Text2);
-            hint.SetLineSpacing(0f, 1.38f);
-            hint.SetPadding(0, UiKit.Dp(6), 0, 0);
-            importPanel.AddView(hint);
-            var savedHint = UiKit.Text(this, "过期的是链接授权；读取后的记录长期保存在本机，不受链接过期影响。", 10.5f, Palette.Text2);
-            savedHint.SetLineSpacing(0f, 1.38f);
-            savedHint.SetPadding(0, UiKit.Dp(3), 0, 0);
-            importPanel.AddView(savedHint);
+            if (rule.GameKey != "hsr") AppendGachaRecordLinkInput(importPanel, rule);
+            else if (_gachaShowLinkImport) AppendGachaRecordLinkInput(importPanel, rule);
         }
 
         var localNote = UiKit.Text(this, "只读授权仅本次使用 · 记录一次读取后长期保存在本机，不随授权过期 · 不保存链接", 9.5f, Palette.Text4);
@@ -286,12 +366,12 @@ public partial class MainActivity
             importPanel.AddView(messageBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(9) });
         }
         AddWithTopMargin(content, importPanel, 10);
-        if (rule.GameKey is "hsr" or "wuwa")
+        if (rule.GameKey == "wuwa")
             AddWithTopMargin(content, BuildGachaImportGuide(rule), 10);
-
-        var summary = _gachaService!.LoadLatestSummary(_gachaGame);
-        if (summary != null && summary.Pools.Count > 0)
+        }
+        else if (summary != null && summary.Pools.Count > 0)
         {
+            // 结果页只保留概览、月度、出金与卡池进度；读取/导入控件不在这里重复出现。
             AddWithTopMargin(content, BuildGachaOverview(summary, rule), 12);
             var hasMonths = summary.Months.Count > 0;
             var hasGold = summary.RecentFiveStars.Count > 0;
@@ -306,22 +386,74 @@ public partial class MainActivity
             foreach (var pool in summary.Pools)
                 AddWithTopMargin(content, BuildGachaPoolCard(pool, summary.TopRank == 4 ? "S" : "5★", summary.GameKey), 8);
         }
-        else if (!_gachaFetching)
+        else
         {
+            // 手点结果页但本机尚未保存记录：明确说明先读取，不把读取面板伪装成空结果。
             var empty = UiKit.GlassPanel(this);
             empty.SetPadding(UiKit.Dp(18), UiKit.Dp(28), UiKit.Dp(18), UiKit.Dp(28));
             var largeIcon = new GameIconView(this, _gachaGame, 84);
             var iconLp = new LinearLayout.LayoutParams(UiKit.Dp(84), UiKit.Dp(84)) { Gravity = GravityFlags.CenterHorizontal };
             empty.AddView(largeIcon, iconLp);
-            var title = UiKit.Text(this, $"{rule.DisplayName} · 暂无抽卡记录", 15f, Palette.Text, bold: true);
+            var title = UiKit.Text(this, $"{rule.DisplayName} · 暂无可分析的记录", 15f, Palette.Text, bold: true);
             title.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(14) });
-            var desc = UiKit.Text(this, "选择上方任一方式读取，记录只保存在本机。", 11.5f, Palette.Text2);
+            var desc = UiKit.Text(this, "先到「读取记录」读取一次，记录只保存在本机；保存成功后会自动显示分析结果。", 11.5f, Palette.Text2);
             desc.SetLineSpacing(0f, 1.42f);
             desc.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) });
+            var goRead = new AuroraButton(this, "去读取记录", Resource.Drawable.ic_refresh, ButtonKind.Primary, small: true);
+            goRead.Enabled = !_gachaFetching;
+            goRead.Click += (_, _) =>
+            {
+                if (_gachaFetching) return;
+                _gachaInfoTab = GachaInfoTab.Read;
+                JumpToGachaTop();
+            };
+            empty.AddView(goRead, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(44)) { TopMargin = UiKit.Dp(16) });
             AddWithTopMargin(content, empty, 12);
         }
+    }
+
+    /// <summary>官方只读链接输入与状态说明。星铁在备份入口之前直接展示；鸣潮云工具失败后可粘贴兜底；原神/绝区零默认折叠。</summary>
+    private void AppendGachaRecordLinkInput(LinearLayout importPanel, GachaGameRule rule)
+    {
+        var input = new EditText(this)
+        {
+            Hint = rule.GameKey == "hsr" ? "粘贴星铁官方跃迁记录完整链接（含 authkey）" : "粘贴抽卡记录分享链接",
+            Text = _gachaLinkInput,
+            TextSize = 11.5f,
+            InputType = InputTypes.ClassText | InputTypes.TextFlagNoSuggestions,
+            Enabled = !_gachaFetching,
+        };
+        input.SetTextColor(Palette.Text);
+        input.SetHintTextColor(Palette.Text4);
+        input.SetPadding(UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10), UiKit.Dp(10));
+        input.Background = UiKit.RoundRect(Palette.InputBg, 10, Palette.LineTint(28), 1);
+        input.SetSingleLine(false);
+        input.SetMaxLines(3);
+        input.TextChanged += (_, e) => _gachaLinkInput = e.Text?.ToString() ?? string.Empty;
+        var inputRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        inputRow.SetGravity(GravityFlags.CenterVertical);
+        inputRow.SetPadding(0, UiKit.Dp(9), 0, 0);
+        inputRow.AddView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var fetchButton = new AuroraButton(this, _gachaFetching ? "读取中…" : "读取到本机", Resource.Drawable.ic_refresh, ButtonKind.Primary, small: true);
+        fetchButton.Enabled = !_gachaFetching;
+        fetchButton.Click += (_, _) => _ = FetchGachaAsync();
+        inputRow.AddView(fetchButton, new LinearLayout.LayoutParams(UiKit.Dp(108), UiKit.Dp(42)) { LeftMargin = UiKit.Dp(8) });
+        importPanel.AddView(inputRow);
+        var expiryCopy = rule.AuthKind == "wuwa"
+            ? "链接有效期由库洛官方控制，过期或失效后请重新打开唤取记录再分享。"
+            : rule.GameKey == "hsr"
+                ? "跃迁链接由官方签发，通常约 24 小时后过期（以官方实际为准）。本应用不会用米游社登录态替星铁代签授权；过期后请从官方页面重新获取最新链接。"
+                : "链接约 24 小时后过期（以官方实际为准），过期后请重新获取最新链接。";
+        var hint = UiKit.Text(this, rule.AuthHint + "。" + expiryCopy, 10.5f, Palette.Text2);
+        hint.SetLineSpacing(0f, 1.38f);
+        hint.SetPadding(0, UiKit.Dp(6), 0, 0);
+        importPanel.AddView(hint);
+        var savedHint = UiKit.Text(this, "过期的是链接授权；读取后的记录长期保存在本机，不受链接过期影响。", 10.5f, Palette.Text2);
+        savedHint.SetLineSpacing(0f, 1.38f);
+        savedHint.SetPadding(0, UiKit.Dp(3), 0, 0);
+        importPanel.AddView(savedHint);
     }
 
     private View BuildGachaMetricTile(string label, string value, int iconRes, Color tint)
@@ -500,7 +632,7 @@ public partial class MainActivity
             // 每条出金是有边界的暖纸小卡，而不是长白面板里的一排裸文字；官方角色/武器图仍是视觉主体。
             row.SetPadding(UiKit.Dp(9), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
             row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);
-            var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);
+            var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44);
             if (officialArt != null)
             {
                 row.AddView(officialArt, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) });
@@ -695,7 +827,7 @@ public partial class MainActivity
                 var goldRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 goldRow.SetGravity(GravityFlags.CenterVertical);
                 goldRow.SetPadding(0, UiKit.Dp(4), 0, 0);
-                var hitArt = TryGachaOfficialArt(gameKey, hit.Name, 24);
+                var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24);
                 if (hitArt != null)
                     goldRow.AddView(hitArt, new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(7) });
                 else
@@ -733,9 +865,10 @@ public partial class MainActivity
         if (input.Length == 0)
         {
             _gachaShowLinkImport = true;
+            _gachaInfoTab = GachaInfoTab.Read;
             _gachaMessage = "请先粘贴分享链接。";
             _gachaMessageError = true;
-            RenderPage();
+            JumpToGachaTop();
             return;
         }
         var gameKey = _gachaGame;
@@ -776,6 +909,7 @@ public partial class MainActivity
         if (_gachaFetching) return;
         _gachaFetching = true;
         _gachaGame = gameKey;
+        _gachaInfoTab = GachaInfoTab.Read;
         _gachaMessage = string.Empty;
         _gachaMessageError = false;
         _gachaProgressText = "正在准备读取…";
@@ -809,6 +943,9 @@ public partial class MainActivity
             SetStatus(result.Message);
             if (result.State == GachaFetchState.Ok)
             {
+                // 只有真正读取并保存成功才离开读取页；失败/取消留在读取页，本机既有结果不动。
+                _gachaInfoTab = GachaInfoTab.Results;
+                _gachaScrollToTop = true;
                 UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
                 ShowToast($"抽卡记录已更新 · 新增 {result.AddedCount} 条");
             }

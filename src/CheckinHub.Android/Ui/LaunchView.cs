@@ -9,7 +9,8 @@ namespace CheckinHub.Android.Ui;
 /// <summary>
 /// 启动首屏 v5：暖纸上的双签落印是对整枚 check in hub 的图形解释——朱砂后签代表其他游戏/账号的日签，
 /// 松墨前签代表今天亲自落定的这一笔，暖纸对勾是印。品牌动画让后签滑入→前签压上→对勾落笔。
-/// 图标底纸的几何中心始终是 (Width/2, Height/2)，字标与加载信号只在它下方。
+/// 整组品牌（图标、字标、说明与加载信号）作为一枚标志，整体几何中心对齐整窗中心，而不是只把图标放在屏幕中点。
+/// 图标本体因此位于整窗中线上方；字标与七格信号留在下方，合起来上下留白相等，不再呈现整块偏低。
 /// 本地读取超过品牌帧时，后签在墨签背后缓慢探出/收拢，下方七格日签做一列柔和的周波；不旋转、不弹跳、无发光。
 /// 全部动画票据仍归 MotionOwner，离屏/取消/重建使旧代次失效；减少动态/低端/关闭直接呈现静态终态。
 /// </summary>
@@ -20,6 +21,7 @@ public sealed class LaunchView : View
     private readonly Typeface _sansBold = UiKit.Sans(true);
     private readonly Typeface _sans = UiKit.Sans(false);
     private readonly RectF _rect = new();
+    private readonly Rect _bounds = new();
     private readonly Color _colBg;
     private readonly Color _colAccent;
     private readonly Color _colText;
@@ -264,6 +266,26 @@ public sealed class LaunchView : View
         bool full = FullMotion;
         float elapsedMs = _t * MotionSpec.BrandIntroMs;
         float visible = UiKit.Dpf(116f);
+        // v6：先按实际字体墨迹边界量出整组标志，再把整组的中点（不是图标自己的中点）放到整窗中心。
+        // 底部始终预留七格信号位，品牌帧与加载骨架使用同一位置，接续时不跳动。
+        float tileHalf = visible * DaymarkArt.TileHalfRatio;
+        _text.SetTypeface(_sansBold);
+        _text.TextSize = UiKit.Dpf(25f);
+        _text.TextAlign = Paint.Align.Left;
+        _text.GetTextBounds("CheckinHub", 0, 10, _bounds);
+        float wordTop = tileHalf + UiKit.Dpf(13f);
+        float wordBaselineFromCenter = wordTop - _bounds.Top;
+        float wordBottom = wordTop + _bounds.Height();
+        _text.SetTypeface(_sans);
+        _text.TextSize = UiKit.Dpf(11.5f);
+        _text.GetTextBounds(_caption, 0, _caption.Length, _bounds);
+        float captionTop = wordBottom + UiKit.Dpf(8f);
+        float captionBaselineFromCenter = captionTop - _bounds.Top;
+        float captionBottom = captionTop + _bounds.Height();
+        float signalHeight = UiKit.Dpf(4f);
+        float signalTopFromCenter = captionBottom + UiKit.Dpf(8f);
+        float lockupBottom = signalTopFromCenter + signalHeight;
+        centerY += (tileHalf - lockupBottom) / 2f;
         float outerAlpha = 1f;
         float emblemScale = 1f;
         float rear = 1f;
@@ -292,7 +314,7 @@ public sealed class LaunchView : View
 
         float wordT = full ? Ease(Local(elapsedMs, 190f, 270f)) : _wordmarkAlpha;
         float wordOffset = full && !_loading ? (1f - wordT) * UiKit.Dpf(6) : 0f;
-        float wordBaseline = centerY + visible * 0.5f + UiKit.Dpf(24f) + wordOffset;
+        float wordBaseline = centerY + wordBaselineFromCenter + wordOffset;
         int wordAlpha = (int)(255 * Math.Clamp(wordT, 0f, 1f));
         DrawWordmark(canvas, cx, wordBaseline, wordAlpha);
 
@@ -301,12 +323,12 @@ public sealed class LaunchView : View
         _text.TextSize = UiKit.Dpf(11.5f);
         _text.Color = _colText2;
         _text.TextAlign = Paint.Align.Center;
-        float captionBaseline = wordBaseline + UiKit.Dpf(24f);
+        float captionBaseline = centerY + captionBaselineFromCenter;
         canvas.DrawText(_caption, cx, captionBaseline, _text);
         _text.Alpha = 255;
 
         if (_loading)
-            DrawDayRhythm(canvas, cx, captionBaseline + UiKit.Dpf(23f));
+            DrawDayRhythm(canvas, cx, centerY + signalTopFromCenter);
     }
 
     /// <summary>七格不是虚假进度百分比，只表示今天仍在载入：一列呼吸的日签波纹，周而复始但幅度克制。</summary>

@@ -274,6 +274,8 @@ public partial class MainActivity : Activity
     public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
+        // 星铁云游戏在同一个 Activity 上临时切到横屏并隐藏系统栏；此时不能让业务壳因宽度档位变化而 Recreate，
+        // 否则正在登录/排队的 WebView 会被销毁。关闭云窗恢复竖屏后，_layoutMode 仍是原值，尺寸相同则无需重建。
         if (LayoutForWidth(newConfig.ScreenWidthDp) != _layoutMode)
         {
             Recreate();
@@ -341,6 +343,8 @@ public partial class MainActivity : Activity
         _validationCts?.Cancel();
         _validationGeneration++;
         _gachaGeneration++;
+        _wuwaCloudSession?.Dispose();
+        _wuwaCloudSession = null;
         _gachaCts?.Cancel();
         _gachaCts?.Dispose();
         _gachaCts = null;
@@ -487,6 +491,9 @@ public partial class MainActivity : Activity
     {
         if (_pageScroll != null)
             _scrollPositions[_page] = _pageScroll.ScrollY;
+        // 每次进入抽卡页按当前所选游戏的本机记录决定先看读取还是结果；停留在页内时保留用户手选的页签。
+        if (page == AppPage.Gacha && _page != AppPage.Gacha)
+            _gachaInfoTab = GachaDefaultInfoTab(_gachaGame);
         _page = page;
         _resultFilter = ResultFilter.All;
         if (page != AppPage.Gacha)

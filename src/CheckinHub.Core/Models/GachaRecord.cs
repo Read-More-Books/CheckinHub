@@ -6,7 +6,7 @@ public sealed class GachaRecord
     /// <summary>米游社雪花 ID（鸣潮为空）。</summary>
     public string Id { get; set; } = string.Empty;
 
-    /// <summary>卡池类型 ID（原神 301/302/200/500/100；星铁 11/12/1/2；绝区零 2001/3001/...；鸣潮 1-13）。</summary>
+    /// <summary>卡池类型 ID（原神 301/302/200/500/100；星铁 11/12/21/22/1/2；绝区零 2001/3001/...；鸣潮 1-13）。</summary>
     public string PoolType { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;
@@ -75,13 +75,17 @@ public static class GachaGameCatalog
             GameKey = "hsr",
             DisplayName = "崩坏：星穹铁道",
             AuthKind = "mihoyo",
-            AuthHint = "米游社 App → 跃迁 → 历史记录 → 右上角分享复制链接（含 authkey）",
+            AuthHint = "游戏内「跃迁」→「查看详情 / 历史记录」→ 复制官方记录链接（含 authkey）；也可从云·星穹铁道记录页取得",
             Pools = new GachaPoolRule[]
             {
                 new("11", "角色活动跃迁", 90) { IsCharacterEvent = true },
                 new("12", "光锥活动跃迁", 80),
                 new("1", "常驻跃迁", 90),
                 new("2", "新手跃迁", 50),
+                // v3.4：联动池是独立官方记录入口。角色联动未 UP 的五星来自「星缘相邀」自选，
+                // 仅凭记录不能套用普通角色池的常驻/UP 判定，所以 IsCharacterEvent 保持 false。
+                new("21", "角色联动跃迁", 90),
+                new("22", "光锥联动跃迁", 80),
             },
         },
         ["zzz"] = new GachaGameRule
@@ -110,19 +114,20 @@ public static class GachaGameCatalog
             AuthHint = "游戏内 → 唤取 → 唤取记录 → 分享复制链接（含 record_id / player_id）",
             Pools = new GachaPoolRule[]
             {
-                new("1", "角色活动", 80) { IsCharacterEvent = true },
-                new("2", "武器活动", 80),
-                new("3", "常驻角色", 80),
-                new("4", "常驻武器", 80),
-                new("5", "新手", 50),
-                new("6", "新手自选", 80),
-                new("7", "感恩自选", 80),
-                new("8", "新旅角色", 80),
-                new("9", "新旅武器", 80),
-                new("10", "联动角色", 80),
-                new("11", "联动武器", 80),
-                new("12", "回响角色", 80),
-                new("13", "回响武器", 80),
+                // v3.4：标签对齐官方 gacha 1.0.0 前端的枚举 1–13（仅显示名；规则/分析仍按数字池号）。
+                new("1", "角色活动唤取", 80) { IsCharacterEvent = true },
+                new("2", "武器活动唤取", 80),
+                new("3", "角色常驻唤取", 80),
+                new("4", "武器常驻唤取", 80),
+                new("5", "新手唤取", 50),
+                new("6", "新手自选唤取", 80),
+                new("7", "新手自选唤取（感恩定向唤取）", 80),
+                new("8", "角色新旅唤取", 80),
+                new("9", "武器新旅唤取", 80),
+                new("10", "角色联动唤取", 80),
+                new("11", "武器联动唤取", 80),
+                new("12", "角色忆旅唤取", 80),
+                new("13", "武器忆旅唤取", 80),
             },
         },
     };
@@ -190,6 +195,9 @@ public enum GachaFetchState
 public sealed class GachaFiveStarRecord
 {
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>官方记录里的物品资源 ID（鸣潮为唤取 API 的 resourceId）；只用于稳定解析图鉴，旧摘要可为空。</summary>
+    public string ResourceId { get; set; } = string.Empty;
 
     public string Time { get; set; } = string.Empty;
 

@@ -162,6 +162,16 @@ public static class GachaFileImport
         };
     }
 
+    /// <summary>多文件导入共用一次预览/写入：任一文件失败则整批不导入；同一游戏 UID 的集合先归并再按记录键去重。</summary>
+    public static GachaFileParseResult Combine(IReadOnlyList<GachaFileParseResult> files)
+    {
+        if (files == null || files.Count == 0) return Fail("没有选择可导入的备份文件。");
+        var bad = files.FirstOrDefault(f => f == null || !f.Ok);
+        if (bad != null) return Fail(bad?.Error ?? "备份文件无法读取。");
+        var sets = files.SelectMany(f => f.Sets).GroupBy(s => (s.GameKey, s.Uid)).Select(g => new GachaImportSet { GameKey = g.Key.GameKey, Uid = g.Key.Uid, Records = g.SelectMany(x => x.Records).ToList() }).ToList();
+        return new GachaFileParseResult { Ok = sets.Count > 0, Format = string.Join(" + ", files.Select(f => f.Format).Where(x => x.Length > 0).Distinct()), Error = sets.Count == 0 ? "所选文件没有可导入的记录。" : string.Empty, Sets = sets, SkippedRecords = files.Sum(f => f.SkippedRecords) };
+    }
+
     private static GachaFileParseResult Fail(string message) => new() { Ok = false, Error = message };
 
     private static List<GachaRecord> ParseList(JsonNode? node, string gameKey, ref int skipped)

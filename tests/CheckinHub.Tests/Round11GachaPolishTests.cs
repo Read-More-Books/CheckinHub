@@ -187,7 +187,7 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "empty.AddView(largeIcon, iconLp);", "centered LayoutParams actually applied");
             Contains(gacha, "title.Gravity = GravityFlags.CenterHorizontal;", "title centered");
             Contains(gacha, "new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(14) }", "title fills row so its centering works");
-            Contains(gacha, "选择上方任一方式读取，记录只保存在本机。", "one concise empty helper");
+            Contains(gacha, "先到「读取记录」读取一次，记录只保存在本机；保存成功后会自动显示分析结果。", "one concise empty-results helper points to the separate reading tab");
             NotContains(gacha, "打开游戏 → 记录 / 历史 → 分享复制链接", "old forced share-link tutorial removed from empty state");
             NotContains(gacha, "不会消耗任何游戏资源", "resource consumption reassurance removed");
         });
@@ -197,22 +197,27 @@ internal static class Round11GachaPolishTests
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var ui = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
             Contains(gacha, "private bool _gachaShowLinkImport;", "collapsed by default (bool default false)");
-            Contains(gacha, "if (rule.AuthKind != \"wuwa\")", "optional link toggle only for games with alternative import methods");
+            Contains(gacha, "if (rule.AuthKind != \"wuwa\" && rule.GameKey != \"hsr\")", "optional link toggle only for login-direct games; HSR link reader stays primary");
             Contains(gacha, "_gachaShowLinkImport ? \"收起分享链接\" : \"使用分享链接\"", "secondary disclosure label");
-            Contains(gacha, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "input and expiry hint are only built when manually opened; Wuwa stays link-only");
+            Contains(gacha, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa keeps fallback open; HSR/Genshin/ZZZ keep optional manual fallback collapsed");
             Contains(gacha, "var expiryCopy = rule.AuthKind == \"wuwa\"", "per-game expiry note lives only in manual-link area");
             Contains(gacha, "rule.AuthHint + \"。\" + expiryCopy", "manual hint uses truthful per-game expiry");
             NotContains(gacha, "链接只读一次、不保存 authkey", "old repeated link/credential lecture removed");
             NotContains(gacha, "仅向官方记录域名发送请求", "old internal network explanation removed from page");
             Contains(ui, "\"登录直读\"", "direct login is the headline method");
-            Contains(ui, "candidates.Count > 0 ? (candidates.Count == 1 ? \"一键读取\" : $\"选择账号读取（{candidates.Count}）\") : \"扫码登录读取\"", "existing session is one tap; QR only when needed");
+            Contains(ui, "new AuroraButton(this, \"登录直读\", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true)", "peer-sized primary button itself is named 登录直读 for both Genshin and ZZZ");
+            Contains(ui, "1 => \"登录直读，一键读取已登录账号\"", "existing session is one tap with accessible action");
+            Contains(ui, "0 => \"登录直读，使用米游社扫码授权后读取\"", "QR only when needed, under same method name");
             Contains(ui, "\"切换账号 / 重新授权\"", "stale or other account can refresh authorization without long copy");
-            Contains(ui, "星铁暂不支持登录直读", "HSR limitation remains honest but concise");
+            NotContains(ui, "星铁暂不支持登录直读", "HSR not given a dead or tiny login caption");
+            var hsrGuide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
+            NotContains(hsrGuide, "云游戏自动读取", "rejected HSR cloud guidance removed");
+            NotContains(hsrGuide, "米游社登录态不能为星铁代签这种授权", "old link-first limitation copy replaced by actual phone flow");
             NotContains(ui, "genAuthKey", "no developer protocol detail in user-visible UI");
             NotContains(ui, "社区客户端目前也无可用实现", "no community-implementation lecture");
             NotContains(ui, "签发的只读授权仅在本次内存中使用", "old verbose authority explanation removed");
-            Contains(gacha, "var fileButton = new AuroraButton(this, preferFile ? \"选择 UIGF / SRGF 备份文件\" : \"从 UIGF / SRGF 备份导入\"", "file backup is offered before manual link");
-            Contains(gacha, "var preferFile = rule.GameKey == \"hsr\";", "HSR promotes backup import because no direct login is available");
+            Contains(gacha, "var fileButton = new AuroraButton(this, \"从 UIGF / SRGF 备份导入\",", "file backup remains a named secondary method");
+            NotContains(gacha, "var preferFile", "backup no longer masquerades as HSR primary reading");
         });
 
         run("R17 gacha detail visuals: icon metric tiles, rounded gradient meters for pity/UP/month, colored item badges and compact gold rows", () =>
@@ -277,7 +282,7 @@ internal static class Round11GachaPolishTests
             NotContains(gacha, "该卡池未登记硬保底规则", "old pity disclaimer removed");
             NotContains(gacha, "UP/歪按已知常驻名单保守归类", "old long gold footnote removed");
             Contains(gacha, "UP / 歪按常驻名单估算，仅供参考", "one short contextual caveat retained only when verdicts shown");
-            Contains(file, "读取文件失败：", "file errors concise");
+            Contains(file, "读取文件失败，本机记录未改动：", "file errors concise and preserve data");
             NotContains(file, "备份只代表文件所含内容", "old backup disclaimer removed");
             NotContains(file, "本次联网读取时仍会向官方全量核对补齐", "old backup comparison removed");
             Contains(pages, "\"最近 90 天 · 保存在本机\"", "records subtitle trimmed");

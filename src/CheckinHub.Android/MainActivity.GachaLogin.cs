@@ -20,30 +20,17 @@ public partial class MainActivity
         block.SetPadding(0, UiKit.Dp(12), 0, 0);
         if (GachaLoginService.SupportsDirectLogin(rule.GameKey))
         {
-            var caption = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            caption.SetGravity(GravityFlags.CenterVertical);
-            caption.AddView(UiKit.Icon(this, Resource.Drawable.ic_log_in, 19, Palette.Violet),
-                new LinearLayout.LayoutParams(UiKit.Dp(19), UiKit.Dp(19)) { RightMargin = UiKit.Dp(7) });
-            caption.AddView(UiKit.Text(this, "登录直读", 12.5f, Palette.Violet, bold: true));
-            block.AddView(caption);
-
             var candidates = GachaLoginService.FindStoredLogins(_profile, rule.GameKey);
-            if (candidates.Count > 0)
-            {
-                var first = candidates[0];
-                var summary = UiKit.Text(this, candidates.Count == 1
-                    ? $"已登录 · {first.Account.DisplayName} · UID {first.Role.Uid}"
-                    : $"已登录 {candidates.Count} 个账号", 10.5f, Palette.Text2);
-                summary.SetLineSpacing(0f, 1.32f);
-                summary.SetPadding(0, UiKit.Dp(4), 0, 0);
-                block.AddView(summary);
-            }
-
-            var loginButton = new AuroraButton(this,
-                candidates.Count > 0 ? (candidates.Count == 1 ? "一键读取" : $"选择账号读取（{candidates.Count}）") : "扫码登录读取",
-                candidates.Count > 0 ? Resource.Drawable.ic_log_in : Resource.Drawable.ic_qr_code,
-                ButtonKind.Primary, small: true);
+            // 登录直读本身就是与备份导入并列的一种读取方式：用整行主按钮承载名称，
+            // 不再把它缩成按钮上方的一行小标题。原神与绝区零共用这一实现，文案/尺寸完全一致。
+            var loginButton = new AuroraButton(this, "登录直读", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true);
             loginButton.Enabled = !_gachaFetching;
+            loginButton.ContentDescription = candidates.Count switch
+            {
+                0 => "登录直读，使用米游社扫码授权后读取",
+                1 => "登录直读，一键读取已登录账号",
+                _ => $"登录直读，选择已登录账号（{candidates.Count} 个）",
+            };
             loginButton.Click += (_, _) =>
             {
                 if (_gachaFetching) return;
@@ -55,8 +42,18 @@ public partial class MainActivity
                 else
                     ShowGachaQrLoginDialog(rule.GameKey);
             };
-            block.AddView(loginButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(8) });
+            block.AddView(loginButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
 
+            var statusCopy = candidates.Count switch
+            {
+                0 => "首次使用会用米游社扫码确认，只读取本次抽卡记录，不保存新登录。",
+                1 => $"已登录 · {candidates[0].Account.DisplayName} · UID {candidates[0].Role.Uid} · 点按直接读取",
+                _ => $"已登录 {candidates.Count} 个账号 · 点按选择要读取的账号",
+            };
+            var summary = UiKit.Text(this, statusCopy, 10.5f, Palette.Text2);
+            summary.SetLineSpacing(0f, 1.38f);
+            summary.SetPadding(UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2), 0);
+            block.AddView(summary);
             if (candidates.Count > 0)
             {
                 var relogin = new AuroraButton(this, "切换账号 / 重新授权", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, small: true);
@@ -64,17 +61,6 @@ public partial class MainActivity
                 relogin.Click += (_, _) => { if (!_gachaFetching) ShowGachaQrLoginDialog(rule.GameKey); };
                 block.AddView(relogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40)) { TopMargin = UiKit.Dp(6) });
             }
-
-        }
-        else if (rule.GameKey == "hsr")
-        {
-            block.SetPadding(0, UiKit.Dp(12), 0, 0);
-            var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            row.SetGravity(GravityFlags.CenterVertical);
-            row.AddView(UiKit.Icon(this, Resource.Drawable.ic_info_circle, 16, Palette.Amber),
-                new LinearLayout.LayoutParams(UiKit.Dp(16), UiKit.Dp(16)) { RightMargin = UiKit.Dp(6) });
-            row.AddView(UiKit.Text(this, "星铁暂不支持登录直读", 11.5f, Palette.Amber, bold: true));
-            block.AddView(row);
         }
         if (block.ChildCount > 0) panel.AddView(block);
     }

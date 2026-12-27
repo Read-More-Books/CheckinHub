@@ -44,7 +44,7 @@ public partial class MainActivity
         _dataRenderVersion++;
         _lastRenderPageAt = System.Environment.TickCount64;
         AppDiagnostics.UpdateState(_page.ToString(), _profile.Accounts.Count, CurrentVersionName());
-        var savedScroll = _filterTransition ? 0 : _pageScroll?.ScrollY ?? 0;
+        var savedScroll = _filterTransition || (_page == AppPage.Gacha && _gachaScrollToTop) ? 0 : _pageScroll?.ScrollY ?? 0;
 
         // 总览常驻视图：结构未变时不再拆整棵视图树，只做区块级增量更新（只改变化的区块）。
         if (_page == AppPage.Overview && _ovBuilt && _overviewCacheRoot != null
@@ -181,6 +181,9 @@ public partial class MainActivity
         var targetScroll = animate
             ? (_scrollPositions.TryGetValue(_page, out var stored) ? stored : 0)
             : savedScroll;
+        if (_page == AppPage.Gacha && _gachaScrollToTop)
+            targetScroll = 0;
+        _gachaScrollToTop = false;
         scroll.Post(() =>
         {
             if (ReferenceEquals(_pageScroll, scroll))

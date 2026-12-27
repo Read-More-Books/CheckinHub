@@ -326,7 +326,10 @@ internal static class Round10ReleaseTests
             Contains(ui, "adapter.AuthorizeGachaFromQrAsync(session, result, gameKey, token)", "transiently resolves roles and issues gacha-only key");
             Contains(ui, "FetchGachaFromIssuedAsync(gameKey, issued)", "success hands issued key to existing gacha fetch");
             Contains(ui, "com.mihoyo.hyperion", "opens official MiHoYo app after saving same-device QR");
-            Contains(ui, "星铁暂不支持登录直读", "HSR limitation stated in UI");
+            NotContains(ui, "星铁暂不支持登录直读", "HSR limitation is no longer a tiny caption beside the main buttons");
+            var hsrGuide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
+            NotContains(hsrGuide, "云游戏自动读取", "removed HSR cloud guide no longer reaches users");
+            NotContains(hsrGuide, "云·星穹铁道", "no cloud queue recommendation remains in guidance");
             Check(!ui.Contains("PutString", StringComparison.Ordinal) && !ui.Contains("SaveNewAccountAsync", StringComparison.Ordinal), "gacha login neither persists token in prefs nor adds a checkin account");
             var gana = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Contains(gana, "RunGachaFetchAsync(gameKey,", "manual link shares same fetch runner");
@@ -348,9 +351,9 @@ internal static class Round10ReleaseTests
             Contains(ui, "new Intent(Intent.ActionOpenDocument)", "system document picker, no broad storage permission");
             Contains(ui, "OpenInputStream(uri)", "reads only user-selected document stream");
             Contains(ui, "GachaFileImport.MaxFileBytes", "bounded read uses parser limit");
-            Contains(ui, "Task.Run(() => ReadSelectedGachaFile(uri))", "file IO off UI thread");
-            Contains(ui, "GachaFileImport.Parse(raw)", "strict parser used");
-            Contains(ui, "_gachaService!.ImportExternal(parsed)", "only parsed records go to local store");
+            Contains(ui, "var (files, combined, problem) = await Task.Run(() =>", "file reading and validation off UI thread"); Contains(ui, "PreviewExternal(combined)", "preview uses same merge logic before writing");
+            Contains(ui, "GachaFileImport.Parse(Encoding.UTF8.GetString(bytes))", "strict parser used");
+            Contains(ui, "_gachaService!.ImportExternal(f)", "only parsed records go to local store");
             Check(!ui.Contains("Http", StringComparison.Ordinal) && !ui.Contains("StartActivity(", StringComparison.Ordinal) && !ui.Contains("Delete(", StringComparison.Ordinal), "importer opens no network and never deletes files");
             var parser = Source("src/CheckinHub.Core/Services/GachaFileImport.cs");
             Contains(parser, "MaxFileBytes = 32 * 1024 * 1024", "32MB cap");
@@ -361,7 +364,8 @@ internal static class Round10ReleaseTests
             var gana = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Contains(gana, "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）", "file formats explained on page without version essays");
             Check(!gana.Contains("鸣潮暂无通用互换格式", StringComparison.Ordinal), "Wuwa page no longer shows an irrelevant file-import disclaimer");
-            Contains(gana, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa always opens the link input; other games keep it secondary");
+            Contains(gana, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa always opens fallback; HSR/Genshin/ZZZ collapse manual link until requested");
+            Contains(gana, "else if (_gachaShowLinkImport) AppendGachaRecordLinkInput(importPanel, rule);", "HSR manual input opens only after explicit fallback disclosure");
         });
     }
 }

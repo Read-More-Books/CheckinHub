@@ -38,8 +38,17 @@ public sealed class GachaService
         var rule = GachaGameCatalog.Get(gameKey);
         if (rule == null)
             return new GachaFetchResult { State = GachaFetchState.Unsupported, Message = "不支持的游戏" };
-        if (link == null || string.IsNullOrWhiteSpace(link.AuthKey))
+        if (link == null)
             return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = "缺少官方只读授权，请重新登录或粘贴完整分享链接" };
+        if (rule.AuthKind == "wuwa")
+        {
+            if (string.IsNullOrWhiteSpace(link.PlayerId) || string.IsNullOrWhiteSpace(link.ServerId) || string.IsNullOrWhiteSpace(link.RecordId))
+                return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = "唤取记录授权不完整，请回到官方页面重新打开一次「唤取记录」" };
+        }
+        else if (string.IsNullOrWhiteSpace(link.AuthKey))
+        {
+            return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = "缺少官方只读授权，请重新登录或粘贴完整分享链接" };
+        }
 
         var existingLatest = _store.LoadLatest(gameKey);
         // 只有上次完整走完所有卡池才使用增量边界；中断过的部分记录不能遮住更早的缺口。
@@ -94,9 +103,79 @@ public sealed class GachaService
     }
 
     /// <summary>
+    /// 云工具页拿到的短期授权 → 官方接口只读拉取 → 仅返回内存预览统计，不修改任何本机文件。
+    /// 调用方得到用户确认后才调用 CommitWuwaPreview；失败或取消时原有记录完全未动。
+    /// </summary>
+    public async Task<WuwaSyncPreview> PreviewWuwaCloudAsync(
+        GachaLinkInfo link, CancellationToken cancellationToken, IProgress<string>? progress = null)
+    {
+        if (link == null || !string.Equals(link.AuthKind, "wuwa", StringComparison.Ordinal))
+            return new WuwaSyncPreview { State = GachaFetchState.InvalidLink, Message = "只能读取官方鸣潮唤取记录页面" };
+        if (string.IsNullOrWhiteSpace(link.PlayerId) || string.IsNullOrWhiteSpace(link.ServerId) || string.IsNullOrWhiteSpace(link.RecordId))
+            return new WuwaSyncPreview { State = GachaFetchState.InvalidLink, Message = "没有拿到完整的官方读取授权，请重新登录后再试一次" };
+        var outcome = await _client.FetchAsync("wuwa", link, new HashSet<string>(), cancellationToken, progress).ConfigureAwait(false);
+        if (outcome.State != GachaFetchState.Ok)
+            return new WuwaSyncPreview { State = outcome.State == GachaFetchState.Empty ? GachaFetchState.Empty : outcome.State, Message = outcome.Message };
+        var uid = string.IsNullOrWhiteSpace(outcome.Uid) ? link.PlayerId : outcome.Uid;
+        var existing = _store.Load("wuwa", uid);
+        return WuwaGachaMerger.Preview(outcome.State, outcome.Message, uid, outcome.Records, existing);
+    }
+
+    /// <summary>用户确认后才原子追加。重复保存同一预览不会新增重复记录；原有条目与顺序规则不变。</summary>
+    public GachaFetchResult CommitWuwaPreview(WuwaSyncPreview preview)
+    {
+        if (preview == null || !preview.IsReady || !string.Equals(preview.GameKey, "wuwa", StringComparison.Ordinal))
+            return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = "没有可保存的预览，已有记录不受影响" };
+        var stored = _store.Load("wuwa", preview.Uid) ?? new GachaStoredData { GameKey = "wuwa", Uid = preview.Uid };
+        var before = stored.Records.Count;
+        var merged = MergeWuwa(stored.Records, preview.Records.ToList());
+        var added = Math.Max(0, merged.Count - before);
+        // 真幂等：没有新增且完整度已成立时不重写文件、不刷新时间，不产生无意义写盘。
+        if (added == 0 && stored.Complete)
+        {
+            return new GachaFetchResult
+            {
+                State = GachaFetchState.Ok, AddedCount = 0, TotalCount = stored.Records.Count,
+                Summary = GachaAnalyzer.BuildSummary("wuwa", stored),
+                Message = $"同步完成：新增 0 条，共 {stored.Records.Count} 条",
+            };
+        }
+        stored.Records = merged;
+        stored.UpdatedAt = DateTimeOffset.Now;
+        stored.Complete = true;
+        _store.Save(stored);
+        return new GachaFetchResult
+        {
+            State = GachaFetchState.Ok,
+            AddedCount = added,
+            TotalCount = stored.Records.Count,
+            Summary = GachaAnalyzer.BuildSummary("wuwa", stored),
+            Message = $"同步完成：新增 {added} 条，共 {stored.Records.Count} 条",
+        };
+    }
+
+    /// <summary>
     /// 导入 UIGF/SRGF 离线备份或本应用的 CheckinHub 长期档案：按游戏与 UID 合并到本机现有记录，不联网、不修改原有完整度证明。
     /// 新文件不是官方全量证明，所以新账号的 Complete 保持 false；下次联网读取仍会全量补齐。
     /// </summary>
+    /// <summary>导入前只读预览：按本机现有记录与同一批文件共同去重，不写盘、不改时间戳或完整度。</summary>
+    public List<GachaImportOutcome> PreviewExternal(GachaFileParseResult parsed)
+    {
+        var outcomes = new List<GachaImportOutcome>();
+        if (parsed == null || !parsed.Ok) return outcomes;
+        foreach (var set in parsed.Sets)
+        {
+            var rule = GachaGameCatalog.Get(set.GameKey);
+            if (rule == null || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
+            var incoming = set.Records.Select(r => new GachaRecord { Id = r.Id ?? string.Empty, PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType), Name = r.Name, ItemType = r.ItemType, Rank = r.Rank, Time = r.Time, ResourceId = r.ResourceId, Uid = set.Uid }).ToList();
+            var stored = _store.Load(set.GameKey, set.Uid) ?? new GachaStoredData { GameKey = set.GameKey, Uid = set.Uid };
+            var before = stored.Records.Count;
+            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
+            outcomes.Add(new GachaImportOutcome { GameKey = set.GameKey, Uid = set.Uid, AddedCount = Math.Max(0, stored.Records.Count - before), TotalCount = stored.Records.Count, Summary = GachaAnalyzer.BuildSummary(set.GameKey, stored) });
+        }
+        return outcomes;
+    }
+
     public List<GachaImportOutcome> ImportExternal(GachaFileParseResult parsed)
     {
         var outcomes = new List<GachaImportOutcome>();
@@ -135,6 +214,15 @@ public sealed class GachaService
     /// <summary>把本机全部 UID 的游戏记录导出为自有的长期档案 JSON；不含授权、链接或账号凭据。</summary>
     public string ExportArchiveJson(DateTimeOffset exportedAt)
         => GachaArchiveFormat.Serialize(_store.LoadAll(), exportedAt);
+
+    /// <summary>所有本机 UID 的鸣潮记录导出为 CSV；没有鸣潮记录时返回空串。数据来自已确认保存的本机档案。</summary>
+    public bool HasLocalWuwaRecords() => _store.LoadAll().Any(s => s.GameKey == "wuwa" && s.Records.Count > 0);
+
+    public string ExportWuwaCsv()
+    {
+        var sets = _store.LoadAll().Where(s => s.GameKey == "wuwa" && s.Records.Count > 0).ToList();
+        return sets.Count == 0 ? string.Empty : WuwaGachaCsv.Build(sets);
+    }
 
     public GachaSummary? LoadLatestSummary(string gameKey)
     {

@@ -23,7 +23,7 @@ internal static class Round14OfficialGachaTests
             {
                 ("genshin", "迪卢克", "genshin_c_042"), ("genshin", "雾切之回光", "genshin_w_064"),
                 ("hsr", "花火", "hsr_c_042"), ("hsr", "闪亮如她", "hsr_w_001"),
-                ("zzz", "浮波柚叶", "zzz_c_030"), ("wuwa", "忌炎", "wuwa_c_044"), ("wuwa", "千古洑流", "wuwa_w_049"),
+                ("zzz", "浮波柚叶", "zzz_c_030"), ("wuwa", "忌炎", "wuwa_1404"), ("wuwa", "千古洑流", "wuwa_21020015"),
             };
             foreach (var (game, name, id) in cases)
             {
@@ -39,7 +39,7 @@ internal static class Round14OfficialGachaTests
             foreach (var (game, name) in new[] { ("genshin", "班尼特"), ("genshin", "西风剑"), ("hsr", "三月七"), ("wuwa", "白芷"), ("genshin", "花火"), ("wuwa", "不存在的五星"), ("hsr", ""), ("hsr", "花") })
                 Check(GachaOfficialIconCatalog.Find(game, name) == null, "four-star, cross-game or partial name has no official five-star art: " + game + " / " + name);
             var dir = Path.Combine(Root(), "src", "CheckinHub.Android", "Assets", "gacha-items");
-            Equal(519, Directory.GetFiles(dir, "*.webp").Length, "only official five-star catalog entries are packaged");
+            Equal(523, Directory.GetFiles(dir, "*.webp").Length, "only audited highest-rarity catalog entries are packaged");
             Check(Directory.GetFiles(dir).All(p => p.EndsWith(".webp", StringComparison.Ordinal)), "no stray files in the asset directory");
             foreach (var file in Directory.GetFiles(dir, "*.webp"))
             {
@@ -54,9 +54,9 @@ internal static class Round14OfficialGachaTests
             var view = Source("src/CheckinHub.Android/Ui/OfficialItemIconView.cs");
             foreach (var fragment in new[]
             {
-                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, 44);",
-                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, 24);",
-                "var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName);",
+                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44);",
+                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24);",
+                "var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName, resourceId);",
                 "if (path == null) return null;",
                 "return view.HasBitmap ? view : null;",
                 "isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind)",

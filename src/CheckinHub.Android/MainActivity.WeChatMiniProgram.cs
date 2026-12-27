@@ -1,0 +1,54 @@
+using Android.Content;
+using CheckinHub.Android.Ui;
+
+namespace CheckinHub.Android;
+
+// 星铁官方小程序只做只读查询入口：微信没有公开的关键词直达协议，因此仅打开微信并复制官方名称，
+// 由用户自行粘贴搜索、登录并查看；不读取微信数据、不截屏、不抓包，也不把统计摘要当作抽卡档案导入。
+public partial class MainActivity
+{
+    private const string HsrOfficialWeChatMiniProgram = "崩坏星穹铁道官方";
+    private const string WeChatPackageName = "com.tencent.mm";
+
+    /// <summary>用户主动点击「去微信查询」才调用；只写公开小程序名称到剪贴板，不接触账号或授权参数。</summary>
+    private void OpenHsrOfficialMiniProgramQuery()
+    {
+        if (_gachaFetching) return;
+        try
+        {
+            var launch = PackageManager?.GetLaunchIntentForPackage(WeChatPackageName);
+            if (launch == null)
+            {
+                _gachaMessage = "没有检测到微信。请先安装微信，再回来点这里查询；本机抽卡记录和已有备份不受影响。";
+                _gachaMessageError = true;
+                RenderPage();
+                return;
+            }
+            var copied = TryCopyMiniProgramName();
+            launch.AddFlags(ActivityFlags.NewTask);
+            StartActivity(launch);
+            UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
+            ShowToast(copied ? "已复制小程序名称，请在微信搜索框粘贴" : "已打开微信，请搜索「崩坏星穹铁道官方」");
+        }
+        catch (Exception)
+        {
+            _gachaMessage = "暂时无法打开微信。请手动打开微信，搜索官方小程序「崩坏星穹铁道官方」；本机抽卡记录不受影响。";
+            _gachaMessageError = true;
+            if (_page == AppPage.Gacha) RenderPage();
+        }
+    }
+
+    private bool TryCopyMiniProgramName()
+    {
+        try
+        {
+            if (GetSystemService(ClipboardService) is not ClipboardManager clipboard) return false;
+            clipboard.PrimaryClip = ClipData.NewPlainText("星铁官方小程序名称", HsrOfficialWeChatMiniProgram);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+}

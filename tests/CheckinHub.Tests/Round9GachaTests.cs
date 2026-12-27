@@ -366,6 +366,7 @@ internal static class Round9GachaTests
             var main = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.cs"));
             var gacha = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Gacha.cs"));
             var client = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Core", "Services", "GachaClient.cs"));
+            var hsrProtocol = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Core", "Services", "HsrGachaProtocol.cs"));
             var service = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Core", "Services", "GachaService.cs"));
             var info = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Info.cs"));
             var bannerUi = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Banners.cs"));
@@ -377,7 +378,9 @@ internal static class Round9GachaTests
             Check(gacha.Contains("new GachaService(new GachaRecordStore", StringComparison.Ordinal) || shell.Contains("new GachaService(new GachaRecordStore", StringComparison.Ordinal), "store under private data directory only");
             Check(!gacha.Contains("PutString", StringComparison.Ordinal) && !Regex.IsMatch(service + client, "AuthKey.*(Save|Serialize)|(Save|Serialize).*AuthKey"), "sharing credentials never persisted/serialized");
             Contains(client, "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog", "official Genshin record endpoint");
-            Contains(client, "https://public-operation-hkrpg.mihoyo.com/common/hkrpg_gacha_record/api/getGachaLog", "official HSR record endpoint");
+            Contains(hsrProtocol, "https://public-operation-hkrpg.mihoyo.com", "official HSR record host");
+            Contains(hsrProtocol, "/common/hkrpg_gacha_record/api/getGachaLog", "official HSR normal record endpoint");
+            Contains(hsrProtocol, "/common/hkrpg_gacha_record/api/getLdGachaLog", "official HSR collaboration record endpoint");
             Contains(client, "https://public-operation-nap.mihoyo.com/common/gacha_record/api/getGachaLog", "official ZZZ record endpoint");
             Contains(client, "await Task.Delay(350, ct)", "page pacing exists");
             Contains(client, "gacha_type={Uri.EscapeDataString(pool.PoolType)}&page={page}&size={PageSize}", "caller enumerates verified pool codes itself");
