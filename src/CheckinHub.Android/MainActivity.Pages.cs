@@ -1321,6 +1321,19 @@ public partial class MainActivity
 
         AddSettingRow(dataGroup, "凭据保护", "登录凭据加密保存在本机。", BuildBadge("已加密", true));
         AddSettingRow(dataGroup, "关于", "CheckinHub Android", BuildBadge($"v{versionName}", true));
+        dataGroup.AddView(UiKit.Divider(this));
+        var resetRow = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        resetRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
+        resetRow.AddView(UiKit.Text(this, "恢复默认设置", 14f, Palette.Text, bold: true));
+        var resetDesc = UiKit.Text(this, "一键恢复软件原本的设置，包括主题、壁纸、透明度、排版、动效、提醒与更新。不会删除账号、签到历史或抽卡记录。", 12f, Palette.Text3);
+        resetDesc.SetLineSpacing(0, 1.45f);
+        resetDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(8));
+        resetRow.AddView(resetDesc);
+        var resetSettings = new AuroraButton(this, "恢复默认设置", Resource.Drawable.ic_refresh, ButtonKind.Secondary, small: true);
+        resetSettings.ContentDescription = "恢复全部默认设置，不影响账号和历史记录";
+        resetSettings.Click += (_, _) => ShowResetAllSettingsConfirmDialog();
+        resetRow.AddView(resetSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)));
+        dataGroup.AddView(resetRow);
         AddWithTopMargin(content, dataGroup, 12);
         if (_entranceAnimate)
             UiKit.StaggerIn(dataGroup, 3, true);

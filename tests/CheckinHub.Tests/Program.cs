@@ -76,6 +76,7 @@ internal static class Program
         Round22LaunchCenterHsrCloudTests.Run(Run);
         Round23WeChatHandoffTests.Run(Run);
         Round24HsrImportPreviewTests.Run(Run);
+        Round25SettingsResetTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);
