@@ -8,6 +8,8 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private const string HsrOfficialWeChatMiniProgram = "崩坏星穹铁道官方";
+    // 用户提供的微信内小程序分享口令；外部 App 无法保证直接落地，复制后由微信自行识别。
+    private const string HsrOfficialWeChatShareCode = "#小程序://星穹铁道/LISjIvWkaQIFzwg";
     private const string WeChatPackageName = "com.tencent.mm";
 
     /// <summary>用户主动点击「去微信查询」才调用；只写公开小程序名称到剪贴板，不接触账号或授权参数。</summary>
@@ -28,7 +30,7 @@ public partial class MainActivity
             launch.AddFlags(ActivityFlags.NewTask);
             StartActivity(launch);
             UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
-            ShowToast(copied ? "已复制小程序名称，请在微信搜索框粘贴" : "已打开微信，请搜索「崩坏星穹铁道官方」");
+            ShowToast(copied ? "已复制小程序口令，请在微信内粘贴打开；若未识别可搜索「崩坏星穹铁道官方」" : "已打开微信，请搜索「崩坏星穹铁道官方」");
         }
         catch (Exception)
         {
@@ -43,7 +45,7 @@ public partial class MainActivity
         try
         {
             if (GetSystemService(ClipboardService) is not ClipboardManager clipboard) return false;
-            clipboard.PrimaryClip = ClipData.NewPlainText("星铁官方小程序名称", HsrOfficialWeChatMiniProgram);
+            clipboard.PrimaryClip = ClipData.NewPlainText("星铁官方小程序口令", HsrOfficialWeChatShareCode);
             return true;
         }
         catch (Exception)

@@ -18,10 +18,10 @@ internal static class Round25SettingsResetTests
 
     public static void Run(Action<string, Action> run)
     {
-        run("R34 rules: ponytail full is default and every push updates GitHub and Gitee main", () =>
+        run("R34 rules: ponytail is opt-in and every push updates GitHub and Gitee main", () =>
         {
             var rules = Source("AGENTS.md");
-            Has(rules, "**默认使用 ponytail 技能**（full 档）", "default ponytail full documented");
+            HasNot(rules, "ponytail", "ponytail is not enabled by default rules");
             Has(rules, "**每次提交推送必须同时推送 GitHub 和 Gitee**", "dual remote push mandatory");
             Has(rules, "以两个远端引用都指向本次提交为完成标准", "push completion requires both refs");
             Has(rules, "发布 APK、tag 与更新线上 feed 仍按发布流程另行核验", "source push is not automatic binary release");

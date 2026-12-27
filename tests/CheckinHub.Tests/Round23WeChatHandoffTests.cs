@@ -43,7 +43,8 @@ internal static class Round23WeChatHandoffTests
             var helper = Source("src/CheckinHub.Android/MainActivity.WeChatMiniProgram.cs");
             var manifest = Source("src/CheckinHub.Android/Properties/AndroidManifest.xml");
             Contains(helper, "private const string HsrOfficialWeChatMiniProgram = \"崩坏星穹铁道官方\";", "official CN mini-program keyword as publicly reported");
-            Contains(helper, "ClipData.NewPlainText(\"星铁官方小程序名称\", HsrOfficialWeChatMiniProgram)", "clipboard gets the public name only");
+            Contains(helper, "ClipData.NewPlainText(\"星铁官方小程序口令\", HsrOfficialWeChatShareCode)", "clipboard gets the user-provided public mini-program share code only");
+            Contains(helper, "HsrOfficialWeChatShareCode = \"#小程序://星穹铁道/LISjIvWkaQIFzwg\"", "exact user-provided share code");
             Contains(helper, "catch (Exception)", "clipboard or launcher failure does not crash or erase records");
             Contains(helper, "没有检测到微信", "missing WeChat gets actionable user-facing message");
             Contains(helper, "try\n        {\n            var launch", "launcher resolution guarded");
