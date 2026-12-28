@@ -51,6 +51,17 @@ public static class BannerCatalog
         _ => "类型未注明",
     };
 
+    /// <summary>官方名单的说明前缀；名单只描述卡池实际 UP 内容，不参与稀有度或保底推断。</summary>
+    public static string FeaturedNamesLabel(BannerPoolType type) => type switch
+    {
+        BannerPoolType.Character => "UP 角色",
+        BannerPoolType.Weapon => "UP 武器",
+        BannerPoolType.LightCone => "UP 光锥",
+        BannerPoolType.WEngine => "UP 音擎",
+        BannerPoolType.Chronicled => "当期角色与武器",
+        _ => "官方名单",
+    };
+
     public static BannerTiming Describe(ProgressStat stat, DateTimeOffset now)
         => Describe(stat, now.ToUnixTimeSeconds());
 

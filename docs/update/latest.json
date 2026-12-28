@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.6.03",
-  "tag": "v3.6.03",
-  "versionCode": 46,
-  "title": "CheckinHub v3.6.03 · 进度条分语境美化",
-  "notes": "进度条不再统一成一套皮肤：实时资源用带竖向液面与前沿露珠的凝露槽；深渊/终局成绩用横向三段渐变加柔和釉光的玉釉条；抽卡概率/垫抽保留每处双色语义并加细星轨与前沿星点；签到进行中用按步骤点亮的珠串/细玉线；更新下载用冷色通道加斜向光栅的数据流光栅，未知总长才单向循环；普通任务保留分段勾格与连续轨语义并修复灰绿渐变的透明度问题。已在 Android 15 模拟器安装正式 APK，用合成数据实际截图核对主要数据条，无真实账号或平台请求。",
-  "apk": "CheckinHub-3.6.03.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.03/CheckinHub-3.6.03.apk",
-  "size": 25355486,
-  "sha256": "b51ca746acaf11b9420c4280c17f9c9757d62a9c60f1b5655d1bc265822c4c8d",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.03/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.03"
+  "version": "3.6.04",
+  "tag": "v3.6.04",
+  "versionCode": 47,
+  "title": "CheckinHub v3.6.04 · 卡池官方全名与账号行修复",
+  "notes": "账号行修复：长在线状态、时间与缓存健康说明移到账号名/摘要下方，右侧只留固定更多按钮，名字和摘要不再被挤成竖条。卡池补全：每个官方池下列出核对过的 UP 全名——原神取官方日历显式名称；星铁取官方日历 item_name 与 wiki 词条全名，角色改用官方透明全身立绘不再带烘入的五颗星；鸣潮按官网活动 entryId 读库街区官方图鉴全名并改用官方干净角色/武器图；绝区零以官方公告为准（星韵流彩，wiki 作星韵流转）。检查更新：手动或自动实际完成在线核对后明确显示「目前已是最新版」、版本、时间及核对方式；手动另有弹窗和「知道了」，失败不冒充最新。星铁派遣：官方便笺现行 expeditions=[]，暂无法读取逐条明细；保留旧兼容解析与计数诊断，界面如实说明新版本可能不再提供、请在游戏内查看，不伪造进度或领取。245 项测试全过；Android 15 模拟器正式包合成缓存截图核验；原神真实账号、真机与深色主题未验。",
+  "apk": "CheckinHub-3.6.04.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.04/CheckinHub-3.6.04.apk",
+  "size": 25392350,
+  "sha256": "d09732bc8ec2e78d7811789e5a494f4be5095a287530d5ed8a919f0b034522b8",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.04/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.04"
 }

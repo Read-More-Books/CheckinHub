@@ -159,8 +159,8 @@ internal static class Round13IconSystemTests
             foreach (var token in new[] { "1.5 → 2.0", "2.0 → 2.1", "2.0 → 2.0.01", "2.0.01 → 2.0.02", "主版本提升时次版本、修订号清零", "固定 `+1`", "不改写已经发布的版本号和 tag", "只做小修补或纯视觉微调时**不要**用这一档" })
                 Contains(policy, token, "policy records " + token);
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>46</ApplicationVersion>", "v3.6.03 monotonic code = previous 45 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.6.03</ApplicationDisplayVersion>", "v3.6.03 takes the visual revision band");
+            Contains(csproj, "<ApplicationVersion>47</ApplicationVersion>", "v3.6.04 monotonic code = previous 46 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.6.04</ApplicationDisplayVersion>", "v3.6.04 takes the fixes/minor visual revision band");
             Contains(policy, "v1.5 → **v2.0（+1）**", "the current release records why it takes the major band");
             Contains(policy, "Android 全部 **47** 枚自绘语义图标", "decision grounded in this delivery's scope");
             Contains(policy, "v2.0.01 → **v3.0（+1）**", "the new major release records why it takes the major band");
@@ -175,7 +175,7 @@ internal static class Round13IconSystemTests
             Contains(policy, "v3.5.01 → **v3.6（+0.1，versionCode 42→43）**", "risk guard, request discipline and resumable gacha sync iteration takes the feature band");
             Contains(policy, "v3.6 → **v3.6.01（+0.01，versionCode 43→44）**", "auto-update first-enable fix and battle avatar optical alignment take the patch band");
             Contains(policy, "v3.6.01 → **v3.6.02（+0.01，versionCode 44→45）**", "battle identity composition correction takes the patch band");
-            Contains(policy, "v3.6.02 → **v3.6.03（+0.01，versionCode 45→46）**", "context-specific progress refinements take the visual revision band");
+            Contains(policy, "v3.6.03 → **v3.6.04（+0.01，versionCode 46→47）**", "official metadata + account/update UI fixes take the revision band");
         });
     }
 

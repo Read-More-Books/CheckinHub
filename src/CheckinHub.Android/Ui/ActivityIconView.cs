@@ -15,6 +15,8 @@ public sealed class ActivityIconView : View
     private const int MaxMemoryEntries = 48;
     private const long MaxMemoryBytes = 12 * 1024 * 1024;
     private const int DecodeTargetPx = 384;
+    // 官方角色/光锥原始立绘可为 4–6 MiB；仍按目标尺寸降采样解码，内存有独立上限，磁盘/下载只放宽原始字节门槛。
+    private const int MaxArtworkPayloadBytes = 8 * 1024 * 1024;
     private static readonly TimeSpan DiskDecodeBudget = TimeSpan.FromSeconds(12);
     private static readonly SemaphoreSlim LoadGate = new(3, 3);
     private static readonly object Sync = new();
@@ -219,7 +221,7 @@ public sealed class ActivityIconView : View
             {
                 using var timeout = new CancellationTokenSource(DiskDecodeBudget);
                 bytes = await HttpUtil.Client.GetByteArrayAsync(url, timeout.Token).ConfigureAwait(false);
-                if (bytes != null && bytes.Length > 0 && bytes.Length <= 4 * 1024 * 1024)
+                if (bytes != null && bytes.Length > 0 && bytes.Length <= MaxArtworkPayloadBytes)
                     await Task.Run(() => TryWriteDisk(cacheKey, bytes)).ConfigureAwait(false);
             }
             catch
@@ -380,7 +382,7 @@ public sealed class ActivityIconView : View
         try
         {
             var info = new FileInfo(path);
-            if (info.Length <= 0 || info.Length > 4 * 1024 * 1024)
+            if (info.Length <= 0 || info.Length > MaxArtworkPayloadBytes)
                 return null;
             return File.ReadAllBytes(path);
         }

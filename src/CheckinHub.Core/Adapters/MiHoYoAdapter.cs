@@ -1482,6 +1482,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             // 官方日历的 avatars / weapon 是完整的当期列表（含低星陪跑）。先保留显式条目，
             // 再只取最高稀有度作为 UP 主视觉：原神武器池由此拿到两把五星，而不是永远只显示第一把。
             var featured = ReadGenshinFeaturedArtworks(obj, type);
+            var featuredNames = ReadGenshinFeaturedNames(obj, type);
             events.Add(new ProgressStat
             {
                 Label = name,
@@ -1494,6 +1495,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 EndTimestamp = end,
                 IconUrl = featured.Count > 0 ? featured[0].IconUrl : FindCardPoolArtwork(obj),
                 FeaturedArtworks = featured,
+                FeaturedNames = featuredNames,
             });
         }
     }
@@ -1531,6 +1533,30 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         var topRarity = all.Max(a => a.Rarity);
         // 有星级字段时只展示最高稀有度 UP（4 星陪跑不占主视觉）；旧夹具或字段缺失时保留所有显式图。
         return topRarity >= 5 ? all.Where(a => a.Rarity == topRarity).ToList() : all;
+    }
+
+    /// <summary>原神官方日历在同一 avatars / weapon 数组里显式给出完整 UP 名单（含陪跑），按原顺序保留全名。</summary>
+    private static List<string> ReadGenshinFeaturedNames(JsonObject obj, BannerPoolType type)
+    {
+        var names = new List<string>();
+        var groups = type switch
+        {
+            BannerPoolType.Character => new[] { "avatars" },
+            BannerPoolType.Weapon => new[] { "weapon" },
+            BannerPoolType.Chronicled => new[] { "avatars", "weapon" },
+            _ => Array.Empty<string>(),
+        };
+        foreach (var key in groups)
+        {
+            if (obj[key] is not JsonArray items) continue;
+            foreach (var node in items)
+            {
+                if (node is not JsonObject item) continue;
+                var name = Str(item["name"]).Trim();
+                if (name.Length > 0 && !names.Contains(name, StringComparer.Ordinal)) names.Add(name);
+            }
+        }
+        return names;
     }
 
     private static string ReadCalendarArtworkUrl(JsonObject item)
@@ -2820,8 +2846,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                     Kind = ProgressKind.Status,
                     Completed = false,
                     Detail = expeditionDetails != null
-                        ? $"接口返回空派遣列表 expeditions=[]（0 条）；计数 accepted={accepted}、total={totalExp}；无逐条状态可展示，不据此推断具体状态或领取资格"
-                        : $"接口仅返回派遣计数（accepted={accepted}、total={totalExp}）；完成与领取状态未确认",
+                        ? $"当前暂无法读取派遣明细：官方便笺返回空派遣列表 expeditions=[]（0 条）；计数 accepted={accepted}、total={totalExp}，无逐条状态可展示；不据此推断具体状态或领取资格"
+                        : $"当前暂无法读取派遣明细：接口仅返回派遣计数（accepted={accepted}、total={totalExp}）；完成与领取状态未确认",
                     IconKey = "hsr_assignment",
                 });
             }
@@ -3355,7 +3381,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            timeout.CancelAfter(TimeSpan.FromSeconds(14));
             var headers = new Dictionary<string, string>
             {
                 ["Accept"] = "application/json",
@@ -3364,7 +3390,20 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             var wiki = await HttpUtil.GetAsync(url, headers, timeout.Token).ConfigureAwait(false);
             if (!wiki.HttpOk || wiki.RetCode != 0)
                 return;
-            OfficialBannerArtwork.Apply(gameKey, wiki.Json?["data"]?["list"], events, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            var wikiList = wiki.Json?["data"]?["list"];
+            OfficialBannerArtwork.Apply(gameKey, wikiList, events, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            if (gameKey == "hsr")
+            {
+                var entries = await FetchHsrWikiEntriesAsync(wikiList, timeout.Token, cancellationToken).ConfigureAwait(false);
+                OfficialBannerArtwork.ApplyWikiDetails("hsr", wikiList, entries, events);
+            }
+            else if (gameKey == "zzz")
+            {
+                var names = await FetchZzzWikiNamesAsync(wikiList, timeout.Token, cancellationToken).ConfigureAwait(false);
+                OfficialBannerArtwork.ApplyZzzNames(wikiList, names, events);
+                var announced = await FetchZzzAnnouncementNamesAsync(wikiList, timeout.Token, cancellationToken).ConfigureAwait(false);
+                OfficialBannerArtwork.ApplyZzzAnnouncementNames(wikiList, announced, events);
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -3374,6 +3413,155 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         {
             // 图片补充属于非关键路径，不能拖垮整个游戏信息读取。
         }
+    }
+
+    /// <summary>
+    /// 读取官方 wiki 条目详情，核对 HSR pool[] 中每个 entryId 的正式全名，并取得主 UP 的无星标透明立绘。
+    /// 只访问 act-api-takumi.mihoyo.com 官方接口；最多 4 路并发、共享 14 秒预算，失败仅保留已有日历/图标，不用假名假图。
+    /// 公开字段依据：data.content.title、data.content.rpg_new_tmp_content.base.userInfo.figurePath。
+    /// </summary>
+    private static async Task<Dictionary<string, OfficialWikiEntry>> FetchHsrWikiEntriesAsync(
+        JsonNode? wikiList, CancellationToken operationToken, CancellationToken callerToken)
+    {
+        var ids = new List<string>();
+        if (wikiList is JsonArray pools)
+        {
+            foreach (var node in pools)
+            {
+                if (node is not JsonObject obj || obj["pool"] is not JsonArray items) continue;
+                foreach (var item in items)
+                {
+                    if (item is not JsonObject link) continue;
+                    var match = Regex.Match(Str(link["url"]), @"/content/(\d+)(?:/|$)");
+                    if (match.Success && !ids.Contains(match.Groups[1].Value, StringComparer.Ordinal))
+                        ids.Add(match.Groups[1].Value);
+                }
+            }
+        }
+        var entries = new Dictionary<string, OfficialWikiEntry>(StringComparer.Ordinal);
+        if (ids.Count == 0) return entries;
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json",
+            ["User-Agent"] = "Mozilla/5.0 (Linux; Android 14) Mobile miHoYoBBS/2.119.0",
+        };
+        using var gate = new SemaphoreSlim(4, 4);
+        var tasks = ids.Select(async id =>
+        {
+            await gate.WaitAsync(operationToken).ConfigureAwait(false);
+            try
+            {
+                var url = "https://act-api-takumi.mihoyo.com/common/blackboard/sr_wiki/v1/content/info?app_sn=sr_wiki&content_id=" + Uri.EscapeDataString(id);
+                var response = await HttpUtil.GetAsync(url, headers, operationToken).ConfigureAwait(false);
+                if (!response.HttpOk || response.RetCode != 0) return;
+                var entry = OfficialBannerArtwork.ParseWikiEntry(response.Json);
+                if (entry == null) return;
+                lock (entries) entries[id] = entry;
+            }
+            catch (Exception) when (!callerToken.IsCancellationRequested)
+            {
+                // 单条或共享预算超时：保留已成功解析的条目，主流程继续。
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToList();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return entries;
+    }
+
+    /// <summary>
+    /// 绝区零官方 gacha_pool 只有宣传标题和图鉴链接；同一官方图鉴 entry_page 的 data.page.name 给代理人/音擎正式名。
+    /// 只访问 act-api-takumi.mihoyo.com；独立条目的失败不影响其他名单，保留标题和官方封面。
+    /// </summary>
+    private static async Task<Dictionary<string, string>> FetchZzzWikiNamesAsync(
+        JsonNode? wikiList, CancellationToken operationToken, CancellationToken callerToken)
+    {
+        var ids = new List<string>();
+        if (wikiList is JsonArray pools)
+        {
+            foreach (var node in pools)
+            {
+                if (node is not JsonObject obj || obj["pool"] is not JsonArray items) continue;
+                if (items.FirstOrDefault() is not JsonObject first) continue;
+                var match = Regex.Match(Str(first["url"]), @"/content/(\d+)(?:/|$)");
+                if (match.Success && !ids.Contains(match.Groups[1].Value, StringComparer.Ordinal)) ids.Add(match.Groups[1].Value);
+            }
+        }
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (ids.Count == 0) return names;
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json",
+            ["User-Agent"] = "Mozilla/5.0 (Linux; Android 14) Mobile miHoYoBBS/2.119.0",
+            ["x-rpc-wiki_app"] = "zzz",
+        };
+        using var gate = new SemaphoreSlim(4, 4);
+        var tasks = ids.Select(async id =>
+        {
+            await gate.WaitAsync(operationToken).ConfigureAwait(false);
+            try
+            {
+                var url = "https://act-api-takumi.mihoyo.com/hoyowiki/zzz/wapi/entry_page?entry_page_id=" + Uri.EscapeDataString(id);
+                var response = await HttpUtil.GetAsync(url, headers, operationToken).ConfigureAwait(false);
+                if (!response.HttpOk || response.RetCode != 0) return;
+                var name = ZzzOfficialWiki.ReadEntryName(response.Json);
+                if (name.Length == 0) return;
+                lock (names) names[id] = name;
+            }
+            catch (Exception) when (!callerToken.IsCancellationRequested)
+            {
+                // 单条或共享预算超时：保留已成功解析的名称，主流程继续。
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToList();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return names;
+    }
+
+    /// <summary>
+    /// 读取 gacha_pool.activity_url 指向的官方米游社调频公告，按公告展示口径核对 S 级代理人/音擎名。
+    /// 仅匿名 GET bbs-api.miyoushe.com；失败返回空，不改动已取得的官方图鉴名与标题。
+    /// </summary>
+    private static async Task<Dictionary<string, string>> FetchZzzAnnouncementNamesAsync(
+        JsonNode? wikiList, CancellationToken operationToken, CancellationToken callerToken)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (wikiList is not JsonArray pools) return names;
+        var postIds = new List<string>();
+        foreach (var node in pools)
+        {
+            if (node is not JsonObject obj) continue;
+            var match = Regex.Match(Str(obj["activity_url"]), @"/(?:article|post)/(\d+)");
+            if (match.Success && !postIds.Contains(match.Groups[1].Value, StringComparer.Ordinal)) postIds.Add(match.Groups[1].Value);
+        }
+        var headers = new Dictionary<string, string>
+        {
+            ["Accept"] = "application/json",
+            ["User-Agent"] = "Mozilla/5.0 (Linux; Android 14) Mobile miHoYoBBS/2.119.0",
+            ["x-rpc-client_type"] = "1",
+            ["Referer"] = "https://www.miyoushe.com/",
+            ["Origin"] = "https://www.miyoushe.com",
+        };
+        foreach (var id in postIds.Take(2))
+        {
+            try
+            {
+                var url = "https://bbs-api.miyoushe.com/post/wapi/getPostFull?gids=8&post_id=" + Uri.EscapeDataString(id);
+                var response = await HttpUtil.GetAsync(url, headers, operationToken).ConfigureAwait(false);
+                if (!response.HttpOk || response.RetCode != 0) continue;
+                foreach (var pair in ZzzOfficialWiki.ReadAnnouncementNames(response.Json)) names[pair.Key] = pair.Value;
+            }
+            catch (Exception) when (!callerToken.IsCancellationRequested)
+            {
+                // 公告不可用：图鉴名仍是可核对的官方名称，主流程继续。
+            }
+        }
+        return names;
     }
 
     /// <summary>纯映射官方活动/挑战列表；不请求网络，便于离线回归。调用方决定数据来源与时钟。</summary>
@@ -3523,8 +3711,25 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 StartTimestamp = start,
                 EndTimestamp = end,
                 IconUrl = FindCardPoolArtwork(obj),
+                // 官方日历的 avatar_list / equip_list 条目带 item_name（genshin.py EventWarpCharacter / EventWarpLightCone 字段契约）。
+                // 角色池随后由官方 wiki 详情再次核对并补无星标原画；光锥池直接用这里的正式名称。
+                FeaturedNames = ReadStarRailCalendarNames(obj, bannerType),
             });
         }
+    }
+
+    private static List<string> ReadStarRailCalendarNames(JsonObject obj, BannerPoolType bannerType)
+    {
+        var names = new List<string>();
+        var listField = bannerType == BannerPoolType.LightCone ? "equip_list" : bannerType == BannerPoolType.Character ? "avatar_list" : string.Empty;
+        if (listField.Length == 0 || obj[listField] is not JsonArray items) return names;
+        foreach (var node in items)
+        {
+            if (node is not JsonObject item) continue;
+            var name = Str(item["item_name"]).Trim();
+            if (name.Length > 0 && !names.Contains(name, StringComparer.Ordinal)) names.Add(name);
+        }
+        return names;
     }
 
     private static string StarRailEventIconKey(string name)

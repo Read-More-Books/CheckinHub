@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace CheckinHub.Core.Models;
 
@@ -87,6 +88,112 @@ public static class OfficialBannerArtwork
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// 解析官方 wiki content/info 的单条角色/光锥资料。只取官方 HTTPS 图片域的立绘字段；
+    /// 角色取 rpg_new_tmp_content.base.userInfo.figurePath（透明全身立绘，不含星级排/命途角标）。
+    /// </summary>
+    public static OfficialWikiEntry? ParseWikiEntry(JsonNode? response)
+    {
+        var content = response?["data"]?["content"] as JsonObject;
+        if (content == null) return null;
+        var title = Text(content["title"]).Trim();
+        if (title.Length == 0) return null;
+        var kind = Text(content["tmp_type"]);
+        var rawArt = Text(content["rpg_new_tmp_content"]?["base"]?["userInfo"]?["figurePath"]);
+        return new OfficialWikiEntry(title, OfficialWikiImage(rawArt), kind);
+    }
+
+    /// <summary>
+    /// 把官方 wiki 条目详情合入已映射的 HSR 角色卡池：pool[] 的每个链接对应一个官方名单条目。
+    /// 只有整张名单都解析成功才写入 FeaturedNames；主视觉只在取得无星标官方立绘时替换，不猜名不补假图。
+    /// </summary>
+    public static void ApplyWikiDetails(string gameKey, JsonNode? wikiList,
+        IReadOnlyDictionary<string, OfficialWikiEntry> details, List<ProgressStat> events)
+    {
+        if (gameKey != "hsr" || wikiList is not JsonArray pools || details.Count == 0) return;
+        foreach (var node in pools)
+        {
+            if (node is not JsonObject obj) continue;
+            var title = NormalizeTitle(Text(obj["title"]));
+            if (title.Length == 0 || obj["pool"] is not JsonArray pool) continue;
+            var existing = events.Where(e => BannerCatalog.IsBanner(e)
+                && e.BannerType == BannerPoolType.Character
+                && NormalizeTitle(e.Label) == title).ToList();
+            if (existing.Count == 0) continue;
+            var ids = pool.OfType<JsonObject>()
+                .Select(item => WikiContentId(Text(item["url"])))
+                .Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            if (ids.Count == 0) continue;
+            var names = ids.Select(id => details.TryGetValue(id, out var entry) ? entry.Title : string.Empty)
+                .Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            var completeRoster = names.Count == ids.Count && names.Count > 0;
+            var cleanArt = details.TryGetValue(ids[0], out var main) ? main.CleanArtworkUrl : string.Empty;
+            foreach (var banner in existing)
+            {
+                if (completeRoster) banner.FeaturedNames = new List<string>(names);
+                if (cleanArt.Length > 0) banner.IconUrl = cleanArt;
+            }
+        }
+    }
+
+    private static string WikiContentId(string url)
+    {
+        var match = Regex.Match(url ?? string.Empty, @"/content/(\d+)(?:/|$)");
+        return match.Success ? match.Groups[1].Value : string.Empty;
+    }
+
+    /// <summary>把绝区零官方图鉴条目的名称合入由同一 gacha_pool 链接生成的频道卡池；仅填正式条目名。</summary>
+    public static void ApplyZzzNames(JsonNode? wikiList, IReadOnlyDictionary<string, string> namesByEntryId,
+        List<ProgressStat> events)
+    {
+        if (wikiList is not JsonArray pools || namesByEntryId.Count == 0) return;
+        foreach (var node in pools)
+        {
+            if (node is not JsonObject obj || obj["pool"] is not JsonArray pool) continue;
+            var title = NormalizeTitle(Text(obj["title"]));
+            var first = pool.FirstOrDefault() as JsonObject;
+            var ext = Text(first?["ext"]);
+            var type = ext.Contains("\"type\":\"people\"", StringComparison.Ordinal) ? BannerPoolType.Character
+                : ext.Contains("\"type\":\"music\"", StringComparison.Ordinal) ? BannerPoolType.WEngine
+                : BannerPoolType.Unspecified;
+            if (title.Length == 0 || type == BannerPoolType.Unspecified) continue;
+            var id = WikiContentId(Text(first?["url"]));
+            if (id.Length == 0 || !namesByEntryId.TryGetValue(id, out var name) || string.IsNullOrWhiteSpace(name)) continue;
+            foreach (var banner in events.Where(e => BannerCatalog.IsBanner(e) && e.BannerType == type
+                         && NormalizeTitle(e.Label) == title))
+                banner.FeaturedNames = new List<string> { name.Trim() };
+        }
+    }
+
+    /// <summary>公告口径优先：同名频道条目只用公告明确写出的 S 级代理人/音擎名，不用公告里其他卡池的名字。</summary>
+    public static void ApplyZzzAnnouncementNames(JsonNode? wikiList, IReadOnlyDictionary<string, string> namesByTitle,
+        List<ProgressStat> events)
+    {
+        if (wikiList is not JsonArray pools || namesByTitle.Count == 0) return;
+        foreach (var node in pools)
+        {
+            if (node is not JsonObject obj || obj["pool"] is not JsonArray pool) continue;
+            var title = NormalizeTitle(Text(obj["title"]));
+            var ext = Text((pool.FirstOrDefault() as JsonObject)?["ext"]);
+            var type = ext.Contains("\"type\":\"people\"", StringComparison.Ordinal) ? BannerPoolType.Character
+                : ext.Contains("\"type\":\"music\"", StringComparison.Ordinal) ? BannerPoolType.WEngine
+                : BannerPoolType.Unspecified;
+            if (title.Length == 0 || type == BannerPoolType.Unspecified || !namesByTitle.TryGetValue(title, out var name)) continue;
+            foreach (var banner in events.Where(e => BannerCatalog.IsBanner(e) && e.BannerType == type
+                         && NormalizeTitle(e.Label) == title))
+                banner.FeaturedNames = new List<string> { name.Trim() };
+        }
+    }
+
+    private static string OfficialWikiImage(string raw)
+    {
+        var value = InfoText.NormalizeImageUrl(raw);
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return string.Empty;
+        var host = uri.Host.ToLowerInvariant();
+        return host.EndsWith(".mihoyo.com", StringComparison.Ordinal) || host.EndsWith(".hoyoverse.com", StringComparison.Ordinal)
+            ? value : string.Empty;
     }
 
     private static void SplitConcurrentStarRailBanners(JsonArray pools, List<ProgressStat> events, long now)

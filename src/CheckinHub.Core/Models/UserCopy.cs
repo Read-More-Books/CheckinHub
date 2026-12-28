@@ -66,6 +66,12 @@ public static class UserCopy
             return "状态暂未确认，请稍后刷新";
         }
 
+        // v3.6.04：星铁 4.0 后官方便笺不再提供逐条委托。明确是上游暂未返回，避免“请稍后刷新”暗示重试即可恢复。
+        if (text.StartsWith("当前暂无法读取派遣明细：", StringComparison.Ordinal))
+            return text.Contains(" expeditions", StringComparison.Ordinal)
+                ? "官方实时便笺当前未返回逐条委托明细（新版本可能不再提供）；请在游戏内查看"
+                : "官方实时便笺仅返回派遣计数，未提供逐条委托状态；请在游戏内查看";
+
         // 派遣汇总：保留各真实状态数量，不说「接口列表共 N 条」或推断术语。
         if (text.Contains("接口列表共 ", StringComparison.Ordinal) && text.Contains("状态未识别", StringComparison.Ordinal))
         {

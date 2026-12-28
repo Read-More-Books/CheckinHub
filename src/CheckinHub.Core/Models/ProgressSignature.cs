@@ -52,6 +52,9 @@ public static class ProgressSignature
                 AppendNumber(sb, artwork.Rarity);
                 AppendNumber(sb, (int)artwork.BannerType);
             }
+            AppendNumber(sb, stat.FeaturedNames.Count);
+            foreach (var name in stat.FeaturedNames)
+                AppendText(sb, name);
             AppendText(sb, stat.IconKey);
             AppendNumber(sb, (int)stat.Section);
             AppendNumber(sb, (int)stat.BannerType);

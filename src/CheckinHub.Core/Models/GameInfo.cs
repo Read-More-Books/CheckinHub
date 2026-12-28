@@ -94,6 +94,12 @@ public sealed class ProgressStat
     /// <summary>一张卡同时展示的多个官方 UP 对象（原神武器池通常为 2 把五星）。旧来源为空时仍用 IconUrl。</summary>
     public List<BannerArtworkItem> FeaturedArtworks { get; set; } = new();
 
+    /// <summary>
+    /// 官方卡池条目列出的完整 UP 名单（角色全名 / 光锥 / 武器 / 音擎名称，含官方列出的低星陪跑）。
+    /// 只由各游戏官方字段或其链接的官方 wiki 条目解析；未核对时为空，不从宣传标题猜名。
+    /// </summary>
+    public List<string> FeaturedNames { get; set; } = new();
+
     /// <summary>固定玩法本地官方图标键（接口未提供活动图时由界面映射到官方素材，空表示无官方图）。</summary>
     public string IconKey { get; set; } = string.Empty;
 }

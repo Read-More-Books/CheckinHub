@@ -1,6 +1,7 @@
 using System.Text;
 using Android.Graphics;
 using Android.Text;
+using Android.Text.Style;
 using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Ui;
@@ -59,6 +60,25 @@ public partial class MainActivity
         _ => Palette.Text2,
     };
 
+    /// <summary>在宣传标题下直接标出官方 UP 全名；没有经官方核对的名单时不画占位文字。</summary>
+    private void AddBannerFeaturedNames(LinearLayout content, ProgressStat stat, int topMarginDp)
+    {
+        var names = (stat.FeaturedNames ?? new List<string>())
+            .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
+            .Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count == 0) return;
+        var label = BannerCatalog.FeaturedNamesLabel(stat.BannerType) + " · ";
+        var line = label + string.Join(" · ", names);
+        var styled = new SpannableString(line);
+        styled.SetSpan(new ForegroundColorSpan(GachaKindTone(stat.BannerType)), 0, label.Length, SpanTypes.ExclusiveExclusive);
+        styled.SetSpan(new StyleSpan(TypefaceStyle.Bold), 0, label.Length, SpanTypes.ExclusiveExclusive);
+        var view = UiKit.Text(this, line, 11.5f, Palette.Text);
+        view.TextFormatted = styled;
+        view.SetLineSpacing(0f, 1.34f);
+        view.SetPadding(0, UiKit.Dp(topMarginDp), 0, 0);
+        content.AddView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+    }
+
     private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now, GameInfoSnapshot? snapshot = null)
     {
         var featured = (stat.FeaturedArtworks ?? new()).Where(a => !string.IsNullOrWhiteSpace(a.IconUrl)).ToList();
@@ -114,6 +134,8 @@ public partial class MainActivity
         title.SetPadding(0, UiKit.Dp(6), 0, 0);
         content.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
+        AddBannerFeaturedNames(content, stat, 5);
+
         var clock = UiKit.Text(this, BannerTimeLine(stat, timing, now), 11.5f, Palette.Text2);
         clock.SetLineSpacing(0f, 1.32f);
         clock.SetPadding(0, UiKit.Dp(7), 0, 0);
@@ -142,6 +164,8 @@ public partial class MainActivity
         title.SetLineSpacing(0f, 1.22f);
         title.SetPadding(0, UiKit.Dp(5), 0, 0);
         card.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
+        AddBannerFeaturedNames(card, stat, 5);
 
         var gallery = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         gallery.SetPadding(0, UiKit.Dp(11), 0, 0);

@@ -8,6 +8,7 @@ using Android.Widget;
 using CheckinHub.Android.Platform;
 using CheckinHub.Android.Ui;
 using CheckinHub.Core.Updates;
+using Color = Android.Graphics.Color;
 using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
@@ -16,6 +17,9 @@ public partial class MainActivity
 {
     private bool _checkingUpdate;
     private AuroraButton? _manualUpdateButton;
+    private TextView? _manualUpdateFeedback;
+    private string _manualUpdateNotice = string.Empty;
+    private Color _manualUpdateNoticeColor = Palette.Text2;
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
 
@@ -64,7 +68,10 @@ public partial class MainActivity
         _checkingUpdate = true;
         var current = CurrentVersionName();
         if (manual)
+        {
             _manualUpdateButton?.SetLoading(true, "正在检查更新…");
+            SetManualUpdateNotice("正在检查更新，正在核对 Gitee 与 GitHub 更新源…", Palette.Info);
+        }
         try
         {
             if (manual)
@@ -79,7 +86,8 @@ public partial class MainActivity
                 RecordUpdateFailure(result);
                 if (manual)
                 {
-                    ShowMessageDialog("检查更新失败", result.Error, browserUrl: result.ReleaseUrl);
+                    SetManualUpdateNotice($"检查更新失败 · {DateTime.Now:HH:mm} · 请检查网络后重试", Palette.Danger);
+                    ShowMessageDialog("检查更新失败", result.Error, browserUrl: result.ReleaseUrl, dismissLabel: "知道了");
                 }
                 else if (!result.IsRateLimited)
                 {
@@ -92,14 +100,21 @@ public partial class MainActivity
             RecordUpdateSuccess();
             if (result.UpToDate || result.Update == null)
             {
+                var checkedAt = DateTime.Now.ToString("HH:mm");
+                SetManualUpdateNotice($"目前已是最新版 · v{current} · {checkedAt} {(manual ? "手动" : "自动")}核对", Palette.Success);
                 if (manual)
                 {
-                    SetStatus($"当前已是最新版本 v{current}");
-                    ShowMessageDialog("已是最新版本", $"当前版本 v{current} 已是最新版本。");
+                    SetStatus($"目前已是最新版 v{current} · 今天 {checkedAt} 已核对");
+                    ShowToast("目前已是最新版");
+                    ShowMessageDialog("目前已是最新版",
+                        $"当前版本 v{current} 已通过在线更新源核对，无需更新。\n\n最近检查：今天 {checkedAt}",
+                        dismissLabel: "知道了");
                 }
                 return;
             }
 
+            if (manual)
+                SetManualUpdateNotice($"发现新版本 v{result.Update.Version} · {DateTime.Now:HH:mm} 已检查", Palette.Warning);
             ShowUpdateDialog(result.Update, current);
         }
         catch (Exception ex)
@@ -107,10 +122,11 @@ public partial class MainActivity
             RecordUpdateFailure(null);
             if (manual)
             {
+                SetManualUpdateNotice($"检查更新失败 · {DateTime.Now:HH:mm} · 请检查网络后重试", Palette.Danger);
                 var releaseUrl = AutoUpdater.ReleasePageUrl(string.Empty);
                 ShowMessageDialog("检查更新失败",
                     $"连不上更新服务器（Gitee / GitHub）：{ex.Message}\n\n下载页面：{releaseUrl}",
-                    browserUrl: releaseUrl);
+                    browserUrl: releaseUrl, dismissLabel: "知道了");
             }
         }
         finally
@@ -120,6 +136,19 @@ public partial class MainActivity
             if (!_running && !_validating)
                 UpdateStatusBar();
         }
+    }
+
+    /// <summary>检查结果是即时且可复核的界面状态：按钮旁的说明必须随每次手动检查更新，不能只闪一下底部状态栏。</summary>
+    private void SetManualUpdateNotice(string message, Color color)
+    {
+        _manualUpdateNotice = message;
+        _manualUpdateNoticeColor = color;
+        var view = _manualUpdateFeedback;
+        if (view == null)
+            return;
+        view.Text = message;
+        view.SetTextColor(color);
+        view.Visibility = string.IsNullOrWhiteSpace(message) ? ViewStates.Gone : ViewStates.Visible;
     }
 
     private bool IsAutoUpdateCheckDue()
@@ -469,7 +498,8 @@ public partial class MainActivity
         "\n\n提示：请确认安装包来自 CheckinHub 的 Gitee 发行版（或 GitHub Releases）。";
 
     private void ShowMessageDialog(
-        string title, string message, string? actionLabel = null, Action? onAction = null, string? browserUrl = null)
+        string title, string message, string? actionLabel = null, Action? onAction = null, string? browserUrl = null,
+        string dismissLabel = "取消")
     {
         OpenModal(card =>
         {
@@ -539,7 +569,7 @@ public partial class MainActivity
                 buttons.Add(action);
             }
 
-            var close = new AuroraButton(this, "取消", 0, ButtonKind.Secondary);
+            var close = new AuroraButton(this, dismissLabel, 0, ButtonKind.Secondary);
             close.Click += (_, _) => CloseModal();
             buttons.Insert(0, close);
             card.AddView(BuildModalFooter(buttons.ToArray()));

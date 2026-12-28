@@ -171,20 +171,13 @@ public partial class MainActivity
         summaryView.SetPadding(0, UiKit.Dp(2), 0, 0);
         // 摘要（社区、游戏进度、账号状态等）可自然换行，保留所有信息而不是两行截断。
         info.AddView(summaryView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        var refreshHealthLine = AccountRefreshHealthText(account.Id);
-        if (!string.IsNullOrWhiteSpace(refreshHealthLine))
-        {
-            var cooling = _refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now);
-            var healthView = UiKit.Text(this, refreshHealthLine, 10f, cooling ? Palette.Warning : Palette.Text3);
-            healthView.SetLineSpacing(0, 1.3f);
-            healthView.SetPadding(0, UiKit.Dp(3), 0, 0);
-            info.AddView(healthView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        }
-        parent.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-
-        var trailing = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        trailing.SetGravity(GravityFlags.End | GravityFlags.CenterVertical);
-        trailing.AddView(BuildStatusChip(session));
+        // 状态属于账号信息流，不再与身份摘要争抢同一横行的剩余宽度。
+        // 「上次确认在线 · 今天 19:14」等真实提示变长后，旧 trailing 会把名字与摘要挤成每行两三个字；
+        // 移到 info 列内自然换行，右侧只保留固定宽度的「更多」按钮。
+        var statusBlock = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        statusBlock.SetGravity(GravityFlags.Start | GravityFlags.CenterVertical);
+        statusBlock.SetPadding(0, UiKit.Dp(5), 0, 0);
+        statusBlock.AddView(BuildStatusChip(session));
         if (session.Phase is SessionPhase.Expired or SessionPhase.Failed)
         {
             var relogin = UiKit.Text(this, "重新登录", 10f, Palette.Danger, bold: true);
@@ -195,7 +188,7 @@ public partial class MainActivity
                 if (!IsBusy)
                     ShowAddMethodDialog(account.Community, account);
             };
-            trailing.AddView(relogin);
+            statusBlock.AddView(relogin);
         }
         else
         {
@@ -204,10 +197,20 @@ public partial class MainActivity
                 : "—";
             var timeView = UiKit.Text(this, time, 9.5f, Palette.Text3, mono: true);
             timeView.SetPadding(0, UiKit.Dp(3), 0, 0);
-            trailing.AddView(timeView);
+            statusBlock.AddView(timeView);
         }
+        info.AddView(statusBlock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
 
-        parent.AddView(trailing);
+        var refreshHealthLine = AccountRefreshHealthText(account.Id);
+        if (!string.IsNullOrWhiteSpace(refreshHealthLine))
+        {
+            var cooling = _refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now);
+            var healthView = UiKit.Text(this, refreshHealthLine, 10f, cooling ? Palette.Warning : Palette.Text3);
+            healthView.SetLineSpacing(0, 1.3f);
+            healthView.SetPadding(0, UiKit.Dp(5), 0, 0);
+            info.AddView(healthView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
+        parent.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         var more = new ImageView(this);
         more.SetImageResource(Resource.Drawable.ic_more);

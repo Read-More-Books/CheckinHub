@@ -1267,6 +1267,15 @@ public partial class MainActivity
         if (_checkingUpdate)
             checkButton.SetLoading(true, "正在检查更新…");
         AddSettingRow(updateGroup, "检查更新", $"当前版本 v{versionName}", checkButton);
+        // 每次手动核对的结果都留在按钮下方；特别是“目前已是最新版”不只依赖可能被忽略的瞬时弹窗。
+        _manualUpdateFeedback = UiKit.Text(this, _manualUpdateNotice, 11.5f, _manualUpdateNoticeColor, bold: true);
+        _manualUpdateFeedback.SetLineSpacing(0f, 1.35f);
+        _manualUpdateFeedback.SetPadding(UiKit.Dp(59), 0, UiKit.Dp(14), UiKit.Dp(12));
+        _manualUpdateFeedback.Visibility = string.IsNullOrWhiteSpace(_manualUpdateNotice)
+            ? ViewStates.Gone
+            : ViewStates.Visible;
+        updateGroup.AddView(_manualUpdateFeedback, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         AddWithTopMargin(content, updateGroup, 12);
 
         // 数据与安全

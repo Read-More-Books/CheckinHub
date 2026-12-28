@@ -1437,6 +1437,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             return events;
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var waBannerCandidates = new List<(ProgressStat Banner, string MainEntryId, List<string> EntryIds)>();
         foreach (var module in modules)
         {
             if (module is not JsonObject mod)
@@ -1467,16 +1468,26 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                     if (name.Length == 0 || (end > 0 && end <= now))
                         continue;
                     var banner = string.Empty;
+                    var linkedEntryIds = new List<string>();
                     if (tabObj["imgs"] is JsonArray imgs && imgs.Count > 0)
                     {
                         var first = imgs[0];
                         banner = first is JsonObject imgObj
                             ? FirstNonEmptyStr(Str(imgObj, "img"), Str(imgObj, "url"), Str(imgObj, "image"), Str(imgObj, "picUrl"))
                             : first?.ToString() ?? string.Empty;
+                        foreach (var imgNode in imgs)
+                        {
+                            if (imgNode is not JsonObject linkedImage) continue;
+                            var entryId = linkedImage["linkConfig"] is JsonObject link
+                                ? link["entryId"]?.ToString()?.Trim() ?? string.Empty
+                                : string.Empty;
+                            if (entryId.Length > 0 && !linkedEntryIds.Contains(entryId, StringComparer.Ordinal))
+                                linkedEntryIds.Add(entryId);
+                        }
                     }
                     if (banner.Length == 0)
                         banner = FirstNonEmptyStr(Str(tabObj, "img"), Str(tabObj, "icon"), Str(tabObj, "contentUrl"), Str(tabObj, "cover"));
-                    events.Add(new ProgressStat
+                    var bannerStat = new ProgressStat
                     {
                         Label = name,
                         Period = period,
@@ -1487,7 +1498,10 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                         StartTimestamp = start,
                         EndTimestamp = end,
                         IconUrl = InfoText.NormalizeImageUrl(banner),
-                    });
+                    };
+                    events.Add(bannerStat);
+                    if (isBanner && linkedEntryIds.Count > 0)
+                        waBannerCandidates.Add((bannerStat, linkedEntryIds[0], linkedEntryIds));
                 }
             }
             else if (type == "hot-content-side" && mod["content"] is JsonArray items)
@@ -1519,9 +1533,90 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             }
         }
 
+        if (waBannerCandidates.Count > 0)
+            await EnrichWuwaOfficialBannersAsync(waBannerCandidates, cancellationToken).ConfigureAwait(false);
+
         return events
             .OrderBy(e => e.EndTimestamp > 0 ? e.EndTimestamp : long.MaxValue)
             .ToList();
+    }
+
+    /// <summary>
+    /// 库街区官方 wiki 补全：主页唤取轮播的每个图标 linkConfig.entryId 指向官方图鉴条目。
+    /// 角色/武器目录（catalogueId 1105 / 1106）给出每条目的正式全名；角色/武器的条目详情再给无星级角标的官方立绘。
+    /// 只解析官方 HTTPS 图片域，失败保留主页原有卡池名、时间与封面，名单为空不猜；不访问第三方站。
+    /// </summary>
+    private static async Task EnrichWuwaOfficialBannersAsync(
+        List<(ProgressStat Banner, string MainEntryId, List<string> EntryIds)> candidates,
+        CancellationToken cancellationToken)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            ["User-Agent"] = DesktopUa,
+            ["wiki_type"] = "9",
+        };
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(18));
+        var ct = budget.Token;
+        async Task<ApiResponse?> FetchAsync(string path, string form)
+        {
+            try
+            {
+                var response = await HttpUtil.SendAsync(HttpMethod.Post, Base + path, headers, formBody: form,
+                    cancellationToken: ct).ConfigureAwait(false);
+                return response.Code is 0 or 200 ? response : null;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        try
+        {
+            var namesById = new Dictionary<string, string>(StringComparer.Ordinal);
+            var wanted = candidates.Select(c => c.Banner.BannerType).Distinct().ToList();
+            foreach (var type in wanted)
+            {
+                var catalogue = type == BannerPoolType.Character ? "1105" : type == BannerPoolType.Weapon ? "1106" : string.Empty;
+                if (catalogue.Length == 0) continue;
+                var listed = await FetchAsync("/wiki/core/catalogue/item/getPage",
+                    $"catalogueId={catalogue}&page=1&limit=1000").ConfigureAwait(false);
+                if (listed == null) continue;
+                foreach (var (id, name) in WuwaOfficialWiki.ReadCatalogueNames(listed.Json))
+                    namesById[id] = name;
+            }
+
+            foreach (var candidate in candidates)
+            {
+                var names = candidate.EntryIds
+                    .Select(id => namesById.TryGetValue(id, out var value) ? value : string.Empty)
+                    .Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                if (names.Count > 0) candidate.Banner.FeaturedNames = names;
+
+                if (candidate.MainEntryId.Length == 0) continue;
+                var detail = await FetchAsync("/wiki/core/catalogue/item/getEntryDetail",
+                    "id=" + Uri.EscapeDataString(candidate.MainEntryId)).ConfigureAwait(false);
+                if (detail == null) continue;
+                var officialName = WuwaOfficialWiki.ReadEntryName(detail.Json);
+                if (candidate.Banner.FeaturedNames.Count == 0 && officialName.Length > 0)
+                    candidate.Banner.FeaturedNames = new List<string> { officialName };
+                var cleanArt = WuwaOfficialWiki.ReadCleanArtwork(detail.Json, candidate.Banner.BannerType);
+                if (cleanArt.Length > 0) candidate.Banner.IconUrl = cleanArt;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // 官方 wiki 补全属于非关键路径：保留已经取得的主页卡池数据，不用占位名或假图替代。
+        }
     }
 
     /// <summary>
