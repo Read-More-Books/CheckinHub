@@ -200,17 +200,25 @@ public sealed class ProgressRailView : View
             var fillRadius = Math.Min(radius, fillW / 2f);
             if (_plan.State == ProgressRailState.Claimed)
             {
+                _fill.SetShader(null);
                 _fill.Color = Palette.Text3;
+                _fill.Alpha = 255;
                 canvas.DrawRoundRect(_second, fillRadius, fillRadius, _fill);
             }
             else if (_plan.IsRemaining)
             {
+                _fill.SetShader(null);
                 _fill.Color = Palette.Info;
+                _fill.Alpha = 255;
                 canvas.DrawRoundRect(_second, fillRadius, fillRadius, _fill);
             }
             else
             {
                 EnsureShader(w, h);
+                // v3.6.03：轨道底色是半透明墨色；切到渐变前必须把画笔恢复为不透明白，否则整条渐变会被底色 alpha 压成灰绿。
+                _fill.SetShader(null);
+                _fill.Color = Color.White;
+                _fill.Alpha = 255;
                 _fill.SetShader(_shader);
                 canvas.DrawRoundRect(_second, fillRadius, fillRadius, _fill);
                 _fill.SetShader(null);

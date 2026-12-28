@@ -1177,12 +1177,11 @@ public partial class MainActivity
             liveLabel.Ellipsize = TextUtils.TruncateAt.End;
             _liveLabel = liveLabel;
             live.AddView(liveLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            var progress = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal);
+            // v3.6.03：签到进行中使用独立的「珠串/露珠」步骤指示，与资源、战绩等数据条的语义和外观分开。
+            var progress = new RunProgressView(this);
             progress.Max = Math.Max(1, _runTotal);
             var fromStep = Math.Max(0, _runIndex - 1);
             progress.Progress = fromStep;
-            progress.ProgressTintList = ColorStateList.ValueOf(Palette.Accent);
-            progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(20));
             if (_motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice && _animateProgressBarsOnce)
             {
                 var progressAnim = global::Android.Animation.ValueAnimator.OfInt(fromStep, Math.Min(_runIndex, _runTotal));
@@ -1197,7 +1196,7 @@ public partial class MainActivity
                 progress.Progress = Math.Min(_runIndex, _runTotal);
             }
 
-            live.AddView(progress, new LinearLayout.LayoutParams(UiKit.Dp(76), UiKit.Dp(5)));
+            live.AddView(progress, new LinearLayout.LayoutParams(UiKit.Dp(82), UiKit.Dp(8)));
             body.AddView(live);
             body.AddView(UiKit.Divider(this));
         }

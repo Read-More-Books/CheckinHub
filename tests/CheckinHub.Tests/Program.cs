@@ -81,6 +81,7 @@ internal static class Program
         Round27AbyssAlignmentAndStartupRiskTests.Run(Run);
         Round28RiskGuardAndPacingTests.Run(Run);
         Round29UpdateScheduleAndBattleIconTests.Run(Run);
+        Round30ProgressAestheticTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);

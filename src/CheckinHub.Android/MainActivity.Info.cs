@@ -614,10 +614,10 @@ public partial class MainActivity
 
         if (primary.Current.HasValue && primary.Max.HasValue && primary.Max.Value > 0)
         {
-            var progress = BuildInfoProgress(primary.Current.Value, primary.Max.Value, primaryColor);
-            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(5))
+            var progress = BuildResourceGauge(primary.Current.Value, primary.Max.Value, primaryColor);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(10))
             {
-                TopMargin = UiKit.Dp(7),
+                TopMargin = UiKit.Dp(8),
             };
             card.AddView(progress, lp);
         }
@@ -1313,19 +1313,13 @@ public partial class MainActivity
         _ => null,
     };
 
-    /// <summary>资源主卡与战绩模式等既有指标继续使用原连续条；本轮 A 分段轨只替换实时信息普通进度行。</summary>
-    private ProgressBar BuildInfoProgress(int current, int max, Color color)
+    /// <summary>v3.6.03：实时资源主卡改用专属「凝露」液面槽；深渊成绩另用 BattleProgressView，普通进度行仍是带分段/语义的 ProgressRailView。</summary>
+    private ResourceGaugeView BuildResourceGauge(int current, int max, Color color)
     {
         var safeMax = Math.Max(1, max);
-        var progress = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
-        {
-            Max = safeMax,
-            Indeterminate = false,
-        };
+        var progress = new ResourceGaugeView(this, color) { Max = safeMax };
         progress.Progress = Math.Clamp(current, 0, safeMax);
-        progress.ProgressTintList = ColorStateList.ValueOf(color);
-        progress.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(18));
-        // 原指标的一次性补间保留；低端机/后续增量更新直接显示最终数值，不为每根进度条创建动画器。
+        // 一次性补间仍只驱动真实 Progress，绘制层不自行编造填充；低端机/后续增量更新直接显示终值。
         if (_animateProgressBarsOnce && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
             && !_validating && !_infoLoading && !_battleLoading && current > 0)
         {

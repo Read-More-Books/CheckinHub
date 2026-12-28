@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.6.02",
-  "tag": "v3.6.02",
-  "versionCode": 45,
-  "title": "CheckinHub v3.6.02 · 战绩身份信息移到头像右侧，深渊明细下置",
-  "notes": "修正战绩卡的内部组成：真正实现左图标、右基本信息、下方深渊明细。每张卡外形改为横向两列，左列游戏头像，右列一整个竖排区域依次放游戏名、账号/区服与UID复制、上次读取时间、状态/错误说明；全部基本信息结束后，才在下置区域显示深渊/终局名称、期数层数、星数/分数和进度条。此前仅调整文字缩进或头像透明边距，账号与时间仍落在头像下方，本版已实际安装渲染核对。",
-  "apk": "CheckinHub-3.6.02.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.02/CheckinHub-3.6.02.apk",
-  "size": 25314526,
-  "sha256": "a901864a2ba0363af36907a5e7740e850a9c4537cde07325add736d4a9ef0c45",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.02/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.02"
+  "version": "3.6.03",
+  "tag": "v3.6.03",
+  "versionCode": 46,
+  "title": "CheckinHub v3.6.03 · 进度条分语境美化",
+  "notes": "进度条不再统一成一套皮肤：实时资源用带竖向液面与前沿露珠的凝露槽；深渊/终局成绩用横向三段渐变加柔和釉光的玉釉条；抽卡概率/垫抽保留每处双色语义并加细星轨与前沿星点；签到进行中用按步骤点亮的珠串/细玉线；更新下载用冷色通道加斜向光栅的数据流光栅，未知总长才单向循环；普通任务保留分段勾格与连续轨语义并修复灰绿渐变的透明度问题。已在 Android 15 模拟器安装正式 APK，用合成数据实际截图核对主要数据条，无真实账号或平台请求。",
+  "apk": "CheckinHub-3.6.03.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.03/CheckinHub-3.6.03.apk",
+  "size": 25355486,
+  "sha256": "b51ca746acaf11b9420c4280c17f9c9757d62a9c60f1b5655d1bc265822c4c8d",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.03/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.03"
 }

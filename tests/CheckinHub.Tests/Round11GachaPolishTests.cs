@@ -236,10 +236,10 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "private View BuildGachaGoldLog(GachaSummary summary)", "recent gold redesigned");
             Contains(gacha, "badge.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.13f), 12, Palette.Alpha(tone, 0.27f), 1);", "item badges are illustrated color medallions");
             Contains(gacha, "isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind)", "gold row uses role/weapon pictogram");
-            Contains(gacha, "var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(15), 8);", "monthly volume uses proportional horizontal bars rather than text-only tiles");
+            Contains(gacha, "var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(17), 10);", "monthly volume uses proportional horizontal bars rather than text-only tiles");
             Contains(gacha, "bar.SetValue(month.Total, maxTotal);", "month bar scales to visible max month");
             Contains(gacha, "meter.SetValue(Math.Min(pool.CurrentPity, pool.HardPity), pool.HardPity);", "pity meter uses hard pity denominator");
-            Contains(gacha, "var fourMeter = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(13), 4);", "four-star pity has its own secondary meter");
+            Contains(gacha, "var fourMeter = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(15), 6);", "four-star pity has its own secondary meter");
             Contains(gacha, "winMeter.SetValue(summary.UpCount, judged);", "UP rate gets visual meter");
         });
 

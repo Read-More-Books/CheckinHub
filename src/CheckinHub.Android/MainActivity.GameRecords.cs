@@ -309,19 +309,19 @@ public partial class MainActivity
             if (mode.MaxStars > 0)
             {
                 var color = mode.Stars >= mode.MaxStars ? Palette.Success : Palette.Accent;
-                var progress = BuildInfoProgress(mode.Stars, mode.MaxStars, color);
-                row.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(4))
+                var progress = BuildBattleProgress(mode.Stars, mode.MaxStars, color);
+                row.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8))
                 {
-                    TopMargin = UiKit.Dp(6),
+                    TopMargin = UiKit.Dp(7),
                 });
             }
             else if (mode.MaxScore > 0)
             {
                 var color = mode.Score >= mode.MaxScore ? Palette.Success : Palette.Accent;
-                var progress = BuildInfoProgress(mode.Score, mode.MaxScore, color);
-                row.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(4))
+                var progress = BuildBattleProgress(mode.Score, mode.MaxScore, color);
+                row.AddView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8))
                 {
-                    TopMargin = UiKit.Dp(6),
+                    TopMargin = UiKit.Dp(7),
                 });
             }
 
@@ -383,6 +383,26 @@ public partial class MainActivity
         }
 
         return row;
+    }
+
+    /// <summary>v3.6.03：深渊/终局成绩专用「玉釉」条，只服务达成度，不复用资源、抽卡、签到或下载的视觉。</summary>
+    private BattleProgressView BuildBattleProgress(int current, int max, Color color)
+    {
+        var safeMax = Math.Max(1, max);
+        var progress = new BattleProgressView(this, color) { Max = safeMax };
+        progress.Progress = Math.Clamp(current, 0, safeMax);
+        // 原指标的一次性补间仍只驱动真实 Progress；低端机/后续增量更新直接显示终值。
+        if (_animateProgressBarsOnce && _motionEnabled && UiKit.MotionEnabled && !UiKit.LowEndDevice
+            && !_validating && !_infoLoading && !_battleLoading && current > 0)
+        {
+            var anim = global::Android.Animation.ValueAnimator.OfInt(0, progress.Progress);
+            anim.SetDuration(420);
+            anim.SetInterpolator(new global::Android.Views.Animations.DecelerateInterpolator(1.8f));
+            anim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? progress.Progress);
+            anim.AnimationEnd += (_, _) => AnimatorUtil.CancelAndDispose(anim);
+            AnimatorUtil.Start(anim);
+        }
+        return progress;
     }
 
     private static string FormatEndgameValue(EndgameMode mode)

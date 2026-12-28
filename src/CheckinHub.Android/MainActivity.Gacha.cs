@@ -344,10 +344,10 @@ public partial class MainActivity
             _gachaProgressLabel.SetLineSpacing(0f, 1.35f);
             _gachaProgressLabel.SetPadding(0, UiKit.Dp(10), 0, 0);
             importPanel.AddView(_gachaProgressLabel);
-            var workingMeter = new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(16), 6);
+            var workingMeter = new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(18), 8);
             workingMeter.SetValue(1, 1);
-            workingMeter.Alpha = 0.7f;
-            importPanel.AddView(workingMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(6)) { TopMargin = UiKit.Dp(8) });
+            workingMeter.Alpha = 0.82f;
+            importPanel.AddView(workingMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8)) { TopMargin = UiKit.Dp(9) });
         }
         else _gachaProgressLabel = null;
 
@@ -540,9 +540,9 @@ public partial class MainActivity
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             upLine.AddView(UiKit.Text(this, $"{winRate:0.0}%", 14f, Palette.Violet, bold: true, mono: true));
             upBox.AddView(upLine);
-            var winMeter = new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(18), 6);
+            var winMeter = new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(20), 8);
             winMeter.SetValue(summary.UpCount, judged);
-            upBox.AddView(winMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(6)) { TopMargin = UiKit.Dp(8) });
+            upBox.AddView(winMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8)) { TopMargin = UiKit.Dp(9) });
             var upDetail = UiKit.Text(this, $"UP {summary.UpCount} · 歪 {summary.OffBannerCount}" + (summary.VerdictUnknownCount > 0 ? $" · 未判定 {summary.VerdictUnknownCount}" : string.Empty), 10f, Palette.Text2);
             upDetail.SetPadding(0, UiKit.Dp(6), 0, 0);
             upBox.AddView(upDetail);
@@ -586,9 +586,9 @@ public partial class MainActivity
             row.SetPadding(0, UiKit.Dp(i == 0 ? 13 : 10), 0, 0);
             var label = UiKit.Text(this, month.YearMonth.Replace("-", "."), 10.5f, Palette.Text3, mono: true);
             row.AddView(label, new LinearLayout.LayoutParams(UiKit.Dp(68), ViewGroup.LayoutParams.WrapContent));
-            var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(15), 8);
+            var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(17), 10);
             bar.SetValue(month.Total, maxTotal);
-            row.AddView(bar, new LinearLayout.LayoutParams(0, UiKit.Dp(8), 1f) { RightMargin = UiKit.Dp(10) });
+            row.AddView(bar, new LinearLayout.LayoutParams(0, UiKit.Dp(10), 1f) { RightMargin = UiKit.Dp(10) });
             var right = new LinearLayout(this) { Orientation = Orientation.Vertical };
             right.SetGravity(GravityFlags.End);
             var total = UiKit.Text(this, $"{month.Total} 抽", 12f, Palette.Text, bold: true, mono: true);
@@ -737,9 +737,9 @@ public partial class MainActivity
 
             var barStart = near ? Palette.Warning : neutral ? Palette.Accent : tone;
             var barEnd = near ? Palette.Coral : neutral ? Palette.Accent2 : (kind == BannerPoolType.Character ? Palette.Accent : Palette.Warning);
-            var meter = new GachaMeterView(this, barStart, barEnd, Palette.InkAlpha(16), 8);
+            var meter = new GachaMeterView(this, barStart, barEnd, Palette.InkAlpha(19), 10);
             meter.SetValue(Math.Min(pool.CurrentPity, pool.HardPity), pool.HardPity);
-            card.AddView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8)) { TopMargin = UiKit.Dp(8) });
+            card.AddView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(10)) { TopMargin = UiKit.Dp(9) });
             if (pool.CurrentPityIsLowerBound)
             {
                 var lower = UiKit.Text(this, remaining <= 0 ? "尚未见金 · 记录可能未取全" : "尚未出金 · 实际垫抽可能更多", 10f, near ? Palette.Warning : Palette.Text4);
@@ -756,9 +756,9 @@ public partial class MainActivity
                 fourRow.AddView(UiKit.Text(this, $"{fourName}垫抽", 10.5f, Palette.Text3), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
                 fourRow.AddView(UiKit.Text(this, $"{pool.CurrentFourPity} / {pool.FourHardPity}", 10.5f, Palette.Text2, bold: true, mono: true));
                 card.AddView(fourRow);
-                var fourMeter = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(13), 4);
+                var fourMeter = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(15), 6);
                 fourMeter.SetValue(Math.Min(pool.CurrentFourPity, pool.FourHardPity), pool.FourHardPity);
-                card.AddView(fourMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(4)) { TopMargin = UiKit.Dp(6) });
+                card.AddView(fourMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(6)) { TopMargin = UiKit.Dp(7) });
             }
         }
         else

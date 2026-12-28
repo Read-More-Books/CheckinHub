@@ -239,7 +239,7 @@ public partial class MainActivity
         var destination = Path.Combine(updateDirectory, updateFileName);
         AutoUpdater.RemoveStaleDownloads(updateDirectory, updateFileName);
 
-        ProgressBar? progressBar = null;
+        DownloadProgressView? progressBar = null;
         TextView? status = null;
         TextView? percentView = null;
         var modalClosed = false;
@@ -279,15 +279,14 @@ public partial class MainActivity
             status.SetLineSpacing(0, 1.4f);
             card.AddView(status);
 
-            progressBar = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal);
+            // 下载大小未知时会走自绘光片的单向循环；确定大小时显示真实百分比，不把等待误画成完成。
+            progressBar = new DownloadProgressView(this);
             progressBar.Max = 100;
             progressBar.Progress = 0;
             progressBar.Indeterminate = false;
-            progressBar.ProgressTintList = ColorStateList.ValueOf(Palette.Accent);
-            progressBar.ProgressBackgroundTintList = ColorStateList.ValueOf(Palette.InkAlpha(20));
-            var barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8))
+            var barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(12))
             {
-                TopMargin = UiKit.Dp(12),
+                TopMargin = UiKit.Dp(14),
             };
             card.AddView(progressBar, barLp);
 

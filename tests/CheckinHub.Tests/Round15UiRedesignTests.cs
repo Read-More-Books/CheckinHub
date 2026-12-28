@@ -119,7 +119,7 @@ internal static class Round15UiRedesignTests
             var chart = Source("src/CheckinHub.Android/Ui/GachaMonthChartView.cs");
             Has(gacha, "if (_gachaShowAllMonths == false && months.Count is > 0 and <= 6)", "vertical chart for default up to six months");
             Has(gacha, "chart.SetData(months);", "chart consumes existing summary months");
-            Has(gacha, "var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(15), 8);", "long expanded history retains compact horizontal detail");
+            Has(gacha, "var bar = new GachaMeterView(this, Palette.Violet, Palette.Info, Palette.InkAlpha(17), 10);", "long expanded history retains compact horizontal detail");
             Has(chart, "public const int HeightDp = 182;", "chart height bounded");
             Has(chart, "var max = Math.Max(1, _months.Max(m => m.Total));", "zero-safe normalization");
             Has(chart, "var fraction = Math.Clamp(m.Total / (float)max, 0f, 1f);", "bar height proportional");

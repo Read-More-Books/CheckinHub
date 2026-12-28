@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.6.02（versionCode 45）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.02) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6.02)。
+> **当前正式版 v3.6.03（versionCode 46）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.03) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6.03)。
 >
-> **v3.6.02 是小改／修订（+0.01，versionCode 44→45）。** 本版把战绩卡改成真正的两列身份区：左边游戏头像，右边一整块竖排游戏名、账号/区服、上次读取时间及状态，深渊与终局名称、层数/期数、星数与进度条另起在下方。此前 v3.5.01 的文字缩进和 v3.6.01 的头像透明内缩只是细微几何变化，旧代码仍只有头像+游戏名在横排里，账号和时间实际掉到头像下方；本版修正的是这个组成，并已在 Android 15 模拟器安装正式 APK 实测截图确认。v3.6.01 的自动检查更新修复及 v3.6 的请求纪律、风控熔断、可续读抽卡与设备指纹沿用全部保留。正式包 CheckinHub-3.6.02.apk：25,314,526 bytes，SHA-256 a901864a2ba0363af36907a5e7740e850a9c4537cde07325add736d4a9ef0c45。详见 [v3.6.02 发布说明](docs/release-notes-3.6.02.md)。
+> **v3.6.03 是小改／视觉修订（+0.01，versionCode 45→46）。** 进度条不再一刀切，按语境分别设计：实时资源是带竖向液面与前沿露珠的「凝露槽」；深渊/终局成绩是横向渐变加柔和釉光的「玉釉条」；抽卡概率/垫抽保留各自双色语义并加细星轨与前沿星点的「星轨条」；签到批量执行中是逐枚点亮的「珠串/细玉线」；更新下载是冷色通道加斜向光栅的「数据流光栅」；日常任务继续保留分段勾格与连续轨语义，并修复连续轨被半透明底色压成灰绿的渐变问题。已在 Android 15 模拟器安装正式 APK，用合成资源、活动、战绩和抽卡记录实际截图核对主要数据条；没有真实账号或平台请求。正式包 CheckinHub-3.6.03.apk：25,355,486 bytes，SHA-256 b51ca746acaf11b9420c4280c17f9c9757d62a9c60f1b5655d1bc265822c4c8d。详见 [v3.6.03 发布说明](docs/release-notes-3.6.03.md)。
 
 
 
