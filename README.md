@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.4（versionCode 40）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.4) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.4)。
+> **当前正式版 v3.5（versionCode 41）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.5)。
 >
-> **v3.4 是中改／功能迭代（+0.1，versionCode 39→40）。** 抽卡图鉴纠错与读取/分析双分页；星铁直读实测失败后关闭，改为 UIGF/SRGF 多文件预览导入与微信查询入口；新增设置「恢复默认设置」；启动整组标志居中。正式包 CheckinHub-3.4.apk：25,232,606 bytes，SHA-256 9387e01aa3cd6fa1dc50801a7abe8d4270f32eeefe47c75045f89d9c7368ef06。未真机验收，详见 [v3.4 发布说明](docs/release-notes-3.4.md)。
+> **v3.5 是中改／功能迭代（+0.1，versionCode 40→41）。** 米游社新增官方网页通行证账号密码登录；风控提示可「知道了」或「今天已手动签到」，只收起提示或跳过当天、不解除平台冷却；未刷新时直接显示上次读取的数据与时间，超过阈值提醒更新，默认 6 小时且设置可调；鸣潮云工具登录窗有界重开、系统回收后续接、403/429 不再重试并明确提示；星铁微信入口复制官方小程序口令并打开微信。正式包 CheckinHub-3.5.apk：25,289,950 bytes，SHA-256 019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815。未真机/真实账号验收，详见 [v3.5 发布说明](docs/release-notes-3.5.md)。
 
 
 

@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.4",
-  "tag": "v3.4",
-  "versionCode": 40,
-  "title": "CheckinHub v3.4 · 抽卡体验与设置恢复",
-  "notes": "抽卡图鉴纠错、读取/分析双分页；星铁直读实测失败后关闭并改为 UIGF/SRGF 多文件预览导入与微信官方小程序查询入口；设置新增恢复默认；启动整组标志居中。",
-  "apk": "CheckinHub-3.4.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.4/CheckinHub-3.4.apk",
-  "size": 25232606,
-  "sha256": "9387e01aa3cd6fa1dc50801a7abe8d4270f32eeefe47c75045f89d9c7368ef06",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.4/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.4"
+  "version": "3.5",
+  "tag": "v3.5",
+  "versionCode": 41,
+  "title": "CheckinHub v3.5 · 账号密码登录、可收起风控与上次读取",
+  "notes": "米游社新增官方网页通行证账号密码登录；风控提示可「知道了」或「今天已手动签到」，只收起提示或跳过当天、不解除平台冷却；未刷新时直接显示上次读取的数据与时间，超过阈值提醒更新，默认 6 小时且设置可调；鸣潮云工具登录窗超时重开、切后台回收后续接、403/429 不再重试并明确提示；星铁微信入口复制官方小程序口令并打开微信，需在微信内粘贴一次。",
+  "apk": "CheckinHub-3.5.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5/CheckinHub-3.5.apk",
+  "size": 25289950,
+  "sha256": "019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5"
 }

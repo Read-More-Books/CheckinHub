@@ -1,6 +1,6 @@
-# CheckinHub v3.5 发布说明（本地未发布候选）
+# CheckinHub v3.5 发布说明
 
-**中改／功能迭代 +0.1：v3.4 → v3.5，versionCode 40→41。** 本版新增米游社官方网页通行证账号密码登录，完善风控提示的人工收尾、未刷新数据的上次读取展示与阈值，并修复鸣潮云工具登录窗/中断续接/403 归类。尚未提交、推送、打 tag 或更新线上更新清单；以下是本地 Release 候选的说明。
+**中改／功能迭代 +0.1：v3.4 → v3.5，versionCode 40→41。** 本版新增米游社官方网页通行证账号密码登录，完善风控提示的人工收尾、未刷新数据的上次读取展示与阈值，并修复鸣潮云工具登录窗/中断续接/403 归类。正式版已发布到 Gitee（主源）与 GitHub Releases，更新清单为 `docs/update/latest.json` 与 `CheckinHub-update.json`。
 
 ## 米游社：官方账号密码登录
 
@@ -36,10 +36,9 @@
 - 抽卡读取页的「去微信查询跃迁记录」现在复制用户提供的口令 `#小程序://星穹铁道/LISjIvWkaQIFzwg` 并打开微信；若剪贴板写入失败仍会打开微信并提示手动搜索「崩坏星穹铁道官方」。
 - 这是 Android 外部应用能做到的最大一步：`#小程序://` 是微信内识别的小程序口令，不是 Android 可解析的 URL Scheme/URL Link；没有官方 appid/ticket 就不能伪造 `weixin://dl/business/?t=...` 直接落到小程序。用户还须在微信搜索框或聊天输入框粘贴一次（微信版本支持时可由剪贴板提示识别）。仍不读取微信数据、不自动导入、不保存凭证。
 
-## 本地验证
+## 发布产物与验证
 
-- `dotnet run --project tests/CheckinHub.Tests -c Release --no-restore`：**passed=220 failed=0**（新增 R37 八组；更新 R26、R35 与版本基线断言）。
-- `dotnet build src/CheckinHub.Android/CheckinHub.Android.csproj -c Release -f net10.0-android --no-restore`：**0 errors / 136 warnings**（既有项目警告；无编译错误）。
-- 本地签名候选 `src/CheckinHub.Android/bin/Release/net10.0-android/com.checkinhub.app-Signed.apk`：**25,289,950 bytes**，SHA-256 `019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815`；aapt2 读取为 `versionCode='41' versionName='3.5'`；apksigner：Verifies，v2/v3 true，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`（与 v3.4 正式包同一自用证书）。
-- **未验证/未做**：无真机、无真实账号。米游社密码请求与滑块、真机风控弹窗三按钮布局、缓存卡在各页的栅格/滚动、鸣潮短信切后台回收与官方接口真实 403、微信口令粘贴识别、不同 ROM WebView 均未验收。未提交 Git、未推送 GitHub/Gitee、未创建 tag、未上传安装包或更新线上 `docs/update/*` 与 README 的正式版链接；这些须在对外发布时按仓库规则完成。
-
+- 正式签名 APK：CheckinHub-3.5.apk，**25,289,950 bytes**，SHA-256 `019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815`；aapt2 读取为 `versionCode='41' versionName='3.5'`；apksigner：Verifies，v2/v3 true，证书 SHA-256 `7f9e5d08b7c52bc418ed489a1fa85ea693d7f678e56a4578fb2447f74f090ad4`（与 v3.4 正式包同一自用证书）。
+- 已跑离线回归 **220 passed / 0 failed**（新增 R37 八组；更新 R26、R35 与版本基线断言）；Release 构建 **0 errors / 136 warnings**（既有项目警告，无编译错误）。
+- 发布主源为 [Gitee v3.5 发行版](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5)，附件 `CheckinHub-3.5.apk` 与 `CheckinHub-update.json`；GitHub [v3.5 Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.5) 为备用镜像。应用内更新先读 Gitee 发行 API，失败后读 Gitee `master` 的 `docs/update/latest.json` 直连指针，再失败才用 GitHub。旧版仍使用自身内置的更新逻辑与门禁。
+- **未验证/未做**：无真机、无真实账号。米游社密码请求与滑块、真机风控弹窗三按钮布局、缓存卡在各页的栅格/滚动、鸣潮短信切后台回收与官方接口真实 403、微信口令粘贴识别、不同 ROM WebView 均未验收。
