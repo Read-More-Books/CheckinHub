@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.6（versionCode 43）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6)。
+> **当前正式版 v3.6.01（versionCode 44）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.01) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6.01)。
 >
-> **v3.6 是中改／功能迭代（+0.1，versionCode 42→43）。** 自动签到不再先校验登录；同账号校验、签到、资源、战绩和后台提醒互斥；风控、限流、登录失效、网络错误分开处理，风控只请求一次就停、不误报掉登录、不自动重试、不继续后续角色或卡池；冷启动本地优先显示上次确认在线时间，风控可直接点「今天已手动签到，不再提示」；抽卡放慢到页间 1 秒／池间 1.5 秒并设单次 100 次请求预算，可保留非敏感断点稍后续读；米游社已有设备指纹跨场景沿用不轮换。正式包 CheckinHub-3.6.apk：25,314,526 bytes，SHA-256 2761ed62c2af3f876add74a6bb56e5e071cf843adc750d99f7fd52dfe6b0e6ce。无真机/真实账号验收，详见 [v3.6 发布说明](docs/release-notes-3.6.md)。
+> **v3.6.01 是小改／修订（+0.01，versionCode 43→44）。** 修复自动检查更新对新开启用户永远不到期的问题：现在打开开关立即检查一次，之后冷启动/回前台按 12 小时缓存、限流窗口与失败退避自动检查，手动检查不受限。本次也真正移动了战绩头像：此前只把下方文字从 64dp 改为 71dp，头像本身仍被 GameIconView 的 2.25dp 透明内缩推右；现仅战绩头像满幅绘制，可见左缘与卡片 12dp 网格、下方标题/进度条对齐，文字仍共用 71dp 列。v3.6 的请求纪律、风控熔断、可续读抽卡与设备指纹沿用全部保留。正式包 CheckinHub-3.6.01.apk：25314526 bytes，SHA-256 db4d1814f0ad002b9eedb2964c3a5505dfe17ddd227088e682d15520cd2d8c01。无真机/真实账号验收，详见 [v3.6.01 发布说明](docs/release-notes-3.6.01.md)。
 
 
 

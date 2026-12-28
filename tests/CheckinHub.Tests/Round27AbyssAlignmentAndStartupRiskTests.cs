@@ -37,7 +37,7 @@ internal static class Round27AbyssAlignmentAndStartupRiskTests
             Has(records, "private const int BattleTextInsetDp = BattleRowInsetDp + BattleIconSizeDp + BattleIconGapDp;", "text column is derived from actual icon size + gap + inset");
             Check(12 + 48 + 11 == 71, "48dp icon plus 11dp gap plus 12dp inset puts title at 71dp");
             Has(section, "head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));", "header uses shared inset");
-            Has(section, "new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp)", "icon uses shared size constant");
+            Has(section, "new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true)", "icon uses shared size constant and paints its visible edge flush with the content grid");
             Has(section, "new LinearLayout.LayoutParams(UiKit.Dp(BattleIconSizeDp), UiKit.Dp(BattleIconSizeDp)) { RightMargin = UiKit.Dp(BattleIconGapDp) });", "icon layout and right margin use shared constants");
             foreach (var name in new[] { "subLine", "readLine", "error", "warn" })
             {

@@ -211,7 +211,10 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp),
+        // v3.6.01：默认 GameIconView 的位图四周会透明内缩 3/64（48dp 时 2.25dp），所以即使布局本身从 12dp 起，
+        // 头像可见左缘仍比本条战绩的标题/进度条靠右约 2.25dp。身份卡用满幅绘制消除这段光学缩进，
+        // 让可见头像左缘与正文 12dp 网格重合，右侧文字列仍是 12+48+11=71dp。
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true),
             new LinearLayout.LayoutParams(UiKit.Dp(BattleIconSizeDp), UiKit.Dp(BattleIconSizeDp)) { RightMargin = UiKit.Dp(BattleIconGapDp) });
         var title = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
         title.SetLineSpacing(0f, 1.22f);

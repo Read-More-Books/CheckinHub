@@ -19,8 +19,7 @@ public partial class MainActivity
     private CancellationTokenSource? _downloadCts;
     private string? _pendingInstallPath;
 
-    /// <summary>自动检查成功后缓存 12 小时；主源为 Gitee，GitHub 仅在主源失败时作为备用，减少匿名 API 配额消耗。</summary>
-    private const int AutoUpdateSuccessSkipHours = 12;
+    // 自动检查的到期/退避规则在 Core.UpdateSchedule 中，离线回归直接验证；成功后的 12 小时缓存只为减少匿名 API 配额消耗。
     private const string PrefUpdateLastSuccess = "update_last_success_ts";
     private const string PrefUpdateLastAttempt = "update_last_attempt_ts";
     private const string PrefUpdateFailCount = "update_fail_count";
@@ -128,39 +127,20 @@ public partial class MainActivity
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var lastSuccess = _prefs.GetLong(PrefUpdateLastSuccess, 0);
-            var lastAttempt = _prefs.GetLong(PrefUpdateLastAttempt, 0);
-            // 首次启动（从未检查过）不自动检查，避免新装/清数据后立刻请求更新接口。
-            if (lastSuccess <= 0 && lastAttempt <= 0)
-                return false;
-            if (lastSuccess > 0 && now - lastSuccess < AutoUpdateSuccessSkipHours * 3600L)
-                return false;
-
-            var rateLimitUntil = _prefs.GetLong(PrefUpdateRateLimitUntil, 0);
-            if (rateLimitUntil > now)
-                return false;
-
-            var failCount = _prefs.GetInt(PrefUpdateFailCount, 0);
-            if (failCount > 0 && lastAttempt > 0
-                && now - lastAttempt < (long)AutoUpdateFailureBackoff(failCount).TotalSeconds)
-                return false;
+            // 只有显式开启自动检查才会走到这里。新开启/清数据后没有任何时间戳时应当到期；
+            // 旧实现以「两个时间戳都为 0」判断首次启动并直接跳过，却从不写入基线，导致新开启的用户永远不自动检查。
+            return UpdateSchedule.IsDue(now,
+                _prefs.GetLong(PrefUpdateLastSuccess, 0),
+                _prefs.GetLong(PrefUpdateLastAttempt, 0),
+                _prefs.GetLong(PrefUpdateRateLimitUntil, 0),
+                _prefs.GetInt(PrefUpdateFailCount, 0));
         }
         catch
         {
             // 配置读取失败时按不可自动检查处理，避免误消耗配额
             return false;
         }
-
-        return true;
     }
-
-    private static TimeSpan AutoUpdateFailureBackoff(int failCount) => failCount switch
-    {
-        <= 0 => TimeSpan.Zero,
-        1 => TimeSpan.FromHours(6),
-        2 => TimeSpan.FromHours(12),
-        _ => TimeSpan.FromHours(24),
-    };
 
     private void RecordUpdateSuccess()
     {

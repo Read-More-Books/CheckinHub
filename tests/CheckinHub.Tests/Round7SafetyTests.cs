@@ -185,7 +185,7 @@ internal static class Round7SafetyTests
             Contains(shell, "_profile.Settings.AutoCheckinOnStartup = false;\n            _profile.Settings.AutoStartDefaultsMigrated = true;", "old auto check-in turned off and marker saved");
             var pages = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Pages.cs"));
             Contains(pages, "AddSettingRow(signGroup, \"启动时自动签到\", \"每次打开应用时自动签到已选角色。\", autoSwitch);", "auto check-in row explains what the switch does");
-            Contains(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"启动时检查新版本。\", updateSwitch);", "update row explains what the switch does");
+            Contains(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"启动或回到前台时检查；开启后立即检查一次。\", updateSwitch);", "update row explains when automatic checks run, including the immediate first check after opting in");
         });
 
         run("R14 dispatch regression: expanded children are populated before first click; note verification is visible beside calendar fallback", () =>
@@ -225,7 +225,7 @@ internal static class Round7SafetyTests
             var banners = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Banners.cs"));
             Contains(banners, "GameCatalog.IconKeyFor(first.Game, first.GameKey), 48)", "banner game header enlarged to 48dp");
             var records = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.GameRecords.cs"));
-            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp)", "battle record header enlarged to shared 48dp constant");
+            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true)", "battle record header stays at shared 48dp constant and paints flush to its visible edge");
             Contains(records, "private const int BattleIconSizeDp = 48;", "battle record header icon stays 48dp");
             var checkin = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Checkin.cs"));
             Contains(checkin, "new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 52)", "result rows enlarged to 52dp");

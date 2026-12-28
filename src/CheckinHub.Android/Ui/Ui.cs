@@ -993,6 +993,7 @@ public sealed class GameIconView : View
 {
     private static readonly Dictionary<string, Bitmap?> Cache = new();
     private readonly Paint _paint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
+    private readonly bool _flushToBounds;
     private Bitmap? _bitmap;
 
     public GameIconView(Context context) : base(context)
@@ -1000,8 +1001,10 @@ public sealed class GameIconView : View
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(28), UiKit.Dp(28));
     }
 
-    public GameIconView(Context context, string gameKey, float sizeDp) : this(context)
+    /// <param name="flushToBounds">默认绘制时四周各内缩 3/64，给圆角描边留透明边。身份卡片要让头像的可见左缘与正文网格对齐时传 true，按整个视图尺寸绘制，不再被透明内缩推到右边。</param>
+    public GameIconView(Context context, string gameKey, float sizeDp, bool flushToBounds = false) : this(context)
     {
+        _flushToBounds = flushToBounds;
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
         SetGame(gameKey);
     }
@@ -1027,7 +1030,8 @@ public sealed class GameIconView : View
         float s = Math.Min(Width, Height);
         float left = (Width - s) / 2f;
         float top = (Height - s) / 2f;
-        float inset = s * 3f / 64f;
+        // 普通图标保留透明内缩；flushToBounds 让位图与命中区域都占满 View，可见左缘正好落在父布局给它的起点。
+        float inset = _flushToBounds ? 0f : s * 3f / 64f;
         float radius = s * 15f / 64f;
         var rect = new RectF(left + inset, top + inset, left + s - inset, top + s - inset);
         using var path = new Path();
@@ -1041,7 +1045,17 @@ public sealed class GameIconView : View
         border.SetStyle(Paint.Style.Stroke);
         border.StrokeWidth = Math.Max(1f, UiKit.Dpf(1.1f));
         border.Color = Color.Argb(48, 255, 255, 255);
-        canvas.DrawRoundRect(rect, radius, radius, border);
+        if (_flushToBounds)
+        {
+            // 描边中心线内移半个线宽，避免在满幅视图边缘被裁掉一半，导致某一侧看起来更细。
+            var borderRect = new RectF(rect);
+            borderRect.Inset(border.StrokeWidth / 2f, border.StrokeWidth / 2f);
+            canvas.DrawRoundRect(borderRect, Math.Max(0f, radius - border.StrokeWidth / 2f), Math.Max(0f, radius - border.StrokeWidth / 2f), border);
+        }
+        else
+        {
+            canvas.DrawRoundRect(rect, radius, radius, border);
+        }
     }
 }
 

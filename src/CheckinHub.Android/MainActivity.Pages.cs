@@ -1247,8 +1247,11 @@ public partial class MainActivity
             PersistPrefs();
             SetStatus($"自动检查更新已{(_autoUpdateEnabled ? "开启" : "关闭")}");
             UpdateStatusBar();
+            // 显式开启就是一次用户授权：立即检查一次，不等下一次冷启动；之后仍按 12 小时/失败退避节流。
+            if (_autoUpdateEnabled)
+                _ = CheckForUpdatesAsync(manual: false);
         };
-        AddSettingRow(updateGroup, "自动检查更新", "启动时检查新版本。", updateSwitch);
+        AddSettingRow(updateGroup, "自动检查更新", "启动或回到前台时检查；开启后立即检查一次。", updateSwitch);
         var wifiSwitch = new ToggleSwitch(this);
         wifiSwitch.SetMotion(_motionEnabled);
         wifiSwitch.SetOn(ReminderPrefs.UpdateWifiOnly(this));
