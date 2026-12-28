@@ -48,6 +48,21 @@ public sealed class BannerArtworkItem
     public BannerPoolType BannerType { get; set; } = BannerPoolType.Unspecified;
 }
 
+/// <summary>
+/// 官方 UP 名单中同一稀有度、同一物品类型的名字组。稀有度与类型必须来自官方字段，不能从名字猜；
+/// 例如五星角色：[艾莲]，四星角色：[娜塔莎、佩拉、寒鸦]。旧缓存没有此字段时为空，界面不回退到未分级的单行。
+/// </summary>
+public sealed class FeaturedNameGroup
+{
+    /// <summary>官方稀有度：5=五星、4=四星（绝区零官方 S/A 级按同义映射）。</summary>
+    public int Rarity { get; set; }
+
+    /// <summary>该组物品类型：Character/Weapon/LightCone/WEngine；集录池可同时含角色与武器组。</summary>
+    public BannerPoolType ItemType { get; set; } = BannerPoolType.Unspecified;
+
+    public List<string> Names { get; set; } = new();
+}
+
 /// <summary>一项日常 / 周常 / 活动进度。</summary>
 public sealed class ProgressStat
 {
@@ -99,6 +114,12 @@ public sealed class ProgressStat
     /// 只由各游戏官方字段或其链接的官方 wiki 条目解析；未核对时为空，不从宣传标题猜名。
     /// </summary>
     public List<string> FeaturedNames { get; set; } = new();
+
+    /// <summary>
+    /// 经官方稀有度字段核实的名单分组，供界面按「五星角色／四星角色」等逐组换行展示。
+    /// 只有每个显式名字都取得有效官方星级时才写入；任何缺失都不拿名字或常识补星级。
+    /// </summary>
+    public List<FeaturedNameGroup> FeaturedNameGroups { get; set; } = new();
 
     /// <summary>固定玩法本地官方图标键（接口未提供活动图时由界面映射到官方素材，空表示无官方图）。</summary>
     public string IconKey { get; set; } = string.Empty;

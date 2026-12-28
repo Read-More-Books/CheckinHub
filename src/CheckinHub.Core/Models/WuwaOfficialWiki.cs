@@ -3,6 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace CheckinHub.Core.Models;
 
+/// <summary>库街区官方图鉴目录的一条记录：entryId、正式名、官方星级（来自 content.star）。</summary>
+public sealed record WuwaCatalogueEntry(string EntryId, string Name, int Rarity);
+
 /// <summary>
 /// 库街区官方 wiki 的卡池元数据解析。纯映射、无网络：测试用真实字段形状离线核验。
 /// 角色/武器目录只提供正式名称；详情中的“基础信息”立绘/武器原图不带抽卡星级角标。
@@ -11,15 +14,26 @@ public static class WuwaOfficialWiki
 {
     /// <summary>从 getPage 的 data.results.records 读取 entryId → 官方名称；不采用别名/简称或猜测翻译。</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> ReadCatalogueNames(JsonNode? json)
+        => ReadCatalogueEntries(json).Select(e => new KeyValuePair<string, string>(e.EntryId, e.Name)).ToList();
+
+    /// <summary>
+    /// 从同一官方目录读取 entryId、正式名与 content.star（角色/武器详情页的星级，原响应多为字符串 "4"/"5"）。
+    /// 缺失或非整数值记 0，不用名称/卡池位置推断；消费端只在全名单星级完整时生成分组。
+    /// </summary>
+    public static IReadOnlyList<WuwaCatalogueEntry> ReadCatalogueEntries(JsonNode? json)
     {
-        var result = new List<KeyValuePair<string, string>>();
+        var result = new List<WuwaCatalogueEntry>();
         if (json?["data"]?["results"]?["records"] is not JsonArray records) return result;
         foreach (var node in records)
         {
             if (node is not JsonObject record) continue;
             var id = Text(record["entryId"]);
             var name = Text(record["name"]).Trim();
-            if (id.Length > 0 && name.Length > 0) result.Add(new KeyValuePair<string, string>(id, name));
+            if (id.Length == 0 || name.Length == 0) continue;
+            var rawStar = Text(record["content"]?["star"]).Trim();
+            var rarity = int.TryParse(rawStar, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                && parsed is >= 3 and <= 5 ? parsed : 0;
+            result.Add(new WuwaCatalogueEntry(id, name, rarity));
         }
         return result;
     }

@@ -1482,7 +1482,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             // 官方日历的 avatars / weapon 是完整的当期列表（含低星陪跑）。先保留显式条目，
             // 再只取最高稀有度作为 UP 主视觉：原神武器池由此拿到两把五星，而不是永远只显示第一把。
             var featured = ReadGenshinFeaturedArtworks(obj, type);
-            var featuredNames = ReadGenshinFeaturedNames(obj, type);
+            var nameEntries = ReadGenshinFeaturedNameEntries(obj, type);
+            var featuredNames = nameEntries.Select(e => e.Name).Distinct(StringComparer.Ordinal).ToList();
             events.Add(new ProgressStat
             {
                 Label = name,
@@ -1496,6 +1497,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 IconUrl = featured.Count > 0 ? featured[0].IconUrl : FindCardPoolArtwork(obj),
                 FeaturedArtworks = featured,
                 FeaturedNames = featuredNames,
+                FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(nameEntries),
             });
         }
     }
@@ -1535,10 +1537,13 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         return topRarity >= 5 ? all.Where(a => a.Rarity == topRarity).ToList() : all;
     }
 
-    /// <summary>原神官方日历在同一 avatars / weapon 数组里显式给出完整 UP 名单（含陪跑），按原顺序保留全名。</summary>
-    private static List<string> ReadGenshinFeaturedNames(JsonObject obj, BannerPoolType type)
+    /// <summary>
+    /// 原神官方日历在同一 avatars / weapon 数组里显式给出完整 UP 名单（含陪跑）及每个条目的 rarity。
+    /// 同时保留原始顺序与类型：角色数组是 Character，武器数组是 Weapon（集录池可混合）；不按名字猜星级。
+    /// </summary>
+    private static List<(string Name, int Rarity, BannerPoolType ItemType)> ReadGenshinFeaturedNameEntries(JsonObject obj, BannerPoolType type)
     {
-        var names = new List<string>();
+        var entries = new List<(string Name, int Rarity, BannerPoolType ItemType)>();
         var groups = type switch
         {
             BannerPoolType.Character => new[] { "avatars" },
@@ -1549,14 +1554,19 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         foreach (var key in groups)
         {
             if (obj[key] is not JsonArray items) continue;
+            var itemType = key == "avatars" ? BannerPoolType.Character : BannerPoolType.Weapon;
             foreach (var node in items)
             {
                 if (node is not JsonObject item) continue;
                 var name = Str(item["name"]).Trim();
-                if (name.Length > 0 && !names.Contains(name, StringComparer.Ordinal)) names.Add(name);
+                if (name.Length == 0) continue;
+                // 不用 Clamp：越界值应保持越界并由分组层拒绝，不能悄悄当五星。
+                var rawRarity = ReadLong(item["rarity"]);
+                var rarity = rawRarity is >= int.MinValue and <= int.MaxValue ? (int)rawRarity : 0;
+                entries.Add((name, rarity, itemType));
             }
         }
-        return names;
+        return entries;
     }
 
     private static string ReadCalendarArtworkUrl(JsonObject item)
@@ -3700,6 +3710,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             // 明确已过期才跳过；接口漏给结束时间时保留为「时间待确认」，不伪造到期时间。
             if (end > 0 && end <= now)
                 continue;
+            var nameEntries = ReadStarRailCalendarNameEntries(obj, bannerType);
             events.Add(new ProgressStat
             {
                 Label = name,
@@ -3713,23 +3724,29 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 IconUrl = FindCardPoolArtwork(obj),
                 // 官方日历的 avatar_list / equip_list 条目带 item_name（genshin.py EventWarpCharacter / EventWarpLightCone 字段契约）。
                 // 角色池随后由官方 wiki 详情再次核对并补无星标原画；光锥池直接用这里的正式名称。
-                FeaturedNames = ReadStarRailCalendarNames(obj, bannerType),
+                FeaturedNames = nameEntries.Select(e => e.Name).Distinct(StringComparer.Ordinal).ToList(),
+                FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(nameEntries),
             });
         }
     }
 
-    private static List<string> ReadStarRailCalendarNames(JsonObject obj, BannerPoolType bannerType)
+    /// <summary>官方日历 item_name 给全名，rarity 给显式数值（genshin.py 的 EventWarpCharacter / EventWarpLightCone.rarity）。</summary>
+    private static List<(string Name, int Rarity, BannerPoolType ItemType)> ReadStarRailCalendarNameEntries(JsonObject obj, BannerPoolType bannerType)
     {
-        var names = new List<string>();
+        var entries = new List<(string Name, int Rarity, BannerPoolType ItemType)>();
         var listField = bannerType == BannerPoolType.LightCone ? "equip_list" : bannerType == BannerPoolType.Character ? "avatar_list" : string.Empty;
-        if (listField.Length == 0 || obj[listField] is not JsonArray items) return names;
+        if (listField.Length == 0 || obj[listField] is not JsonArray items) return entries;
         foreach (var node in items)
         {
             if (node is not JsonObject item) continue;
             var name = Str(item["item_name"]).Trim();
-            if (name.Length > 0 && !names.Contains(name, StringComparer.Ordinal)) names.Add(name);
+            if (name.Length == 0) continue;
+            // 不用 Clamp：越界值应保持越界并由分组层拒绝，不能悄悄当五星。
+            var rawRarity = ReadLong(item["rarity"]);
+            var rarity = rawRarity is >= int.MinValue and <= int.MaxValue ? (int)rawRarity : 0;
+            entries.Add((name, rarity, bannerType));
         }
-        return names;
+        return entries;
     }
 
     private static string StarRailEventIconKey(string name)

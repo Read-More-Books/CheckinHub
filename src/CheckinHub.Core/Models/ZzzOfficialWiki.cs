@@ -6,6 +6,22 @@ namespace CheckinHub.Core.Models;
 /// <summary>米游社绝区零官方图鉴与官方调频公告的纯解析；只读官方字段，不按标题猜名。</summary>
 public static class ZzzOfficialWiki
 {
+    /// <summary>
+    /// gacha_pool.pool[].ext（JSON 字符串）里官方频段等级 level：s → 五星、a → 四星；
+    /// 缺失/未知返回 0，不按名称推断。仅用于名单分组，概率机制仍以官方规则为准。
+    /// </summary>
+    public static int ReadPoolRarity(string ext)
+    {
+        try
+        {
+            var raw = (ext ?? string.Empty).Trim();
+            if (raw.Length == 0) return 0;
+            var level = (System.Text.Json.Nodes.JsonNode.Parse(raw)?["level"]?.ToString() ?? string.Empty).Trim().ToLowerInvariant();
+            return level switch { "s" => 5, "a" => 4, _ => 0 };
+        }
+        catch { return 0; }
+    }
+
     /// <summary>官方图鉴 entry_page 的代理人/音擎条目名在 data.page.name。</summary>
     public static string ReadEntryName(JsonNode? response)
     {

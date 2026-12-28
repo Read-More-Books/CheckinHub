@@ -19,8 +19,13 @@ public partial class MainActivity
         => ActivityGameKey(snapshot) + "\u001f" + stat.Label + "\u001f" + (int)stat.BannerType
            + "\u001f" + stat.StartTimestamp + "\u001f" + stat.EndTimestamp;
 
-    private static string BannerTimeLine(ProgressStat stat, BannerTiming timing, DateTimeOffset now)
+    /// <summary>
+    /// 到期的「截止时刻」与「剩余时长」是两条独立信息，各占一行，不拼成同一句。
+    /// 即将开始/已结束时同样把起止或结束说明做成独立行；未知时间仍如实说明。
+    /// </summary>
+    private static List<string> BannerTimeLines(ProgressStat stat, BannerTiming timing, DateTimeOffset now)
     {
+        var lines = new List<string>();
         var start = stat.StartTimestamp;
         var end = stat.EndTimestamp;
         var nowUnix = now.ToUnixTimeSeconds();
@@ -30,26 +35,46 @@ public partial class MainActivity
                 if (end > 0)
                 {
                     var remaining = end - nowUnix;
-                    return "至 " + UserTime.Format(end, now) + (remaining > 0 ? " · 剩余 " + InfoText.Duration(remaining) : string.Empty);
+                    lines.Add("至 " + UserTime.Format(end, now));
+                    if (remaining > 0) lines.Add("剩余 " + InfoText.Duration(remaining));
+                    return lines;
                 }
-                return start > 0 ? UserTime.Format(start, now) + " 起" : "结束时间待确认";
+                lines.Add(start > 0 ? UserTime.Format(start, now) + " 起" : "结束时间待确认");
+                return lines;
             case BannerPhase.Upcoming:
                 if (start > 0)
                 {
                     var opens = UserTime.Format(start, now);
-                    if (end <= 0) return opens + " 开放";
-                    var closes = UserTime.Format(end, now);
-                    var openDay = opens.LastIndexOf(' ') is var gap && gap > 0 ? opens[..gap] : string.Empty;
-                    var closeDay = closes.LastIndexOf(' ') is var closeGap && closeGap > 0 ? closes[..closeGap] : string.Empty;
-                    if (openDay.Length > 0 && openDay == closeDay) closes = closes[(closeGap + 1)..];
-                    return opens + " 开放 · " + closes + " 结束";
+                    lines.Add(opens + " 开放");
+                    if (end > 0) lines.Add(UserTime.Format(end, now) + " 结束");
+                    return lines;
                 }
-                return "开放时间待定";
+                lines.Add("开放时间待定");
+                return lines;
             case BannerPhase.Ended:
-                return "结束于 " + UserTime.Format(end, now);
+                lines.Add("结束于 " + UserTime.Format(end, now));
+                return lines;
             default:
-                return "起止时间待确认";
+                lines.Add("起止时间待确认");
+                return lines;
         }
+    }
+
+    /// <summary>每一条时间信息放进独立 TextView 纵向排列，截止时间与倒计时永远不挤回同一行。</summary>
+    private void AddBannerTimeLines(LinearLayout content, ProgressStat stat, BannerTiming timing, DateTimeOffset now, int topMarginDp)
+    {
+        var lines = BannerTimeLines(stat, timing, now);
+        if (lines.Count == 0) return;
+        var block = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        block.SetPadding(0, UiKit.Dp(topMarginDp), 0, 0);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var row = UiKit.Text(this, lines[i], 11.5f, Palette.Text2);
+            row.SetLineSpacing(0f, 1.32f);
+            if (i > 0) row.SetPadding(0, UiKit.Dp(1), 0, 0);
+            block.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
+        content.AddView(block, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
     }
 
     private Color BannerTone(BannerPhase phase) => phase switch
@@ -60,23 +85,37 @@ public partial class MainActivity
         _ => Palette.Text2,
     };
 
-    /// <summary>在宣传标题下直接标出官方 UP 全名；没有经官方核对的名单时不画占位文字。</summary>
+    /// <summary>
+    /// 在宣传标题下按官方星级逐组标出 UP 全名：如「五星角色：艾莲」独占一行、「四星角色：娜塔莎 · 佩拉 · 寒鸦」下一行。
+    /// 只读 FeaturedNameGroups；旧缓存只有未分级 FeaturedNames 时不把它拼成一行回退，等官方刷新补全星级后再显示。
+    /// 没有带官方星级核对的名单时不画占位或猜测标签。
+    /// </summary>
     private void AddBannerFeaturedNames(LinearLayout content, ProgressStat stat, int topMarginDp)
     {
-        var names = (stat.FeaturedNames ?? new List<string>())
-            .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
-            .Distinct(StringComparer.Ordinal).ToList();
-        if (names.Count == 0) return;
-        var label = BannerCatalog.FeaturedNamesLabel(stat.BannerType) + " · ";
-        var line = label + string.Join(" · ", names);
-        var styled = new SpannableString(line);
-        styled.SetSpan(new ForegroundColorSpan(GachaKindTone(stat.BannerType)), 0, label.Length, SpanTypes.ExclusiveExclusive);
-        styled.SetSpan(new StyleSpan(TypefaceStyle.Bold), 0, label.Length, SpanTypes.ExclusiveExclusive);
-        var view = UiKit.Text(this, line, 11.5f, Palette.Text);
-        view.TextFormatted = styled;
-        view.SetLineSpacing(0f, 1.34f);
-        view.SetPadding(0, UiKit.Dp(topMarginDp), 0, 0);
-        content.AddView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var groups = (stat.FeaturedNameGroups ?? new List<FeaturedNameGroup>())
+            .Where(g => g != null && g.Names != null && g.Names.Any(n => !string.IsNullOrWhiteSpace(n)))
+            .ToList();
+        if (groups.Count == 0) return;
+        var block = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        block.SetPadding(0, UiKit.Dp(topMarginDp), 0, 0);
+        foreach (var group in groups)
+        {
+            var names = group.Names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (names.Count == 0) continue;
+            var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType) + "：";
+            var line = label + string.Join(" · ", names);
+            var styled = new SpannableString(line);
+            styled.SetSpan(new ForegroundColorSpan(GachaKindTone(group.ItemType)), 0, label.Length, SpanTypes.ExclusiveExclusive);
+            styled.SetSpan(new StyleSpan(TypefaceStyle.Bold), 0, label.Length, SpanTypes.ExclusiveExclusive);
+            var view = UiKit.Text(this, line, 11.5f, Palette.Text);
+            view.TextFormatted = styled;
+            view.SetLineSpacing(0f, 1.34f);
+            if (block.ChildCount > 0) view.SetPadding(0, UiKit.Dp(2), 0, 0);
+            block.AddView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
+        if (block.ChildCount > 0)
+            content.AddView(block, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
     }
 
     private LinearLayout BuildBannerCard(ProgressStat stat, BannerTiming timing, DateTimeOffset now, GameInfoSnapshot? snapshot = null)
@@ -136,10 +175,7 @@ public partial class MainActivity
 
         AddBannerFeaturedNames(content, stat, 5);
 
-        var clock = UiKit.Text(this, BannerTimeLine(stat, timing, now), 11.5f, Palette.Text2);
-        clock.SetLineSpacing(0f, 1.32f);
-        clock.SetPadding(0, UiKit.Dp(7), 0, 0);
-        content.AddView(clock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        AddBannerTimeLines(content, stat, timing, now, 7);
         noArtNote = UiKit.Text(this, hasArtSource ? "图片加载失败" : "暂无图片", 9.5f, Palette.Text4);
         noArtNote.SetLineSpacing(0f, 1.25f);
         noArtNote.SetPadding(0, UiKit.Dp(7), 0, 0);
@@ -156,7 +192,7 @@ public partial class MainActivity
         card.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.Alpha(statusTone, 0.26f), 1);
         card.SetPadding(UiKit.Dp(12), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(12));
 
-        var meta = UiKit.Text(this, timing.TypeLabel + "  ·  " + timing.StatusLabel + "  ·  " + BannerTimeLine(stat, timing, now), 10.5f, statusTone, bold: true);
+        var meta = UiKit.Text(this, timing.TypeLabel + "  ·  " + timing.StatusLabel, 10.5f, statusTone, bold: true);
         meta.SetLineSpacing(0f, 1.3f);
         card.AddView(meta, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var titleTone = GachaKindTone(stat.BannerType);
@@ -166,6 +202,8 @@ public partial class MainActivity
         card.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         AddBannerFeaturedNames(card, stat, 5);
+
+        AddBannerTimeLines(card, stat, timing, now, 7);
 
         var gallery = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         gallery.SetPadding(0, UiKit.Dp(11), 0, 0);

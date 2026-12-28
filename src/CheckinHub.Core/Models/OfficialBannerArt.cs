@@ -102,7 +102,8 @@ public static class OfficialBannerArtwork
         if (title.Length == 0) return null;
         var kind = Text(content["tmp_type"]);
         var rawArt = Text(content["rpg_new_tmp_content"]?["base"]?["userInfo"]?["figurePath"]);
-        return new OfficialWikiEntry(title, OfficialWikiImage(rawArt), kind);
+        var rarity = ReadRarity(content["rpg_new_tmp_content"]?["base"]?["userInfo"]?["rarity"]);
+        return new OfficialWikiEntry(title, OfficialWikiImage(rawArt), kind, rarity);
     }
 
     /// <summary>
@@ -126,13 +127,20 @@ public static class OfficialBannerArtwork
                 .Select(item => WikiContentId(Text(item["url"])))
                 .Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
             if (ids.Count == 0) continue;
-            var names = ids.Select(id => details.TryGetValue(id, out var entry) ? entry.Title : string.Empty)
-                .Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            var resolved = ids.Select(id => details.TryGetValue(id, out var entry) ? entry : null).ToList();
+            var names = resolved.Where(e => e != null && e.Title.Length > 0).Select(e => e!.Title)
+                .Distinct(StringComparer.Ordinal).ToList();
             var completeRoster = names.Count == ids.Count && names.Count > 0;
             var cleanArt = details.TryGetValue(ids[0], out var main) ? main.CleanArtworkUrl : string.Empty;
             foreach (var banner in existing)
             {
-                if (completeRoster) banner.FeaturedNames = new List<string>(names);
+                if (completeRoster)
+                {
+                    banner.FeaturedNames = new List<string>(names);
+                    // userInfo.rarity 是每个官方条目的显式数值；全名单缺任何一条星级时 Builder 返回空，不贴猜测标签。
+                    banner.FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(resolved.Select(e =>
+                        (e!.Title, e.Rarity, BannerPoolType.Character)));
+                }
                 if (cleanArt.Length > 0) banner.IconUrl = cleanArt;
             }
         }
@@ -161,9 +169,10 @@ public static class OfficialBannerArtwork
             if (title.Length == 0 || type == BannerPoolType.Unspecified) continue;
             var id = WikiContentId(Text(first?["url"]));
             if (id.Length == 0 || !namesByEntryId.TryGetValue(id, out var name) || string.IsNullOrWhiteSpace(name)) continue;
+            var rarity = ZzzOfficialWiki.ReadPoolRarity(ext);
             foreach (var banner in events.Where(e => BannerCatalog.IsBanner(e) && e.BannerType == type
                          && NormalizeTitle(e.Label) == title))
-                banner.FeaturedNames = new List<string> { name.Trim() };
+                AssignSingleFeaturedName(banner, name, rarity, type);
         }
     }
 
@@ -183,8 +192,30 @@ public static class OfficialBannerArtwork
             if (title.Length == 0 || type == BannerPoolType.Unspecified || !namesByTitle.TryGetValue(title, out var name)) continue;
             foreach (var banner in events.Where(e => BannerCatalog.IsBanner(e) && e.BannerType == type
                          && NormalizeTitle(e.Label) == title))
-                banner.FeaturedNames = new List<string> { name.Trim() };
+                AssignSingleFeaturedName(banner, name, 5, type);
         }
+    }
+
+    private static void AssignSingleFeaturedName(ProgressStat banner, string name, int rarity, BannerPoolType type)
+    {
+        var cleaned = (name ?? string.Empty).Trim();
+        if (cleaned.Length == 0) return;
+        banner.FeaturedNames = new List<string> { cleaned };
+        banner.FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(new[] { (cleaned, rarity, type) });
+    }
+
+    private static int ReadRarity(JsonNode? node)
+    {
+        if (node is not JsonValue value) return 0;
+        try
+        {
+            if (value.TryGetValue<int>(out var i)) return i;
+            if (value.TryGetValue<long>(out var l) && l is >= int.MinValue and <= int.MaxValue) return (int)l;
+            if (value.TryGetValue<double>(out var d) && double.IsFinite(d) && Math.Truncate(d) == d && d is >= 0 and <= 10) return (int)d;
+            if (value.TryGetValue<string>(out var s) && int.TryParse(s.Trim(), out var parsed)) return parsed;
+        }
+        catch { /* 字段形状不合时按缺少官方稀有度处理 */ }
+        return 0;
     }
 
     private static string OfficialWikiImage(string raw)

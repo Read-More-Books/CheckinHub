@@ -62,6 +62,63 @@ public static class BannerCatalog
         _ => "官方名单",
     };
 
+    /// <summary>官方稀有度的展示名。只展示官方数值，不参与概率或保底推断。</summary>
+    public static string FeaturedRarityLabel(int rarity) => rarity switch
+    {
+        5 => "五星",
+        4 => "四星",
+        3 => "三星",
+        _ => $"{rarity}星",
+    };
+
+    /// <summary>单个名单组的类别标题，例如「五星角色」「四星光锥」。</summary>
+    public static string FeaturedGroupLabel(int rarity, BannerPoolType itemType)
+    {
+        var kind = itemType switch
+        {
+            BannerPoolType.Character => "角色",
+            BannerPoolType.Weapon => "武器",
+            BannerPoolType.LightCone => "光锥",
+            BannerPoolType.WEngine => "音擎",
+            _ => "物品",
+        };
+        return FeaturedRarityLabel(rarity) + kind;
+    }
+
+    /// <summary>
+    /// 把带官方稀有度的显式名单整理为稳定分组：五星在前、四星在后；同星级按角色/武器/光锥/音擎顺序。
+    /// 空名字忽略；只要任一非空名字缺有效星级、类型不明或同名却给出矛盾星级，就返回空，界面宁可不显示也不贴错标签。
+    /// 组内去重保序，同名同组重复不会重复显示，也不改变来源的原始 FeaturedNames 顺序。
+    /// </summary>
+    public static List<FeaturedNameGroup> BuildFeaturedNameGroups(
+        IEnumerable<(string Name, int Rarity, BannerPoolType ItemType)>? entries)
+    {
+        var result = new List<FeaturedNameGroup>();
+        if (entries == null) return result;
+        var cleaned = entries
+            .Select(e => (Name: (e.Name ?? string.Empty).Trim(), e.Rarity, e.ItemType))
+            .Where(e => e.Name.Length > 0)
+            .ToList();
+        if (cleaned.Count == 0) return result;
+        if (cleaned.Any(e => e.Rarity is < 3 or > 5 || e.ItemType is BannerPoolType.Unspecified or BannerPoolType.Chronicled))
+            return result;
+        foreach (var sameName in cleaned.GroupBy(e => e.Name, StringComparer.Ordinal))
+        {
+            if (sameName.Select(e => (e.Rarity, e.ItemType)).Distinct().Count() > 1) return result;
+        }
+        foreach (var group in cleaned.GroupBy(e => (e.Rarity, e.ItemType))
+                     .OrderByDescending(g => g.Key.Rarity).ThenBy(g => (int)g.Key.ItemType))
+        {
+            result.Add(new FeaturedNameGroup
+            {
+                Rarity = group.Key.Rarity,
+                ItemType = group.Key.ItemType,
+                Names = group.Select(e => e.Name).Distinct(StringComparer.Ordinal).ToList(),
+            });
+        }
+        return result;
+    }
+
     public static BannerTiming Describe(ProgressStat stat, DateTimeOffset now)
         => Describe(stat, now.ToUnixTimeSeconds());
 

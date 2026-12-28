@@ -55,6 +55,16 @@ public static class ProgressSignature
             AppendNumber(sb, stat.FeaturedNames.Count);
             foreach (var name in stat.FeaturedNames)
                 AppendText(sb, name);
+            // 星级分组也是显示内容：官方纠正某名字的星级/类型后，即使名单文本未变也要刷新旧缓存界面。
+            AppendNumber(sb, stat.FeaturedNameGroups.Count);
+            foreach (var group in stat.FeaturedNameGroups)
+            {
+                AppendNumber(sb, group.Rarity);
+                AppendNumber(sb, (int)group.ItemType);
+                AppendNumber(sb, group.Names.Count);
+                foreach (var name in group.Names)
+                    AppendText(sb, name);
+            }
             AppendText(sb, stat.IconKey);
             AppendNumber(sb, (int)stat.Section);
             AppendNumber(sb, (int)stat.BannerType);

@@ -83,24 +83,45 @@ internal static class Round31OfficialMetadataUiTests
             Equal("角色甲|陪跑乙", string.Join("|", events.Single(e => e.Label == "角色活动甲").FeaturedNames), "all official avatars, order/dedup");
             Equal("武器乙|陪跑丙", string.Join("|", events.Single(e => e.Label == "武器活动乙").FeaturedNames), "official weapon list includes accompanying 4-star");
             Equal("角色丙|武器丁", string.Join("|", events.Single(e => e.Label == "集录丙").FeaturedNames), "chronicled merges explicit arrays only");
+            var character = events.Single(e => e.Label == "角色活动甲");
+            Equal(2, character.FeaturedNameGroups.Count, "character rarity groups parsed from official rarity");
+            Equal(5, character.FeaturedNameGroups[0].Rarity, "official 5-star characters first");
+            Equal("角色甲", string.Join("|", character.FeaturedNameGroups[0].Names), "5-star character group");
+            Equal(4, character.FeaturedNameGroups[1].Rarity, "official 4-star characters second");
+            Equal("陪跑乙", string.Join("|", character.FeaturedNameGroups[1].Names), "4-star character group");
+            Equal(BannerPoolType.Character, character.FeaturedNameGroups[1].ItemType, "character type retained inside mixed-capable model");
+            var weapon = events.Single(e => e.Label == "武器活动乙");
+            Equal("5:武器乙|4:陪跑丙", string.Join("|", weapon.FeaturedNameGroups.Select(g => g.Rarity + ":" + string.Join(",", g.Names))), "weapon and accompanying 4-star weapon grouped separately");
+            Equal(BannerPoolType.Weapon, weapon.FeaturedNameGroups[0].ItemType, "weapon type retained, never inferred from name");
+            Equal(0, events.Single(e => e.Label == "集录丙").FeaturedNameGroups.Count, "missing official rarity never guessed even when names exist");
+            var malformed = JsonNode.Parse("{\"avatar_card_pool_list\":[{\"pool_name\":\"越界星级\",\"start_timestamp\":1798243100,\"end_timestamp\":1798243700,\"avatars\":[{\"name\":\"不可靠条目\",\"rarity\":6}]}]}");
+            var rejectedEvents = new List<ProgressStat>();
+            MiHoYoAdapter.ApplyGenshinCardPools(malformed, rejectedEvents, 1798243200);
+            Equal(0, rejectedEvents.Single().FeaturedNameGroups.Count, "out-of-range calendar rarity is rejected, never clamped to five stars");
             Equal("UP 角色", BannerCatalog.FeaturedNamesLabel(BannerPoolType.Character), "role label");
             Equal("UP 光锥", BannerCatalog.FeaturedNamesLabel(BannerPoolType.LightCone), "light-cone label");
             Equal("UP 音擎", BannerCatalog.FeaturedNamesLabel(BannerPoolType.WEngine), "W-engine label");
+            Equal("五星角色", BannerCatalog.FeaturedGroupLabel(5, BannerPoolType.Character), "group label says rarity and kind");
+            Equal("四星武器", BannerCatalog.FeaturedGroupLabel(4, BannerPoolType.Weapon), "weapon group label says rarity and kind");
         });
 
         run("R41 names: HSR official calendar item_name yields character and light-cone rosters including accompanying items", () =>
         {
             var data = JsonNode.Parse("""
               {"act_list":[],"challenge_list":[],
-               "avatar_card_pool_list":[{"name":"深海勿扰","time_info":{"start_ts":1798243100,"end_ts":1798243700},"avatar_list":[{"item_name":"艾莲","item_avatar_icon_path":"https://act-webstatic.mihoyo.com/hsr/char.png"},{"item_name":"娜塔莎"},{"item_name":"佩拉"},{"item_name":"寒鸦"}]}],
-               "equip_card_pool_list":[{"name":"流光定影","time_info":{"start_ts":1798243100,"end_ts":1798243700},"equip_list":[{"item_name":"雨天请勿排班","item_url":"https://act-webstatic.mihoyo.com/hsr/cone1.png"},{"item_name":"闪亮如她","item_url":"https://act-webstatic.mihoyo.com/hsr/cone2.png"},{"item_name":"别让世界静下来"}]}]}
+               "avatar_card_pool_list":[{"name":"深海勿扰","time_info":{"start_ts":1798243100,"end_ts":1798243700},"avatar_list":[{"item_name":"艾莲","rarity":5,"item_avatar_icon_path":"https://act-webstatic.mihoyo.com/hsr/char.png"},{"item_name":"娜塔莎","rarity":4},{"item_name":"佩拉","rarity":4},{"item_name":"寒鸦","rarity":4}]}],
+               "equip_card_pool_list":[{"name":"流光定影","time_info":{"start_ts":1798243100,"end_ts":1798243700},"equip_list":[{"item_name":"雨天请勿排班","rarity":5,"item_url":"https://act-webstatic.mihoyo.com/hsr/cone1.png"},{"item_name":"闪亮如她","rarity":5,"item_url":"https://act-webstatic.mihoyo.com/hsr/cone2.png"},{"item_name":"别让世界静下来","rarity":4}]}]}
               """);
             var events = new List<ProgressStat>();
             MiHoYoAdapter.ApplyStarRailEvents(data, events, 1798243200);
             var role = events.Single(e => e.Label == "深海勿扰");
             Equal("艾莲|娜塔莎|佩拉|寒鸦", string.Join("|", role.FeaturedNames), "official avatar_list.item_name full roster");
+            Equal("5:艾莲|4:娜塔莎,佩拉,寒鸦", string.Join("|", role.FeaturedNameGroups.Select(g => g.Rarity + ":" + string.Join(",", g.Names))), "official avatar_list.rarity groups characters");
+            Equal(BannerPoolType.Character, role.FeaturedNameGroups[0].ItemType, "character pool group type from explicit calendar array");
             var cone = events.Single(e => e.Label == "流光定影");
             Equal("雨天请勿排班|闪亮如她|别让世界静下来", string.Join("|", cone.FeaturedNames), "official equip_list.item_name full roster");
+            Equal("5:雨天请勿排班,闪亮如她|4:别让世界静下来", string.Join("|", cone.FeaturedNameGroups.Select(g => g.Rarity + ":" + string.Join(",", g.Names))), "official equip_list.rarity groups light cones");
+            Equal(BannerPoolType.LightCone, cone.FeaturedNameGroups[0].ItemType, "light-cone group keeps official type");
             Equal(ProgressSection.Banner, cone.Section, "light-cone remains banner");
             Equal(BannerPoolType.LightCone, cone.BannerType, "light-cone type not inferred from name");
         });
@@ -125,6 +146,8 @@ internal static class Round31OfficialMetadataUiTests
             }
             Equal("艾莲", details["8174"].Title, "official wiki main title");
             Equal("娜塔莎", details["46"].Title, "official support title");
+            Equal(5, details["8174"].Rarity, "official wiki userInfo.rarity 5 for main UP");
+            Equal(4, details["46"].Rarity, "official wiki userInfo.rarity 4 for accompanying character");
             Check(details["8174"].CleanArtworkUrl.EndsWith("_5662084876711227058.png", StringComparison.Ordinal), "clean figurePath chosen");
             Check(!details["8174"].CleanArtworkUrl.Contains("star", StringComparison.OrdinalIgnoreCase), "no rating badge icon chosen");
 
@@ -133,6 +156,7 @@ internal static class Round31OfficialMetadataUiTests
             OfficialBannerArtwork.ApplyWikiDetails("hsr", pools["list"], details, events);
             var banner = events.Single(e => e.Label == "深海勿扰");
             Equal("艾莲|娜塔莎|佩拉|寒鸦", string.Join("|", banner.FeaturedNames), "full official roster from linked entry IDs");
+            Equal("5:艾莲|4:娜塔莎,佩拉,寒鸦", string.Join("|", banner.FeaturedNameGroups.Select(g => g.Rarity + ":" + string.Join(",", g.Names))), "wiki official rarity groups resolved roster");
             Equal(details["8174"].CleanArtworkUrl, banner.IconUrl, "main art replaced with official clean figure, not starred gacha badge");
 
             var partialEvents = new List<ProgressStat>();
@@ -141,7 +165,18 @@ internal static class Round31OfficialMetadataUiTests
             OfficialBannerArtwork.ApplyWikiDetails("hsr", pools["list"], partial, partialEvents);
             var partialBanner = partialEvents.Single(e => e.Label == "深海勿扰");
             Equal(0, partialBanner.FeaturedNames.Count, "partial resolution does not pretend to be complete roster");
+            Equal(0, partialBanner.FeaturedNameGroups.Count, "partial roster never gets partial rarity groups");
             Equal(details["8174"].CleanArtworkUrl, partialBanner.IconUrl, "main clean art still usable independently");
+
+            var noRarity = fx["hsrEntries"]!["46"]!.DeepClone();
+            noRarity["data"]!["content"]!["rpg_new_tmp_content"]!["base"]!["userInfo"]!.AsObject().Remove("rarity");
+            Equal(0, OfficialBannerArtwork.ParseWikiEntry(noRarity)!.Rarity, "missing official rarity stays unknown");
+            var unknownEvents = new List<ProgressStat>();
+            OfficialBannerArtwork.Apply("hsr", pools["list"], unknownEvents, now);
+            var incompleteRarity = new Dictionary<string, OfficialWikiEntry>(details);
+            incompleteRarity["46"] = OfficialBannerArtwork.ParseWikiEntry(noRarity)!;
+            OfficialBannerArtwork.ApplyWikiDetails("hsr", pools["list"], incompleteRarity, unknownEvents);
+            Equal(0, unknownEvents.Single(e => e.Label == "深海勿扰").FeaturedNameGroups.Count, "one missing official rarity suppresses all grouping instead of guessing");
 
             var forged = fx["hsrEntries"]!["8174"]!.DeepClone();
             forged["data"]!["content"]!["rpg_new_tmp_content"]!["base"]!["userInfo"]!["figurePath"] = "https://evil.invalid/clean.png";
@@ -152,7 +187,7 @@ internal static class Round31OfficialMetadataUiTests
         {
             var fx = Fixture();
             var map = WuwaOfficialWiki.ReadCatalogueNames(fx["wuwaCatalog"]).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-            Equal(9, map.Count, "official catalogue fixture records");
+            Equal(12, map.Count, "official catalogue fixture records include five-star leads and four-star supports");
             Equal("安娜", map["1575577675013586944"], "main UP 安娜");
             Equal("炽霞", map["1240039812638883840"], "support 炽霞");
             Equal("莫特斐", map["1240157802556833792"], "support 莫特斐");
@@ -162,6 +197,19 @@ internal static class Round31OfficialMetadataUiTests
             Equal("魇欲", map["1582828759345307648"], "weapon UP 魇欲");
             Equal("永远的启明星", map["1467166360379940864"], "weapon UP 永远的启明星");
             Equal("宙算仪轨", map["1449157687111086080"], "weapon UP 宙算仪轨");
+            var official = WuwaOfficialWiki.ReadCatalogueEntries(fx["wuwaCatalog"]).ToDictionary(e => e.EntryId, StringComparer.Ordinal);
+            Equal(5, official["1575577675013586944"].Rarity, "安娜 official content.star=5");
+            Equal(5, official["1457744312692867072"].Rarity, "爱弥斯 official content.star=5");
+            Equal(5, official["1429461088674648064"].Rarity, "莫宁 official content.star=5");
+            Equal(4, official["1312376371368607744"].Rarity, "灯灯 official content.star=4");
+            Equal(4, official["1240039812638883840"].Rarity, "炽霞 official content.star=4");
+            Equal(4, official["1240157802556833792"].Rarity, "莫特斐 official content.star=4");
+            Equal(5, official["1582828759345307648"].Rarity, "魇欲 official content.star=5");
+            Equal(4, official["1234655249734369280"].Rarity, "异响空灵 official content.star=4");
+            var charGroups = BannerCatalog.BuildFeaturedNameGroups(new[] { "安娜", "炽霞", "莫特斐", "灯灯" }.Select(n => (n, official.Values.Single(e => e.Name == n).Rarity, BannerPoolType.Character)));
+            Equal("五星角色:安娜|四星角色:炽霞,莫特斐,灯灯", string.Join("|", charGroups.Select(g => BannerCatalog.FeaturedGroupLabel(g.Rarity, g.ItemType) + ":" + string.Join(",", g.Names))), "WuWa official star values split main and accompanying characters");
+            var weaponGroups = BannerCatalog.BuildFeaturedNameGroups(new[] { "魇欲", "异响空灵", "不归孤军", "今州守望" }.Select(n => (n, official.Values.Single(e => e.Name == n).Rarity, BannerPoolType.Weapon)));
+            Equal("五星武器:魇欲|四星武器:异响空灵,不归孤军,今州守望", string.Join("|", weaponGroups.Select(g => BannerCatalog.FeaturedGroupLabel(g.Rarity, g.ItemType) + ":" + string.Join(",", g.Names))), "WuWa official star values split main and accompanying weapons");
             Equal("安娜", WuwaOfficialWiki.ReadEntryName(fx["wuwaArt"]!["anna"]), "entry detail name agrees");
             var clean = WuwaOfficialWiki.ReadCleanArtwork(fx["wuwaArt"]!["anna"], BannerPoolType.Character);
             Equal("https://prod-alicdn-community.kurobbs.com/forum/8ecb2ea54e234f119d8985f8a0dd4b4820261126.png", clean, "clean official character figure, not 5-star marketing card");
@@ -173,6 +221,8 @@ internal static class Round31OfficialMetadataUiTests
             var adapter = Source("src/CheckinHub.Core/Adapters/KuroAdapter.cs");
             Has(adapter, "\"/wiki/core/catalogue/item/getEntryDetail\"", "official detail endpoint used");
             Has(adapter, "limit=1000", "full official catalogue requested");
+            Has(adapter, "WuwaOfficialWiki.ReadCatalogueEntries(listed.Json)", "enrichment retains official rarity from same catalogue response");
+            Has(adapter, "candidate.Banner.FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(resolved.Select(e =>", "enrichment writes grouped roster");
             HasNot(adapter, "BuildCleanArtByErasingStars", "no fake local star erasing or image synthesis");
         });
 
@@ -192,6 +242,9 @@ internal static class Round31OfficialMetadataUiTests
             Equal("蜃炎梦火", announced["蜃炎梦火"], "announcement W-Engine 1");
             Equal("知更鸟", announced["璨光清音"], "announcement agent 2");
             Equal("星韵流彩", announced["星韵流彩"], "announcement is display authority for documented spelling conflict");
+            Equal(5, ZzzOfficialWiki.ReadPoolRarity("{\"type\":\"people\",\"level\":\"s\"}"), "official S level maps to five-star tier");
+            Equal(4, ZzzOfficialWiki.ReadPoolRarity("{\"type\":\"people\",\"level\":\"a\"}"), "official A level maps to four-star tier when present");
+            Equal(0, ZzzOfficialWiki.ReadPoolRarity("not-json"), "malformed level never guessed");
             var wiki = JsonNode.Parse("""
               {"list":[
                 {"title":"「燃夜为昼」","start_time":"2026-12-02 10:00:00","end_time":"2027-01-12 14:59:00","pool":[{"icon":"https://act-upload.mihoyo.com/nap/a.png","ext":"{\"type\":\"people\",\"level\":\"s\"}","url":"https://baike.mihoyo.com/zzz/wiki/content/2290/detail"}]},
@@ -204,11 +257,14 @@ internal static class Round31OfficialMetadataUiTests
             OfficialBannerArtwork.Apply("zzz", wiki["list"], events, now);
             OfficialBannerArtwork.ApplyZzzNames(wiki["list"], names, events);
             Equal("星韵流转", events.Single(e => e.Label == "星韵流彩").FeaturedNames.Single(), "wiki fallback stored when only wiki available");
+            Equal("五星音擎:星韵流转", string.Join("|", events.Single(e => e.Label == "星韵流彩").FeaturedNameGroups.Select(g => BannerCatalog.FeaturedGroupLabel(g.Rarity, g.ItemType) + ":" + string.Join(",", g.Names))), "wiki fallback uses official S-level ext for grouping");
             OfficialBannerArtwork.ApplyZzzAnnouncementNames(wiki["list"], announced, events);
             Equal("挽昼", events.Single(e => e.Label == "燃夜为昼").FeaturedNames.Single(), "agent mapped to correct creator pool");
             Equal("蜃炎梦火", events.Single(e => e.Label == "蜃炎梦火").FeaturedNames.Single(), "W-Engine mapped to its own pool");
             Equal("知更鸟", events.Single(e => e.Label == "璨光清音").FeaturedNames.Single(), "second agent mapped to correct pool");
             Equal("星韵流彩", events.Single(e => e.Label == "星韵流彩").FeaturedNames.Single(), "display uses official announcement wording");
+            Equal("五星角色:挽昼", string.Join("|", events.Single(e => e.Label == "燃夜为昼").FeaturedNameGroups.Select(g => BannerCatalog.FeaturedGroupLabel(g.Rarity, g.ItemType) + ":" + string.Join(",", g.Names))), "official S-rank agent grouped as five-star character");
+            Equal("五星音擎:星韵流彩", string.Join("|", events.Single(e => e.Label == "星韵流彩").FeaturedNameGroups.Select(g => BannerCatalog.FeaturedGroupLabel(g.Rarity, g.ItemType) + ":" + string.Join(",", g.Names))), "announcement overwrites roster and rarity group together");
             Equal(BannerPoolType.WEngine, events.Single(e => e.Label == "星韵流彩").BannerType, "W-Engine remains explicit type");
         });
 
@@ -218,9 +274,13 @@ internal static class Round31OfficialMetadataUiTests
             Has(banners, "private void AddBannerFeaturedNames(LinearLayout content, ProgressStat stat, int topMarginDp)", "dedicated names line helper");
             var calls = System.Text.RegularExpressions.Regex.Matches(banners, "AddBannerFeaturedNames\\((content|card), stat, 5\\);").Count;
             Equal(2, calls, "single-art and multi-art cards both show names");
-            Has(banners, "if (names.Count == 0) return;", "no placeholder when official names unavailable");
-            Has(banners, "new ForegroundColorSpan(GachaKindTone(stat.BannerType))", "character/weapon label uses existing semantic color");
+            Has(banners, "if (groups.Count == 0) return;", "no placeholder when graded official names unavailable");
+            Has(banners, "var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType) + \"：\";", "each row label states official rarity and kind");
+            Has(banners, "new ForegroundColorSpan(GachaKindTone(group.ItemType))", "character/weapon label uses existing semantic color");
             Has(banners, "view.TextFormatted = styled;", "styled name line actually applied");
+            var namesHelper = banners.Substring(banners.IndexOf("private void AddBannerFeaturedNames", StringComparison.Ordinal));
+            namesHelper = namesHelper[..namesHelper.IndexOf("private LinearLayout BuildBannerCard", StringComparison.Ordinal)];
+            HasNot(namesHelper, "stat.FeaturedNames", "legacy flat names are never rendered as an ungraded fallback");
             var a = new ProgressStat { Label = "沉溺猩红夜色", FeaturedNames = new List<string> { "安娜" } };
             var b = new ProgressStat { Label = "沉溺猩红夜色", FeaturedNames = new List<string> { "爱弥斯" } };
             var sa = new StringBuilder(); var sb = new StringBuilder();

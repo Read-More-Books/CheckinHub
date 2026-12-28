@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.6.04",
-  "tag": "v3.6.04",
-  "versionCode": 47,
-  "title": "CheckinHub v3.6.04 · 卡池官方全名与账号行修复",
-  "notes": "账号行修复：长在线状态、时间与缓存健康说明移到账号名/摘要下方，右侧只留固定更多按钮，名字和摘要不再被挤成竖条。卡池补全：每个官方池下列出核对过的 UP 全名——原神取官方日历显式名称；星铁取官方日历 item_name 与 wiki 词条全名，角色改用官方透明全身立绘不再带烘入的五颗星；鸣潮按官网活动 entryId 读库街区官方图鉴全名并改用官方干净角色/武器图；绝区零以官方公告为准（星韵流彩，wiki 作星韵流转）。检查更新：手动或自动实际完成在线核对后明确显示「目前已是最新版」、版本、时间及核对方式；手动另有弹窗和「知道了」，失败不冒充最新。星铁派遣：官方便笺现行 expeditions=[]，暂无法读取逐条明细；保留旧兼容解析与计数诊断，界面如实说明新版本可能不再提供、请在游戏内查看，不伪造进度或领取。245 项测试全过；Android 15 模拟器正式包合成缓存截图核验；原神真实账号、真机与深色主题未验。",
-  "apk": "CheckinHub-3.6.04.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.04/CheckinHub-3.6.04.apk",
-  "size": 25392350,
-  "sha256": "d09732bc8ec2e78d7811789e5a494f4be5095a287530d5ed8a919f0b034522b8",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.04/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.04"
+  "version": "3.6.05",
+  "tag": "v3.6.05",
+  "versionCode": 48,
+  "title": "CheckinHub v3.6.05 · 卡池星级分行与到期时间分行",
+  "notes": "小改／修订 +0.01：v3.6.04 → v3.6.05，versionCode 48。卡池角色与物品按官方稀有度分开显示：五星、四星各自独立一行，不再把所有 UP 名字拼成一行；例如「五星角色：艾莲」「四星角色：娜塔莎 · 佩拉 · 寒鸦」。五星/四星星级全部取自各游戏官方字段，缺星级、星级矛盾或类型不明时不贴猜测标签。进行中卡池的截止日期与剩余时长也拆为独立两行：「至 2027年1月17日 21:21」下一行「剩余 19 天 23 小时」；单图卡与多图卡采用同一规则。官方星级与分组写入缓存并参与刷新签名，旧 v3.6.04 缓存需刷新一次卡池后显示分级名单。249 项离线测试通过，Android 15 模拟器安装正式包合成缓存截图核验；未做真实账号刷新、真机、深色和不同字体缩放验收。",
+  "apk": "CheckinHub-3.6.05.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.05/CheckinHub-3.6.05.apk",
+  "size": 25404638,
+  "sha256": "cb435b5f641670a361dd1ae45bd5c94e8b5f296e17e328a0fe456337f42843e9",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.05/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.05"
 }

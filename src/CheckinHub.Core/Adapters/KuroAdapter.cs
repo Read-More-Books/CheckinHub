@@ -1578,7 +1578,7 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
 
         try
         {
-            var namesById = new Dictionary<string, string>(StringComparer.Ordinal);
+            var entriesById = new Dictionary<string, WuwaCatalogueEntry>(StringComparer.Ordinal);
             var wanted = candidates.Select(c => c.Banner.BannerType).Distinct().ToList();
             foreach (var type in wanted)
             {
@@ -1587,16 +1587,24 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 var listed = await FetchAsync("/wiki/core/catalogue/item/getPage",
                     $"catalogueId={catalogue}&page=1&limit=1000").ConfigureAwait(false);
                 if (listed == null) continue;
-                foreach (var (id, name) in WuwaOfficialWiki.ReadCatalogueNames(listed.Json))
-                    namesById[id] = name;
+                foreach (var official in WuwaOfficialWiki.ReadCatalogueEntries(listed.Json))
+                    entriesById[official.EntryId] = official;
             }
 
             foreach (var candidate in candidates)
             {
-                var names = candidate.EntryIds
-                    .Select(id => namesById.TryGetValue(id, out var value) ? value : string.Empty)
+                var resolved = candidate.EntryIds
+                    .Select(id => entriesById.TryGetValue(id, out var value) ? value : null)
+                    .OfType<WuwaCatalogueEntry>().ToList();
+                var names = resolved.Select(e => e.Name)
                     .Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-                if (names.Count > 0) candidate.Banner.FeaturedNames = names;
+                if (names.Count > 0)
+                {
+                    candidate.Banner.FeaturedNames = names;
+                    // 同一轮 getPage 的官方 content.star；任一名字缺星级则 Builder 返回空，界面不显示未分级单行。
+                    candidate.Banner.FeaturedNameGroups = BannerCatalog.BuildFeaturedNameGroups(resolved.Select(e =>
+                        (e.Name, e.Rarity, candidate.Banner.BannerType)));
+                }
 
                 if (candidate.MainEntryId.Length == 0) continue;
                 var detail = await FetchAsync("/wiki/core/catalogue/item/getEntryDetail",
@@ -1604,7 +1612,11 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 if (detail == null) continue;
                 var officialName = WuwaOfficialWiki.ReadEntryName(detail.Json);
                 if (candidate.Banner.FeaturedNames.Count == 0 && officialName.Length > 0)
+                {
                     candidate.Banner.FeaturedNames = new List<string> { officialName };
+                    // 详情接口只用作单名兜底时尚未取得官方星级；不把唯一名字擅自标成五星。
+                    candidate.Banner.FeaturedNameGroups = new List<FeaturedNameGroup>();
+                }
                 var cleanArt = WuwaOfficialWiki.ReadCleanArtwork(detail.Json, candidate.Banner.BannerType);
                 if (cleanArt.Length > 0) candidate.Banner.IconUrl = cleanArt;
             }
