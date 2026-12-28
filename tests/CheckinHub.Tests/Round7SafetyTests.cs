@@ -225,7 +225,8 @@ internal static class Round7SafetyTests
             var banners = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Banners.cs"));
             Contains(banners, "GameCatalog.IconKeyFor(first.Game, first.GameKey), 48)", "banner game header enlarged to 48dp");
             var records = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.GameRecords.cs"));
-            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48)", "battle record header enlarged to 48dp");
+            Contains(records, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp)", "battle record header enlarged to shared 48dp constant");
+            Contains(records, "private const int BattleIconSizeDp = 48;", "battle record header icon stays 48dp");
             var checkin = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Checkin.cs"));
             Contains(checkin, "new GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 52)", "result rows enlarged to 52dp");
             Check(!checkin.Contains("GameIconView(this, GameCatalog.IconKeyFor(outcome.Game, string.Empty), 16)", StringComparison.Ordinal), "old small result icon removed");

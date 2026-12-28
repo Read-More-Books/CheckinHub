@@ -280,9 +280,11 @@ public partial class MainActivity
         openSwitch.Toggled += (_, _) =>
         {
             ReminderPrefs.SaveBool(this, ReminderPrefs.KeyAutoRefreshOpen, openSwitch.IsOn);
-            SetStatus($"打开应用自动刷新已{(openSwitch.IsOn ? "开启" : "关闭")}");
+            SetStatus(openSwitch.IsOn
+                ? "打开应用自动刷新已开启：启动时会联网校验登录态并读取资源"
+                : "打开应用自动刷新已关闭：启动只显示上次读取的本地数据");
         };
-        AddSettingRow(group, "打开 App 自动刷新", "仅当前页展示数据时，启动刷新该页可见的已勾选角色；不含战绩、不因回前台触发。", openSwitch);
+        AddSettingRow(group, "打开 App 自动刷新", "默认关闭；普通启动只显示上次读取的本地数据，不联网校验登录态。开启后仅在启动且当前页展示数据时，对已过缓存有效期、未冷却的已勾选角色刷新资源与活动；访问次数过多可能触发平台风控。不含战绩、不因回前台触发。", openSwitch);
 
         // 「回前台自动刷新」已删除：不保留开关，不在任何生命周期入口发请求。旧偏好由默认迁移永久关闭。
         var bgSwitch = new ToggleSwitch(this);

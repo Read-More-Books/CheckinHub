@@ -376,7 +376,8 @@ public partial class MainActivity : Activity
         // 启动时的网络工作分两类且范围明确：
         // 1) 只有用户显式开启了启动自动签到，才校验将被签到的已选账号；完成/冷却账号不请求。
         // 2) 资源刷新只针对当前可见页面与已勾选角色；没有可见数据面板的页面不发资源请求。
-        // 默认不自动签到的普通启动只做 2)，不再全量 ValidateAll，也不刷新任何战绩。
+        // 默认不自动签到的普通启动只做 2)，不再全量 ValidateAll，也不刷新任何战绩；
+        // 且「打开 App 自动刷新」默认关闭，因此默认冷启动只读本地缓存，不校验登录态、不请求任何游戏平台接口。
         var autoSigninOn = _profile.Settings.AutoCheckinOnStartup;
         var snapshot = _todayCheckins.LoadToday();
         var now = DateTimeOffset.Now;
@@ -436,7 +437,7 @@ public partial class MainActivity : Activity
             UpdateStatusBar();
         }
 
-        // 只有当前页面真实展示资源且用户保留「打开 App 自动刷新」时才执行一次可见/选中范围读取。
+        // 只有当前页面真实展示资源且用户显式开启「打开 App 自动刷新」时才执行一次可见/选中范围读取。
         await AutoRefreshVisibleInfoOnStartupAsync();
         TryResumeInterruptedWuwaImport();
     }

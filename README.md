@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.5（versionCode 41）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.5)。
+> **当前正式版 v3.5.01（versionCode 42）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5.01) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.5.01)。
 >
-> **v3.5 是中改／功能迭代（+0.1，versionCode 40→41）。** 米游社新增官方网页通行证账号密码登录；风控提示可「知道了」或「今天已手动签到」，只收起提示或跳过当天、不解除平台冷却；未刷新时直接显示上次读取的数据与时间，超过阈值提醒更新，默认 6 小时且设置可调；鸣潮云工具登录窗有界重开、系统回收后续接、403/429 不再重试并明确提示；星铁微信入口复制官方小程序口令并打开微信。正式包 CheckinHub-3.5.apk：25,289,950 bytes，SHA-256 019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815。未真机/真实账号验收，详见 [v3.5 发布说明](docs/release-notes-3.5.md)。
+> **v3.5.01 是小改／修订（+0.01，versionCode 41→42）。** 修正深渊与战绩卡片中游戏标题、账号行、「上次读取」及异常行与 48dp 图标不在同一文字列的问题；「打开 App 自动刷新」默认改为关闭，普通冷启动只显示上次读取的本地缓存，不校验登录态、不请求游戏平台。此前显式开启的用户保持不变，仍在 设置 → 刷新 中可控。v3.5 的米游社账号密码登录、风控提示「知道了 / 今天已手动签到」、缓存与阈值、鸣潮与微信修复全部保留。正式包 CheckinHub-3.5.01.apk：25,289,950 bytes，SHA-256 ad82fe7ff9f90aeefcdb6f5838bfc4e20ab1b0c1b99e679431b52a7f39df2f01。无真机/真实账号验收，详见 [v3.5.01 发布说明](docs/release-notes-3.5.01.md)。
 
 
 

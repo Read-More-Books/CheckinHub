@@ -197,6 +197,12 @@ public partial class MainActivity
         return panel;
     }
 
+    // 身份行里图标、标题与下方账号/读取时间/错误行共用同一套尺寸，避免再次出现「图标放大了、文字列缩进没跟上」。
+    private const int BattleRowInsetDp = 12;
+    private const int BattleIconSizeDp = 48;
+    private const int BattleIconGapDp = 11;
+    private const int BattleTextInsetDp = BattleRowInsetDp + BattleIconSizeDp + BattleIconGapDp;
+
     private View BuildBattleSection(BattleRecordSnapshot snapshot)
     {
         var section = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -204,9 +210,9 @@ public partial class MainActivity
 
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(12), UiKit.Dp(9), UiKit.Dp(12), UiKit.Dp(4));
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 48),
-            new LinearLayout.LayoutParams(UiKit.Dp(48), UiKit.Dp(48)) { RightMargin = UiKit.Dp(11) });
+        head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));
+        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp),
+            new LinearLayout.LayoutParams(UiKit.Dp(BattleIconSizeDp), UiKit.Dp(BattleIconSizeDp)) { RightMargin = UiKit.Dp(BattleIconGapDp) });
         var title = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
         title.SetLineSpacing(0f, 1.22f);
         head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
@@ -223,20 +229,20 @@ public partial class MainActivity
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
             var subLine = BuildUidCopyLine(subtitle, snapshot.Uid, snapshot.Game, 10.5f);
-            subLine.SetPadding(UiKit.Dp(64), 0, UiKit.Dp(12), UiKit.Dp(3));
+            subLine.SetPadding(UiKit.Dp(BattleTextInsetDp), 0, UiKit.Dp(BattleRowInsetDp), UiKit.Dp(3));
             section.AddView(subLine);
         }
 
         var overdue = DateTimeOffset.Now - snapshot.FetchedAt > TimeSpan.FromHours(ReminderPrefs.InfoStaleHours(this));
         var readLine = UiKit.Text(this, LastReadText(snapshot.FetchedAt), 10f, overdue ? Palette.Warning : Palette.Text3, mono: true);
-        readLine.SetPadding(UiKit.Dp(64), 0, UiKit.Dp(12), UiKit.Dp(2));
+        readLine.SetPadding(UiKit.Dp(BattleTextInsetDp), 0, UiKit.Dp(BattleRowInsetDp), UiKit.Dp(2));
         section.AddView(readLine);
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
             var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.4f);
-            error.SetPadding(UiKit.Dp(64), UiKit.Dp(2), UiKit.Dp(12), UiKit.Dp(6));
+            error.SetPadding(UiKit.Dp(BattleTextInsetDp), UiKit.Dp(2), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(6));
             section.AddView(error);
             return section;
         }
@@ -244,7 +250,7 @@ public partial class MainActivity
         if (!string.IsNullOrWhiteSpace(snapshot.Error) && snapshot.State == InfoState.Partial)
         {
             var warn = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10f, Palette.Warning);
-            warn.SetPadding(UiKit.Dp(64), UiKit.Dp(1), UiKit.Dp(12), UiKit.Dp(3));
+            warn.SetPadding(UiKit.Dp(BattleTextInsetDp), UiKit.Dp(1), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(3));
             warn.SetLineSpacing(0, 1.3f);
             section.AddView(warn);
         }

@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.5",
-  "tag": "v3.5",
-  "versionCode": 41,
-  "title": "CheckinHub v3.5 · 账号密码登录、可收起风控与上次读取",
-  "notes": "米游社新增官方网页通行证账号密码登录；风控提示可「知道了」或「今天已手动签到」，只收起提示或跳过当天、不解除平台冷却；未刷新时直接显示上次读取的数据与时间，超过阈值提醒更新，默认 6 小时且设置可调；鸣潮云工具登录窗超时重开、切后台回收后续接、403/429 不再重试并明确提示；星铁微信入口复制官方小程序口令并打开微信，需在微信内粘贴一次。",
-  "apk": "CheckinHub-3.5.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5/CheckinHub-3.5.apk",
+  "version": "3.5.01",
+  "tag": "v3.5.01",
+  "versionCode": 42,
+  "title": "CheckinHub v3.5.01 · 深渊对齐与冷启动默认不联网",
+  "notes": "修正深渊与战绩卡片的游戏标题、账号行、上次读取时间与错误/警告行同 48dp 图标右侧文字列未对齐（旧缩进 64dp，应为 71dp）；「打开 App 自动刷新」默认改为关闭，普通冷启动只显示上次读取的本地缓存，不校验登录态、不请求游戏平台。此前显式开启的用户保持不变，可手动刷新或开启启动自动签到。",
+  "apk": "CheckinHub-3.5.01.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5.01/CheckinHub-3.5.01.apk",
   "size": 25289950,
-  "sha256": "019e1b084f81f6ec13dd0850e93069ee850c3e27b78202ff55b97087554d5815",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5"
+  "sha256": "ad82fe7ff9f90aeefcdb6f5838bfc4e20ab1b0c1b99e679431b52a7f39df2f01",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.5.01/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5.01"
 }

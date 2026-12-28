@@ -322,7 +322,10 @@ public partial class MainActivity
         _ => (false, null),
     };
 
-    /// <summary>仅启动时调用：当前页必须真的展示资源/活动；只查询该页可见的社区、已选账号和已勾选角色。回前台/切页不再调用。</summary>
+    /// <summary>
+    /// 仅启动时调用，且必须由用户显式开启「打开 App 自动刷新」：默认关闭时启动只展示本地缓存，不校验登录态。
+    /// 开启后当前页必须真的展示资源/活动；只查询该页可见的社区、已选账号和已勾选角色。回前台/切页不再调用。
+    /// </summary>
     private async Task AutoRefreshVisibleInfoOnStartupAsync()
     {
         if (!AutoRefreshOnOpenEnabled() || _infoLoading || IsBusy)

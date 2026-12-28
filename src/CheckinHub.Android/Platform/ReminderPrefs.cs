@@ -42,7 +42,11 @@ public static class ReminderPrefs
     public static void SaveInt(Context c, string key, int value)
         => Prefs(c).Edit()!.PutInt(key, value)!.Apply();
 
-    public static bool AutoRefreshOnOpen(Context c) => Prefs(c).GetBoolean(KeyAutoRefreshOpen, true);
+    /// <summary>
+    /// 打开 App 自动联网刷新默认关闭：冷启动只展示本地缓存，不校验登录态、不请求游戏平台。
+    /// 只有用户在刷新设置中显式开启才在启动时刷新；旧版未写入该键的用户自动采用新默认值，已显式开启的保持开启。
+    /// </summary>
+    public static bool AutoRefreshOnOpen(Context c) => Prefs(c).GetBoolean(KeyAutoRefreshOpen, false);
 
     /// <summary>回前台自动刷新已删除；保留键只为把旧版本保存的 true 一次性关闭，永不参与调度。</summary>
     public static bool AutoRefreshOnResume(Context c) => false;
