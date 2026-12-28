@@ -316,7 +316,7 @@ internal static class Round19WuwaCloudTests
             Has(svc, "public GachaFetchResult CommitWuwaPreview(WuwaSyncPreview preview)", "explicit user-confirmed commit boundary");
             var client = Source("src/CheckinHub.Core/Services/GachaClient.cs");
             HasNot(client, "Console.Write", "client has no stdout link logging");
-            Has(client, "public GachaClient(WuwaCloudEndpointConfig? wuwaCloud = null, HsrGachaEndpointConfig? hsr = null)", "Wuwa/HSR endpoints are injectable/configurable for verification");
+            Has(client, "public GachaClient(WuwaCloudEndpointConfig? wuwaCloud = null, HsrGachaEndpointConfig? hsr = null, GachaRequestPolicy? policy = null)", "Wuwa/HSR endpoints and request budget are injectable/configurable for verification");
             var merger = Source("src/CheckinHub.Core/Services/WuwaCloud.cs");
             Has(merger, "public override string ToString() => \"WuwaCloudCapture(redacted)\"", "capture object is redacted if formatted");
             HasNot(merger, "HttpClient", "capture parser itself has no network/upload behavior");

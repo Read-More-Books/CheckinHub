@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
+using CheckinHub.Core.Services;
 
 namespace CheckinHub.Core.Adapters;
 
@@ -310,7 +311,11 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
     {
         var (ok, message, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
         if (!ok)
-            return SessionCheck.Fail(message);
+        {
+            var kind = RefreshHealthLedger.ClassifyMessage(message);
+            if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+            return SessionCheck.Fail(message, kind);
+        }
 
         var (rolesOk, _, fetched) = await QueryRolesAsync(account, cancellationToken).ConfigureAwait(false);
         var roles = account.Roles;
@@ -349,18 +354,33 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             var userId = account.Identity;
             if (userId.Length == 0)
             {
-                var (ok, _, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
+                var (ok, userMessage, user) = await QueryUserAsync(account, cancellationToken).ConfigureAwait(false);
                 if (ok)
                     userId = user.UserId;
+                else if (IsTerminalFailure(RefreshHealthLedger.ClassifyMessage(userMessage)))
+                {
+                    outcomes.Add(Fail(account, "游戏签到", string.Empty, string.Empty, userMessage));
+                    account.LastCheckinSummary = Summarize(outcomes);
+                    return outcomes;
+                }
             }
 
             // 社区签到（账号级，每天一次）：gameId=2 为旧版客户端写死的值，成功；其它值返回「参数错误」。
-            outcomes.Add(await CommunitySignInAsync(account, roles, cancellationToken).ConfigureAwait(false));
+            var community = await CommunitySignInAsync(account, roles, cancellationToken).ConfigureAwait(false);
+            outcomes.Add(community);
+            if (IsTerminalFailure(community.FailureKind))
+            {
+                account.LastCheckinSummary = Summarize(outcomes);
+                return outcomes;
+            }
 
             var reqMonth = DateTime.UtcNow.AddHours(8).ToString("MM");
             foreach (var role in selected)
             {
-                outcomes.Add(await CheckinRoleAsync(account, role, userId, reqMonth, cancellationToken).ConfigureAwait(false));
+                var roleOutcome = await CheckinRoleAsync(account, role, userId, reqMonth, cancellationToken).ConfigureAwait(false);
+                outcomes.Add(roleOutcome);
+                // 风控/限流/登录失效后停止剩余角色的自动请求；已完成结果保留。
+                if (IsTerminalFailure(roleOutcome.FailureKind)) break;
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -376,22 +396,32 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
         return outcomes;
     }
 
+    private static bool IsTerminalFailure(RefreshFailureKind kind)
+        => kind is RefreshFailureKind.PlatformVerificationOrRateLimit or RefreshFailureKind.LoginExpired;
+
     private async Task<CheckinOutcome> CommunitySignInAsync(AccountRecord account, List<KuroRole> roles, CancellationToken cancellationToken)
     {
-        CheckinOutcome Make(bool ok, bool already, string message, string rewards = "", string progress = "") => new()
+        CheckinOutcome Make(bool ok, bool already, string message, string rewards = "", string progress = "")
         {
-            AccountId = account.Id,
-            Community = Community.Kuro,
-            AccountName = account.DisplayName,
-            Step = "社区签到",
-            Game = "库街区",
-            Role = string.Empty,
-            Success = ok,
-            AlreadySigned = already,
-            Message = message,
-            Rewards = rewards,
-            Progress = progress,
-        };
+            var kind = ok ? RefreshFailureKind.None : RefreshHealthLedger.ClassifyMessage(message);
+            if (!ok && kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+            return new()
+            {
+                AccountId = account.Id,
+                Community = Community.Kuro,
+                AccountName = account.DisplayName,
+                Step = "社区签到",
+                Game = "库街区",
+                Role = string.Empty,
+                Success = ok,
+                AlreadySigned = already,
+                RequiresVerification = !ok && kind == RefreshFailureKind.PlatformVerificationOrRateLimit,
+                FailureKind = kind,
+                Message = message,
+                Rewards = rewards,
+                Progress = progress,
+            };
+        }
 
         if (account.Secret("token").Length == 0)
             return Make(false, false, "缺少库街区 Token，请重新登录");
@@ -428,6 +458,13 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             if (response.Code == 220)
                 return Make(false, false, "库街区 Token 已失效，请重新登录");
 
+            // 滑块/风控挑战可能伴随 code=200：必须先判验证标记，不能把“要求验证”当成签到成功。
+            if (response.Json?["data"]?["geeTest"] != null && ReadBool(response.Json?["data"]?["geeTest"]))
+                return Make(false, false, "社区签到触发安全验证或风控，自动任务已停止；请在库街区 App 内人工处理后再手动重试");
+
+            if (response.Code is 403 or 429)
+                return Make(false, false, $"社区签到被限流或拒绝访问（{response.Code}），自动任务已停止，请稍后再手动重试");
+
             if (response.Code == 200)
             {
                 var data = response.Json?["data"];
@@ -453,9 +490,6 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 lastMessage = Describe(response, "社区签到失败");
                 continue;
             }
-
-            if (response.Json?["data"]?["geeTest"] != null && ReadBool(response.Json?["data"]?["geeTest"]))
-                return Make(false, false, "社区签到触发安全验证，请稍后在库街区 App 内手动签到");
 
             return Make(false, false, Describe(response, "社区签到失败"));
         }
@@ -734,7 +768,10 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
     };
 
     private static CheckinOutcome Fail(AccountRecord account, string step, string game, string role, string message)
-        => new()
+    {
+        var kind = RefreshHealthLedger.ClassifyMessage(message);
+        if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+        return new()
         {
             AccountId = account.Id,
             Community = Community.Kuro,
@@ -744,8 +781,11 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
             Role = role,
             Success = false,
             AlreadySigned = false,
+            RequiresVerification = kind == RefreshFailureKind.PlatformVerificationOrRateLimit,
+            FailureKind = kind,
             Message = message,
         };
+    }
 
     private static string Summarize(IReadOnlyList<CheckinOutcome> outcomes)
     {
@@ -1678,7 +1718,12 @@ public sealed class KuroAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGameIn
                 return (false, "库街区 Token 已失效，请重新登录", new List<KuroRole>());
             if (response.Code != 200)
             {
-                errors.Add($"{gameName}：{Describe(response, "角色列表查询失败")}");
+                var roleError = $"{gameName}：{Describe(response, "角色列表查询失败")}";
+                var roleKind = RefreshHealthLedger.ClassifyMessage($"{roleError} {response.Code}");
+                // 风控/限流/鉴权失效时立即停止后续 gameId 查询，不能把一轮角色查询变成无效凭据或受限请求的连续探测。
+                if (IsTerminalFailure(roleKind) || response.Code is 429 or 403)
+                    return (false, roleError, new List<KuroRole>());
+                errors.Add(roleError);
                 continue;
             }
 

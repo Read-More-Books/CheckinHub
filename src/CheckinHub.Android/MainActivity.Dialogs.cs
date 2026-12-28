@@ -387,7 +387,7 @@ public partial class MainActivity
         // 网易大神刚完成官方签名登录，uid/cst/cookies 已在手中；再次走签名交换校验只会让保存后再卡 10 秒以上。
         if (account.Community == Community.Netease)
         {
-            SetSession(target.Id, SessionPhase.LoggedIn, "已登录");
+            SetSession(target.Id, SessionPhase.LoggedIn, OnlineLabel(DateTimeOffset.Now));
             _lastValidationAt = DateTimeOffset.Now;
             _store.Save(_profile);
             SetStatus($"账号已保存：{AccountName(target)}（已登录）· {DateTime.Now:HH:mm}");

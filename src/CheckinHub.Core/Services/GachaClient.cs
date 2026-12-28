@@ -13,6 +13,21 @@ public sealed class GachaClientResult
     public string Uid { get; set; } = string.Empty;
 
     public List<GachaRecord> Records { get; set; } = new();
+
+    /// <summary>仅达到单次请求上限且尚未读完时非空；下次用户主动同步从该断点继续。</summary>
+    public GachaSyncCursor? NextCursor { get; set; }
+}
+
+/// <summary>用户主动同步抽卡记录时的请求预算。默认每页/每池之间留出较大间隔，并把一次同步限制在 100 次请求。</summary>
+public sealed class GachaRequestPolicy
+{
+    public const int DefaultPageSpacingMs = 1000;
+    public const int DefaultPoolSpacingMs = 1500;
+    public const int DefaultMaxRequestsPerSync = 100;
+
+    public int PageSpacingMs { get; init; } = DefaultPageSpacingMs;
+    public int PoolSpacingMs { get; init; } = DefaultPoolSpacingMs;
+    public int MaxRequestsPerSync { get; init; } = DefaultMaxRequestsPerSync;
 }
 
 /// <summary>抽卡记录拉取：米游社三游戏按 authkey 分页（星铁走独立跃迁协议与入口）；鸣潮按官方唤取协议。</summary>
@@ -20,11 +35,13 @@ public sealed class GachaClient
 {
     private readonly WuwaCloudEndpointConfig _wuwaCloud;
     private readonly HsrGachaEndpointConfig _hsr;
+    private readonly GachaRequestPolicy _policy;
 
-    public GachaClient(WuwaCloudEndpointConfig? wuwaCloud = null, HsrGachaEndpointConfig? hsr = null)
+    public GachaClient(WuwaCloudEndpointConfig? wuwaCloud = null, HsrGachaEndpointConfig? hsr = null, GachaRequestPolicy? policy = null)
     {
         _wuwaCloud = wuwaCloud ?? WuwaCloudDefaults.Current;
         _hsr = hsr ?? new HsrGachaEndpointConfig();
+        _policy = policy ?? new GachaRequestPolicy();
     }
 
     private const int PageSize = 20;
@@ -38,7 +55,8 @@ public sealed class GachaClient
         GachaLinkInfo link,
         IReadOnlySet<string> existingIds,
         CancellationToken cancellationToken,
-        IProgress<string>? progress = null)
+        IProgress<string>? progress = null,
+        GachaSyncCursor? resumeCursor = null)
     {
         var rule = GachaGameCatalog.Get(gameKey);
         if (rule == null)
@@ -47,8 +65,29 @@ public sealed class GachaClient
         if (rule.AuthKind == "wuwa")
             return await FetchWuwaAsync(rule, link, cancellationToken, progress).ConfigureAwait(false);
         if (rule.GameKey == "hsr")
-            return await FetchHsrAsync(rule, link, existingIds, cancellationToken, progress).ConfigureAwait(false);
-        return await FetchMiHoYoAsync(rule, link, existingIds, cancellationToken, progress).ConfigureAwait(false);
+            return await FetchHsrAsync(rule, link, existingIds, cancellationToken, progress, resumeCursor).ConfigureAwait(false);
+        return await FetchMiHoYoAsync(rule, link, existingIds, cancellationToken, progress, resumeCursor).ConfigureAwait(false);
+    }
+
+    private static string ExpectedUid(GachaLinkInfo link)
+    {
+        if (!string.IsNullOrWhiteSpace(link.PlayerId)) return link.PlayerId;
+        foreach (var pair in link.Query)
+        {
+            if (!string.Equals(pair.Key, "role_id", StringComparison.OrdinalIgnoreCase)) continue;
+            try { return Uri.UnescapeDataString(pair.Value); } catch { return pair.Value; }
+        }
+        return string.Empty;
+    }
+
+    private static GachaSyncCursor? ValidResume(GachaGameRule rule, GachaLinkInfo link, GachaSyncCursor? cursor)
+    {
+        if (cursor == null || !string.Equals(cursor.GameKey, rule.GameKey, StringComparison.Ordinal)) return null;
+        if (cursor.PoolIndex < 0 || cursor.PoolIndex >= rule.Pools.Count || cursor.Page < 1) return null;
+        var uid = ExpectedUid(link);
+        // 断点只能用于同一账号；换了账号/链接就从头开始，绝不把上一账号的分页位置混入。
+        if (uid.Length == 0 || !string.Equals(uid, cursor.Uid, StringComparison.Ordinal)) return null;
+        return cursor;
     }
 
     private static string MiHoYoGachaBase(string gameKey, bool overseas) => (gameKey, overseas) switch
@@ -60,7 +99,7 @@ public sealed class GachaClient
     };
 
     private async Task<GachaClientResult> FetchMiHoYoAsync(
-        GachaGameRule rule, GachaLinkInfo link, IReadOnlySet<string> existingIds, CancellationToken ct, IProgress<string>? progress)
+        GachaGameRule rule, GachaLinkInfo link, IReadOnlySet<string> existingIds, CancellationToken ct, IProgress<string>? progress, GachaSyncCursor? resumeCursor)
     {
         var result = new GachaClientResult();
         var baseUrl = MiHoYoGachaBase(rule.GameKey, link.Overseas);
@@ -72,31 +111,58 @@ public sealed class GachaClient
         };
 
         string firstError = string.Empty;
-        for (var poolIndex = 0; poolIndex < rule.Pools.Count; poolIndex++)
+        var resume = ValidResume(rule, link, resumeCursor);
+        if (resume != null) result.Uid = resume.Uid;
+        var requestsUsed = 0;
+        var requestLimit = Math.Max(1, _policy.MaxRequestsPerSync);
+        for (var poolIndex = resume?.PoolIndex ?? 0; poolIndex < rule.Pools.Count; poolIndex++)
         {
             ct.ThrowIfCancellationRequested();
             var pool = rule.Pools[poolIndex];
-            var page = 1;
-            var endId = "0";
-            progress?.Report($"正在读取 {pool.Label} · 第 1 页");
+            var resumingPool = resume != null && poolIndex == resume.PoolIndex;
+            var page = resumingPool ? resume!.Page : 1;
+            var endId = resumingPool && !string.IsNullOrWhiteSpace(resume!.EndId) ? resume.EndId : "0";
+            progress?.Report(resumingPool && page > 1
+                ? $"正在从上次断点继续读取 {pool.Label} · 第 {page} 页"
+                : $"正在读取 {pool.Label} · 第 1 页");
             while (page <= 500)
             {
+                if (requestsUsed >= requestLimit)
+                {
+                    result.State = GachaFetchState.Error;
+                    result.NextCursor = new GachaSyncCursor { GameKey = rule.GameKey, Uid = result.Uid.Length > 0 ? result.Uid : resume?.Uid ?? string.Empty, PoolIndex = poolIndex, Page = page, EndId = endId };
+                    result.Message = $"已达到单次请求上限 {requestLimit} 次，为避免连续请求已暂停；本次已读取 {result.Records.Count} 条（未完整同步）。记录和进度已保留，请稍后再次同步，会从断点继续。";
+                    return result;
+                }
                 var url = $"{baseUrl}?{baseQuery}&gacha_type={Uri.EscapeDataString(pool.PoolType)}&page={page}&size={PageSize}" +
                           (endId != "0" ? $"&end_id={Uri.EscapeDataString(endId)}" : string.Empty);
 
-                var (response, networkError) = await GetWithRetryAsync(url, headers, ct).ConfigureAwait(false);
+                requestsUsed++;
+                var (response, networkError, httpStatus) = await GetOnceAsync(url, headers, ct).ConfigureAwait(false);
                 if (response == null)
                 {
-                    if (result.Records.Count > 0)
+                    var limited = httpStatus is 403 or 429;
+                    var expired = httpStatus == 401;
+                    if (limited)
                     {
-                        result.State = GachaFetchState.NetworkError;
-                        result.Message = "网络异常，已保留已拉取记录";
+                        result.State = GachaFetchState.RateLimited;
+                        result.Message = $"官方记录接口返回 HTTP {httpStatus}（拒绝访问或请求过多），已停止本次同步且不会自动重试。请等待一段时间后再手动同步；本次已读取的 {result.Records.Count} 条已保留（未完整同步）";
+                        return result;
+                    }
+                    if (expired)
+                    {
+                        result.State = GachaFetchState.AuthKeyExpired;
+                        result.Message = "抽卡链接已过期或无效（HTTP 401），请重新获取分享链接；已拉取的记录已保留（未完整同步）";
                         return result;
                     }
                     return new GachaClientResult
                     {
                         State = GachaFetchState.NetworkError,
-                        Message = "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
+                        Records = result.Records,
+                        Uid = result.Uid,
+                        Message = result.Records.Count > 0
+                            ? "网络异常，已保留已拉取记录（未完整同步），请稍后手动同步"
+                            : "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
                     };
                 }
 
@@ -120,16 +186,12 @@ public sealed class GachaClient
                     }
                     if (code == -110 || message.Contains("frequently", StringComparison.OrdinalIgnoreCase) || message.Contains("频繁", StringComparison.Ordinal))
                     {
-                        var retried = await RetryRateLimitAsync(url, headers, result, ct).ConfigureAwait(false);
-                        if (retried == null)
-                        {
-                            result.State = GachaFetchState.RateLimited;
-                            result.Message = "请求过于频繁，已保存已拉取记录，请稍后再试";
-                            return result;
-                        }
-                        response = retried;
-                        code = response.RetCode;
-                        message = response.Message;
+                        // 限流是停止信号，不是“等三秒再试两次”的邀请：立即结束整次同步，保留已读记录，由用户稍后手动触发。
+                        result.State = GachaFetchState.RateLimited;
+                        result.Message = result.Records.Count > 0
+                            ? $"请求过于频繁（{message}）。已停止且不会自动重试，本次已保留 {result.Records.Count} 条记录（未完整同步），请稍后再手动同步"
+                            : $"请求过于频繁（{message}）。已停止且不会自动重试，请稍后再手动同步";
+                        return result;
                     }
                     if (code != 0)
                     {
@@ -184,12 +246,12 @@ public sealed class GachaClient
                 endId = lastId;
                 page++;
                 progress?.Report($"正在读取 {pool.Label} · 第 {page} 页 · 已获取 {result.Records.Count} 条");
-                await Task.Delay(350, ct).ConfigureAwait(false);
-                if (page % 10 == 0)
-                    await Task.Delay(1000, ct).ConfigureAwait(false);
+                if (_policy.PageSpacingMs > 0)
+                    await Task.Delay(_policy.PageSpacingMs, ct).ConfigureAwait(false);
             }
 
-            await Task.Delay(250, ct).ConfigureAwait(false);
+            if (poolIndex + 1 < rule.Pools.Count && _policy.PoolSpacingMs > 0)
+                await Task.Delay(_policy.PoolSpacingMs, ct).ConfigureAwait(false);
         }
 
         if (result.Records.Count == 0)
@@ -219,7 +281,7 @@ public sealed class GachaClient
     /// 六个池全部成功才标 Ok；任一池报错/超上限/格式不自洽都保留已取记录并标失败，由 GachaService 记 Complete=false。
     /// </summary>
     private async Task<GachaClientResult> FetchHsrAsync(
-        GachaGameRule rule, GachaLinkInfo link, IReadOnlySet<string> existingIds, CancellationToken ct, IProgress<string>? progress)
+        GachaGameRule rule, GachaLinkInfo link, IReadOnlySet<string> existingIds, CancellationToken ct, IProgress<string>? progress, GachaSyncCursor? resumeCursor)
     {
         var result = new GachaClientResult();
         var headers = new Dictionary<string, string>
@@ -230,27 +292,52 @@ public sealed class GachaClient
         const int maxPagesPerPool = 500;
         var firstError = string.Empty;
         var failed = false;
-        string? expectedUid = null;
-        for (var poolIndex = 0; poolIndex < rule.Pools.Count; poolIndex++)
+        var resume = ValidResume(rule, link, resumeCursor);
+        string? expectedUid = resume?.Uid;
+        if (resume != null) result.Uid = resume.Uid;
+        var requestsUsed = 0;
+        var requestLimit = Math.Max(1, _policy.MaxRequestsPerSync);
+        for (var poolIndex = resume?.PoolIndex ?? 0; poolIndex < rule.Pools.Count; poolIndex++)
         {
             ct.ThrowIfCancellationRequested();
             var pool = rule.Pools[poolIndex];
-            var page = 1;
-            var endId = "0";
+            var resumingPool = resume != null && poolIndex == resume.PoolIndex;
+            var page = resumingPool ? resume!.Page : 1;
+            var endId = resumingPool && !string.IsNullOrWhiteSpace(resume!.EndId) ? resume.EndId : "0";
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                progress?.Report($"正在读取 {pool.Label} · 第 {page} 页");
+                if (requestsUsed >= requestLimit)
+                {
+                    result.State = GachaFetchState.Error;
+                    result.NextCursor = new GachaSyncCursor { GameKey = rule.GameKey, Uid = expectedUid ?? string.Empty, PoolIndex = poolIndex, Page = page, EndId = endId };
+                    result.Uid = expectedUid ?? string.Empty;
+                    result.Message = $"已达到单次请求上限 {requestLimit} 次，为避免连续请求已暂停；本次已读取 {result.Records.Count} 条（未完整同步）。记录和进度已保留，请稍后再次同步，会从断点继续。";
+                    return result;
+                }
+                progress?.Report(resumingPool && page > 1
+                    ? $"正在从上次断点继续读取 {pool.Label} · 第 {page} 页"
+                    : $"正在读取 {pool.Label} · 第 {page} 页");
                 var url = HsrGachaProtocol.BuildPageUrl(_hsr, link.Overseas, link, pool.PoolType, page, PageSize, endId);
-                var (response, networkError) = await GetWithRetryAsync(url, headers, ct).ConfigureAwait(false);
+                requestsUsed++;
+                var (response, networkError, httpStatus) = await GetOnceAsync(url, headers, ct).ConfigureAwait(false);
                 if (response == null)
                 {
+                    if (httpStatus is 403 or 429)
+                    {
+                        result.State = GachaFetchState.RateLimited;
+                        result.Uid = expectedUid ?? string.Empty;
+                        result.Message = $"官方记录接口返回 HTTP {httpStatus}（拒绝访问或请求过多），已停止本次同步且不会自动重试，也不会继续后续卡池。请等待一段时间后再手动同步；已读取的 {result.Records.Count} 条已保留（未完整同步）";
+                        return result;
+                    }
                     return new GachaClientResult
                     {
-                        State = GachaFetchState.NetworkError,
+                        State = httpStatus == 401 ? GachaFetchState.AuthKeyExpired : GachaFetchState.NetworkError,
                         Records = result.Records,
                         Uid = expectedUid ?? string.Empty,
-                        Message = result.Records.Count > 0 ? "网络异常，已保留本次已拉取的记录（未完整同步）" : "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
+                        Message = httpStatus == 401
+                            ? "跃迁链接已过期或无效（HTTP 401），请重新复制完整链接；已拉取的记录已保留（未完整同步）"
+                            : result.Records.Count > 0 ? "网络异常，已保留本次已拉取的记录（未完整同步），请稍后手动同步" : "网络异常：" + (networkError.Length > 0 ? networkError : "请稍后重试"),
                     };
                 }
 
@@ -268,22 +355,18 @@ public sealed class GachaClient
                             : "跃迁链接已过期或无效，请重新打开官方跃迁历史记录并复制最新完整链接",
                     };
                 }
-                if (code == -110 || message.Contains("frequently", StringComparison.OrdinalIgnoreCase) || message.Contains("频繁", StringComparison.Ordinal))
+                if (code == -110 || code is 403 or 429 or 1034 or 10035 or 5003 or 10041 || message.Contains("frequently", StringComparison.OrdinalIgnoreCase) || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("限流", StringComparison.Ordinal))
                 {
-                    var retried = await RetryRateLimitAsync(url, headers, result, ct).ConfigureAwait(false);
-                    if (retried == null)
+                    // 风控/限流只发这一次：不等待后自动重放、也不继续剩余卡池。
+                    return new GachaClientResult
                     {
-                        return new GachaClientResult
-                        {
-                            State = GachaFetchState.RateLimited,
-                            Records = result.Records,
-                            Uid = expectedUid ?? string.Empty,
-                            Message = result.Records.Count > 0 ? "请求过于频繁，已保留本次已拉取的记录（未完整同步），请稍后再试" : "请求过于频繁，请稍后再试",
-                        };
-                    }
-                    response = retried;
-                    code = response.RetCode;
-                    message = response.Message;
+                        State = GachaFetchState.RateLimited,
+                        Records = result.Records,
+                        Uid = expectedUid ?? string.Empty,
+                        Message = result.Records.Count > 0
+                            ? $"官方接口提示请求过于频繁或受限（{(message.Length > 0 ? message : "retcode " + code)}），已停止且不会自动重试，也不会继续后续卡池。已保留本次拉取的 {result.Records.Count} 条记录（未完整同步），请稍后再手动同步"
+                            : $"官方接口提示请求过于频繁或受限（{(message.Length > 0 ? message : "retcode " + code)}），已停止且不会自动重试，也不会继续后续卡池，请稍后再手动同步",
+                    };
                 }
                 if (code != 0)
                 {
@@ -369,7 +452,7 @@ public sealed class GachaClient
             var pool = rule.Pools[i];
             progress?.Report($"正在拉取记录 · {pool.Label}（{i + 1}/{rule.Pools.Count}）");
             var body = WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg);
-            var (response, networkError, statusCode) = await PostWithRetryAsync(url, body, headers, ct).ConfigureAwait(false);
+            var (response, networkError, statusCode) = await PostOnceAsync(url, body, headers, ct).ConfigureAwait(false);
             if (response == null)
             {
                 if (statusCode is 403 or 429)
@@ -434,89 +517,45 @@ public sealed class GachaClient
         return result;
     }
 
-    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error)> GetWithRetryAsync(
+    // 抽卡同步只由用户主动触发，每次请求都计费/计风险：不再在传输层自动重试，失败就保留已读记录并交回界面说明原因。
+    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error, int StatusCode)> GetOnceAsync(
         string url, Dictionary<string, string> headers, CancellationToken ct)
     {
-        string lastError = string.Empty;
-        for (var attempt = 0; attempt < 3; attempt++)
+        try
         {
-            try
-            {
-                var response = await CheckinHub.Core.Net.HttpUtil.GetAsync(url, headers, ct).ConfigureAwait(false);
-                if (response.HttpOk && response.Json != null)
-                    return (response, string.Empty);
-                lastError = $"HTTP {response.StatusCode}";
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastError = ex.Message;
-            }
-
-            if (attempt < 2)
-                await Task.Delay(800 * (attempt + 1), ct).ConfigureAwait(false);
+            var response = await CheckinHub.Core.Net.HttpUtil.GetAsync(url, headers, ct).ConfigureAwait(false);
+            if (response.HttpOk && response.Json != null)
+                return (response, string.Empty, response.StatusCode);
+            return (null, $"HTTP {response.StatusCode}", response.StatusCode);
         }
-        return (null, lastError);
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message, 0);
+        }
     }
 
-    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error, int StatusCode)> PostWithRetryAsync(
+    private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error, int StatusCode)> PostOnceAsync(
         string url, string body, Dictionary<string, string> headers, CancellationToken ct)
     {
-        string lastError = string.Empty;
-        var lastStatus = 0;
-        for (var attempt = 0; attempt < 3; attempt++)
+        try
         {
-            try
-            {
-                var response = await CheckinHub.Core.Net.HttpUtil.PostJsonAsync(url, body, headers, ct).ConfigureAwait(false);
-                if (response.HttpOk && response.Json != null)
-                    return (response, string.Empty, response.StatusCode);
-                lastStatus = response.StatusCode;
-                lastError = $"HTTP {response.StatusCode}";
-                // 4xx（尤其 403/429）是拒绝访问/限流信号，继续重试只会加重风控，立即交回上层说明原因。
-                if (response.StatusCode is >= 400 and < 500)
-                    return (null, lastError, lastStatus);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastError = ex.Message;
-            }
-
-            if (attempt < 2)
-                await Task.Delay(800 * (attempt + 1), ct).ConfigureAwait(false);
+            var response = await CheckinHub.Core.Net.HttpUtil.PostJsonAsync(url, body, headers, ct).ConfigureAwait(false);
+            if (response.HttpOk && response.Json != null)
+                return (response, string.Empty, response.StatusCode);
+            return (null, $"HTTP {response.StatusCode}", response.StatusCode);
         }
-        return (null, lastError, lastStatus);
-    }
-
-    private static async Task<CheckinHub.Core.Net.ApiResponse?> RetryRateLimitAsync(
-        string url, Dictionary<string, string> headers, GachaClientResult result, CancellationToken ct)
-    {
-        for (var attempt = 0; attempt < 2; attempt++)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            await Task.Delay(3000, ct).ConfigureAwait(false);
-            try
-            {
-                var response = await CheckinHub.Core.Net.HttpUtil.GetAsync(url, headers, ct).ConfigureAwait(false);
-                if (response.RetCode == 0)
-                    return response;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
-            {
-                // 继续重试
-            }
+            throw;
         }
-        return null;
+        catch (Exception ex)
+        {
+            return (null, ex.Message, 0);
+        }
     }
 
     private static string Str(JsonNode? node)

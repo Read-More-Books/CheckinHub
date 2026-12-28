@@ -321,6 +321,23 @@ public sealed class GachaStoredData
 
     /// <summary>上次拉取是否完整走完所有卡池（而非中途过期/断网/限频）。不完整时下次忽略增量边界、重新全量补齐。</summary>
     public bool Complete { get; set; }
+
+    /// <summary>达到单次请求上限时的断点；只保存池序号、页码与官方分页游标，不保存 authkey、URL 或 Cookie。成功后清空。</summary>
+    public GachaSyncCursor? NextCursor { get; set; }
+}
+
+/// <summary>可恢复的批量读取进度。它只是分页位置，不是平台授权。</summary>
+public sealed class GachaSyncCursor
+{
+    public string GameKey { get; set; } = string.Empty;
+
+    public string Uid { get; set; } = string.Empty;
+
+    public int PoolIndex { get; set; }
+
+    public int Page { get; set; } = 1;
+
+    public string EndId { get; set; } = "0";
 }
 
 public sealed class GachaFetchResult

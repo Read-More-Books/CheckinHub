@@ -886,13 +886,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     {
         await EnsureCookieAsync(account, cancellationToken);
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = EnsureDeviceFp(account);
+        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
 
         var (retcode, message, roles) = await GetRolesAsync(account.Secret("cookie"), null, deviceId, deviceFp, cancellationToken);
         if (retcode != 0)
-            return SessionCheck.Fail(IsAuthError(retcode)
-                ? "登录状态已过期，需要重新登录"
-                : $"登录态校验失败：{message}（{retcode}）");
+        {
+            if (RefreshHealthLedger.ClassifyMessage($"{message} retcode {retcode}") == RefreshFailureKind.PlatformVerificationOrRateLimit)
+                return SessionCheck.Fail($"平台要求安全验证或频率限制（retcode {retcode}）。登录凭据不一定失效，无需反复重新登录；自动任务已暂停，请按官方提示人工处理后再手动重试。", RefreshFailureKind.PlatformVerificationOrRateLimit);
+            if (IsAuthError(retcode))
+                return SessionCheck.Fail("登录状态已过期，需要重新登录", RefreshFailureKind.LoginExpired);
+            return SessionCheck.Fail($"登录态校验失败：{message}（{retcode}）", RefreshFailureKind.Other);
+        }
 
         if (roles.Count == 0)
             return SessionCheck.Ok(account.DisplayName, account.Identity, account.Roles);
@@ -940,13 +944,19 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         }
 
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = EnsureDeviceFp(account);
+        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
 
         var (retcode, message, freshRoles) = await GetRolesAsync(cookie, null, deviceId, deviceFp, cancellationToken);
         if (retcode != 0)
         {
-            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false,
-                IsAuthError(retcode) ? "登录状态已过期，需要重新登录" : $"查询角色失败：{message}（{retcode}）"));
+            var kind = RefreshHealthLedger.ClassifyMessage($"{message} retcode {retcode}");
+            if (IsAuthError(retcode)) kind = RefreshFailureKind.LoginExpired;
+            var failureMessage = kind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                ? $"未完成 · 平台安全验证或频率限制：查询角色时被拦截（retcode {retcode}），登录凭据不一定失效。自动任务已停止，请按官方提示人工处理后再手动重试。"
+                : kind == RefreshFailureKind.LoginExpired
+                    ? "登录状态已过期，需要重新登录"
+                    : $"查询角色失败：{message}（{retcode}）";
+            outcomes.Add(Outcome(account, "游戏签到", string.Empty, string.Empty, false, false, failureMessage, failureKind: kind, needsVerification: kind == RefreshFailureKind.PlatformVerificationOrRateLimit));
             return outcomes;
         }
 
@@ -997,6 +1007,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
         // 第一步：米游社社区签到（每个已选游戏的社区版块各一次）
         var verificationBlocked = false;
+        var authBlocked = false;
         var writeRequests = 0;
         var bbsGames = selectedGames.Where(g => !string.IsNullOrEmpty(g.BbsId)).ToList();
         if (bbsGames.Count > 0)
@@ -1069,6 +1080,15 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         // 第二步：游戏签到福利
         foreach (var role in selectedFresh)
         {
+            if (verificationBlocked || authBlocked)
+            {
+                outcomes.Add(Outcome(account, "游戏签到", role.GameName, role.Nickname, false, false,
+                    verificationBlocked
+                        ? "未完成 · 未自动尝试：本账号前面的请求已触发平台安全验证或频率限制，为避免继续请求加重风控，本次未再请求此角色。请按官方提示人工处理后再手动重试。"
+                        : "未完成 · 未自动尝试：本账号登录已失效，继续请求其他角色也会失败，本次已停止。请重新登录后再手动重试。",
+                    failureKind: verificationBlocked ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.LoginExpired));
+                continue;
+            }
             var game = Games.FirstOrDefault(g => g.Biz == role.GameBiz);
             if (game == null)
             {
@@ -1091,19 +1111,23 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
             if (info.RetCode != 0)
             {
-                if (info.RetCode is 1034 or 10035)
+                var infoKind = RefreshHealthLedger.ClassifyMessage($"{info.Message} retcode {info.RetCode}");
+                if (infoKind == RefreshFailureKind.PlatformVerificationOrRateLimit)
                 {
                     verificationBlocked = true;
                     outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                        $"未完成 · 需要安全验证：查询游戏签到状态时被拦截（retcode {info.RetCode}），无法确认今日状态。请先在米游社 App 完成验证，再回来刷新或手动签到。",
-                        needsVerification: true));
+                        $"未完成 · 需要安全验证或受限：查询游戏签到状态时被拦截（retcode {info.RetCode}），无法确认今日状态。自动任务已停止，请按官方提示人工处理后再回来刷新或手动签到。",
+                        needsVerification: true, failureKind: infoKind));
                 }
                 else
                 {
+                    if (IsAuthError(info.RetCode))
+                        authBlocked = true;
                     outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
                         IsAuthError(info.RetCode)
                             ? "未完成 · 登录状态已过期，需要重新登录"
-                            : $"未完成 · 查询签到状态失败：{Describe(info)}"));
+                            : $"未完成 · 查询签到状态失败：{Describe(info)}",
+                        failureKind: IsAuthError(info.RetCode) ? RefreshFailureKind.LoginExpired : infoKind));
                 }
                 continue;
             }
@@ -1133,10 +1157,13 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 continue;
             }
 
-            if (verificationBlocked)
+            if (verificationBlocked || authBlocked)
             {
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    "未完成 · 未自动尝试：本账号前面的步骤已要求安全验证，本次未再提交游戏签到。请先在米游社 App 完成验证并手动签到。"));
+                    verificationBlocked
+                        ? "未完成 · 未自动尝试：本账号前面的步骤已要求安全验证，本次未再提交游戏签到。请先在米游社 App 完成验证并手动签到。"
+                        : "未完成 · 未自动尝试：本账号登录已失效，本次未再提交游戏签到。请重新登录后再手动重试。",
+                    failureKind: verificationBlocked ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.LoginExpired));
                 continue;
             }
 
@@ -1198,8 +1225,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             }
             else if (IsAuthError(sign.RetCode))
             {
+                authBlocked = true;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    "未完成 · 登录状态已过期，需要重新登录后再签到"));
+                    "未完成 · 登录状态已过期，需要重新登录后再签到", failureKind: RefreshFailureKind.LoginExpired));
             }
             else if (sign.Json?["data"]?["gt"] != null || sign.Json?["data"]?["challenge"] != null)
             {
@@ -1208,12 +1236,12 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                     "未完成 · 需要安全验证：服务端返回了验证码/风控挑战，本次没有签到成功。请先在米游社 App 完成验证并手动签到。",
                     needsVerification: true));
             }
-            else if (sign.RetCode is 1034 or 10035)
+            else if (RefreshHealthLedger.ClassifyMessage($"{sign.Message} retcode {sign.RetCode}") == RefreshFailureKind.PlatformVerificationOrRateLimit)
             {
                 verificationBlocked = true;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    $"未完成 · 需要安全验证：米游社拦截了本次游戏签到（retcode {sign.RetCode}）。请先在米游社 App 完成验证并手动签到。",
-                    needsVerification: true));
+                    $"未完成 · 需要安全验证或受限：米游社拦截了本次游戏签到（retcode {sign.RetCode}）。自动任务已停止，请按官方提示人工处理并手动签到，不要连续重试。",
+                    needsVerification: true, failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit));
             }
             else
             {
@@ -3761,7 +3789,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
         bool success, bool already, string message, string rewards = "", string progress = "",
-        bool needsVerification = false, bool rewardIsCalendar = false) => new()
+        bool needsVerification = false, bool rewardIsCalendar = false, RefreshFailureKind failureKind = RefreshFailureKind.None) => new()
     {
         AccountId = account.Id,
         Community = Community,
@@ -3771,8 +3799,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         Role = role,
         Success = success,
         AlreadySigned = already,
-        RequiresVerification = !success && needsVerification,
+        RequiresVerification = !success && (needsVerification || failureKind == RefreshFailureKind.PlatformVerificationOrRateLimit),
         UpstreamVerificationBlocked = !success && message.StartsWith("未完成 · 未自动尝试：", StringComparison.Ordinal),
+        FailureKind = success ? RefreshFailureKind.None : failureKind != RefreshFailureKind.None ? failureKind : RefreshHealthLedger.ClassifyMessage(message),
         Message = message,
         Rewards = rewards,
         RewardIsCalendar = rewardIsCalendar,
@@ -4125,14 +4154,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     }
 
     /// <summary>
-    /// 参考 Miao-Yunzai / Starward / xiaoyao-cvs-plugin：便笺前先用服务端下发的设备指纹，
-    /// 每个账号持久化一次，减少因设备指纹异常触发的 1034/10035。
+    /// 账号的权威设备指纹只解析一次，之后校验、签到、便笺、战绩、Cookie 换取全部复用同一值：
+    /// 已有指纹（无论历史本地生成还是服务端下发）原样沿用，绝不因场景切换而覆盖或轮换；
+    /// 只有全新账号尚无指纹时才向官方指纹接口申请一次，失败才本地生成。这样避免旧版在便笺路径
+    /// 把本地指纹替换成服务端指纹，导致同一账号前后的 device_fp 不一致。
+    /// 设备指纹来源仅记录在 Meta["deviceFpServer"]，便于审计，不参与选择逻辑。
     /// </summary>
     private async Task<string> EnsureServerDeviceFpAsync(
         AccountRecord account, string deviceId, CancellationToken cancellationToken)
     {
         var existing = account.MetaValue("deviceFp");
-        if (!string.IsNullOrWhiteSpace(existing) && account.MetaValue("deviceFpServer") == "1")
+        if (!string.IsNullOrWhiteSpace(existing))
             return existing;
 
         try
@@ -4179,7 +4211,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     {
         var cookie = account.Secret("cookie");
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = EnsureDeviceFp(account);
         if (string.IsNullOrEmpty(cookie))
             return;
 
@@ -4189,6 +4220,8 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         var stoken = Pick(dict, "stoken_v2", "stoken");
         if (string.IsNullOrEmpty(stoken) || (!string.IsNullOrEmpty(cookieToken) && !string.IsNullOrEmpty(ltoken)))
             return;
+
+        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
 
         var candidates = new List<string>();
         foreach (var value in new[]

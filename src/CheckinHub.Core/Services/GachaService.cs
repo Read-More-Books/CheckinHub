@@ -57,14 +57,47 @@ public sealed class GachaService
             : new HashSet<string>();
 
         progress?.Report("正在向官方记录接口查询，请保持网络畅通…");
-        var outcome = await _client.FetchAsync(gameKey, link, existingIds, cancellationToken, progress).ConfigureAwait(false);
+        // 只有上次因单次请求预算暂停且留下断点时才续读；其他不完整（风控/断网/格式异常）下次从头全量补齐，不能用旧断点跳过缺口。
+        var resumeCursor = existingLatest is { Complete: false, NextCursor: not null } ? existingLatest.NextCursor : null;
+        var outcome = await _client.FetchAsync(gameKey, link, existingIds, cancellationToken, progress, resumeCursor).ConfigureAwait(false);
         if (outcome.Records.Count == 0)
         {
-            return new GachaFetchResult
+            var completedFromCursor = false;
+            if (outcome.NextCursor != null && existingLatest != null && string.Equals(existingLatest.Uid, outcome.Uid, StringComparison.Ordinal))
+            {
+                existingLatest.NextCursor = outcome.NextCursor;
+                _store.Save(existingLatest);
+            }
+            else if (existingLatest is { Complete: false, NextCursor: not null })
+            {
+                if (outcome.State == GachaFetchState.Ok)
+                {
+                    // 官方从断点起已没有更多记录：不要留下一个永远读到空页的旧断点。
+                    existingLatest.NextCursor = null;
+                    existingLatest.Complete = true;
+                    existingLatest.UpdatedAt = DateTimeOffset.Now;
+                    _store.Save(existingLatest);
+                    completedFromCursor = true;
+                }
+                else if (outcome.State is GachaFetchState.Error or GachaFetchState.RateLimited or GachaFetchState.NetworkError or GachaFetchState.AuthKeyExpired)
+                {
+                    // 只有“达到请求预算”能留下断点。续读首请求即被限流/断网、或其它失败虽未带回记录，也必须丢弃旧断点，避免下次误以为从中间继续是完整同步。
+                    existingLatest.NextCursor = null;
+                    _store.Save(existingLatest);
+                }
+            }
+            var zeroResult = new GachaFetchResult
             {
                 State = outcome.State,
                 Message = outcome.Message,
             };
+            if (completedFromCursor && existingLatest != null)
+            {
+                zeroResult.TotalCount = existingLatest.Records.Count;
+                zeroResult.Summary = GachaAnalyzer.BuildSummary(gameKey, existingLatest);
+                zeroResult.Message = $"读取完成：新增 0 条，共 {existingLatest.Records.Count} 条";
+            }
+            return zeroResult;
         }
 
         var uid = outcome.Uid;
@@ -80,6 +113,7 @@ public sealed class GachaService
             : MergeMiHoYo(stored.Records, outcome.Records);
         stored.UpdatedAt = DateTimeOffset.Now;
         stored.Complete = outcome.State == GachaFetchState.Ok;
+        stored.NextCursor = outcome.State == GachaFetchState.Error ? outcome.NextCursor : null;
         _store.Save(stored);
 
         var added = Math.Max(0, stored.Records.Count - before);

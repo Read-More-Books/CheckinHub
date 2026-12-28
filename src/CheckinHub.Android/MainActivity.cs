@@ -42,6 +42,10 @@ public enum SessionPhase
     Expired,
     Failed,
     Checking,
+    /// <summary>凭据仍可能有效，但平台风控/限流暂停了自动请求；不等同于登录过期。</summary>
+    PlatformLimited,
+    /// <summary>用户告知今天已在官方 App 手动完成；只是本地日期标记，不是服务端确认。</summary>
+    ManualCompleted,
 }
 
 public sealed record SessionState(SessionPhase Phase, string Text);
@@ -374,9 +378,10 @@ public partial class MainActivity : Activity
         }
 
         // 启动时的网络工作分两类且范围明确：
-        // 1) 只有用户显式开启了启动自动签到，才校验将被签到的已选账号；完成/冷却账号不请求。
+        // 1) 只有用户显式开启了启动自动签到，才直接对该账号执行一次签到业务；不再先单独校验登录态，
+        //    避免同一账号一次启动发两轮请求。今日已完成、手动标记完成、冷却中的账号在 RunCheckinAsync 中零请求跳过。
         // 2) 资源刷新只针对当前可见页面与已勾选角色；没有可见数据面板的页面不发资源请求。
-        // 默认不自动签到的普通启动只做 2)，不再全量 ValidateAll，也不刷新任何战绩；
+        // 默认不自动签到的普通启动只做 2)，不启动全量校验，也不刷新任何战绩；
         // 且「打开 App 自动刷新」默认关闭，因此默认冷启动只读本地缓存，不校验登录态、不请求任何游戏平台接口。
         var autoSigninOn = _profile.Settings.AutoCheckinOnStartup;
         var snapshot = _todayCheckins.LoadToday();
@@ -391,36 +396,9 @@ public partial class MainActivity : Activity
 
         if (autoSigninOn && dueCandidates.Count > 0)
         {
-            SetStatus("正在恢复上次的登录状态…");
+            SetStatus("正在执行启动自动签到（直接签到，不预先探测登录态）…");
             UpdateStatusBar();
-            await ValidateAccountsAsync(dueCandidates, silent: true);
-            if (_validationNotice is "timeout" or "offline")
-            {
-                SetStatus(_validationNotice == "offline"
-                    ? "当前离线 · 已显示本地数据，已跳过自动签到"
-                    : "校验超时 · 当前显示上次缓存状态，已跳过自动签到");
-                UpdateStatusBar();
-                return;
-            }
-
-            var refreshed = _todayCheckins.LoadToday();
-            var due = dueCandidates
-                .Where(account => !IsAccountCompletedToday(account, refreshed))
-                .Where(account => !_refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now))
-                .ToList();
-            if (due.Count > 0)
-            {
-                await RunCheckinAsync(due, "启动自动签到", null);
-            }
-            else
-            {
-                var waiting = dueCandidates.Count(account => _refreshHealth.IsCoolingDown(account.Id, DateTimeOffset.Now));
-                SetStatus(waiting > 0
-                    ? $"自动签到已跳过：{waiting} 个账号处于平台验证或登录失效冷却，请手动处理"
-                    : $"今日签到已完成 · {DateTime.Now:HH:mm}");
-                UpdateStatusBar();
-                RenderPage();
-            }
+            await RunCheckinAsync(dueCandidates, "启动自动签到", null);
         }
         else if (autoSigninOn)
         {

@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.5.01（versionCode 42）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.5.01) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.5.01)。
+> **当前正式版 v3.6（versionCode 43）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6)。
 >
-> **v3.5.01 是小改／修订（+0.01，versionCode 41→42）。** 修正深渊与战绩卡片中游戏标题、账号行、「上次读取」及异常行与 48dp 图标不在同一文字列的问题；「打开 App 自动刷新」默认改为关闭，普通冷启动只显示上次读取的本地缓存，不校验登录态、不请求游戏平台。此前显式开启的用户保持不变，仍在 设置 → 刷新 中可控。v3.5 的米游社账号密码登录、风控提示「知道了 / 今天已手动签到」、缓存与阈值、鸣潮与微信修复全部保留。正式包 CheckinHub-3.5.01.apk：25,289,950 bytes，SHA-256 ad82fe7ff9f90aeefcdb6f5838bfc4e20ab1b0c1b99e679431b52a7f39df2f01。无真机/真实账号验收，详见 [v3.5.01 发布说明](docs/release-notes-3.5.01.md)。
+> **v3.6 是中改／功能迭代（+0.1，versionCode 42→43）。** 自动签到不再先校验登录；同账号校验、签到、资源、战绩和后台提醒互斥；风控、限流、登录失效、网络错误分开处理，风控只请求一次就停、不误报掉登录、不自动重试、不继续后续角色或卡池；冷启动本地优先显示上次确认在线时间，风控可直接点「今天已手动签到，不再提示」；抽卡放慢到页间 1 秒／池间 1.5 秒并设单次 100 次请求预算，可保留非敏感断点稍后续读；米游社已有设备指纹跨场景沿用不轮换。正式包 CheckinHub-3.6.apk：25,314,526 bytes，SHA-256 2761ed62c2af3f876add74a6bb56e5e071cf843adc750d99f7fd52dfe6b0e6ce。无真机/真实账号验收，详见 [v3.6 发布说明](docs/release-notes-3.6.md)。
 
 
 

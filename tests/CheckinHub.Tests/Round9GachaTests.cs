@@ -382,7 +382,7 @@ internal static class Round9GachaTests
             Contains(hsrProtocol, "/common/hkrpg_gacha_record/api/getGachaLog", "official HSR normal record endpoint");
             Contains(hsrProtocol, "/common/hkrpg_gacha_record/api/getLdGachaLog", "official HSR collaboration record endpoint");
             Contains(client, "https://public-operation-nap.mihoyo.com/common/gacha_record/api/getGachaLog", "official ZZZ record endpoint");
-            Contains(client, "await Task.Delay(350, ct)", "page pacing exists");
+            Contains(client, "await Task.Delay(_policy.PageSpacingMs, ct)", "configurable page pacing exists");
             Contains(client, "gacha_type={Uri.EscapeDataString(pool.PoolType)}&page={page}&size={PageSize}", "caller enumerates verified pool codes itself");
             Contains(service, "existingLatest?.Complete == true", "partial past sync cannot hide older gaps");
             Contains(service, "stored.Complete = outcome.State == GachaFetchState.Ok;", "completion only after clean full pass");

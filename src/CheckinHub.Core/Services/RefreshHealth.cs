@@ -112,10 +112,12 @@ public sealed class RefreshHealthLedger
     {
         var text = (raw ?? string.Empty).Trim();
         if (text.Length == 0) return RefreshFailureKind.Other;
-        if (ContainsAny(text, "登录状态已过期", "登录已过期", "登录已失效", "请重新登录", "需要重新登录", "缺少库街区 Token", "token 过期", "token过期", "Cookie 过期", "cookie 已失效", "未授权", "Unauthorized", "HTTP 401"))
-            return RefreshFailureKind.LoginExpired;
-        if (ContainsAny(text, "安全验证", "人机验证", "极验", "滑块验证", "需要验证", "风控", "频率限制", "访问频繁", "操作频繁", "请求过于频繁", "请求频繁", "限流", "rate limit", "too many requests", "HTTP 429", "retcode 1034", "retcode 10035", "retcode 5003", "retcode 10041"))
+        // 风控/限流必须先判：平台可能在挑战提示里写「请稍后重试」甚至「重新登录」，
+        // 但这不是凭据失效，不能据此引导用户反复重新登录。
+        if (ContainsAny(text, "安全验证", "人机验证", "极验", "滑块验证", "验证码", "风控", "频率限制", "访问频繁", "操作频繁", "请求过于频繁", "请求频繁", "请求过多", "请求过多", "访问受限", "暂时限制", "被限流", "限流", "拒绝访问", "captcha", "geetest", "rate limit", "too many requests", "http 403", "http 429", "retcode 1034", "retcode 10035", "retcode 5003", "retcode 10041", "retcode -110", "retcode 429"))
             return RefreshFailureKind.PlatformVerificationOrRateLimit;
+        if (ContainsAny(text, "登录状态已过期", "登录已过期", "登录已失效", "请重新登录", "需要重新登录", "缺少库街区 Token", "token 过期", "token过期", "token 已失效", "token已失效", "cookie 已失效", "cookie已失效", "cookie_token 已失效", "凭证已失效", "凭据已失效", "授权已失效", "Cookie 过期", "未授权", "Unauthorized", "HTTP 401", "code 220", "（220）", "873"))
+            return RefreshFailureKind.LoginExpired;
         if (ContainsAny(text, "网络", "连接", "超时", "断网", "离线", "无法访问", "暂时不可用", "timed out", "timeout", "socket", "DNS", "refused", "unreachable", "host not found", "SSL", "TLS", "EOF", "network"))
             return RefreshFailureKind.Network;
         return RefreshFailureKind.Other;
@@ -236,7 +238,8 @@ public sealed class RefreshHealthLedger
         }
     }
 
-    public void RecordValidation(string accountId, bool valid, bool expired, string? message, DateTimeOffset now)
+    public void RecordValidation(string accountId, bool valid, bool expired, string? message, DateTimeOffset now,
+        RefreshFailureKind kind = RefreshFailureKind.None)
     {
         if (valid)
         {
@@ -244,8 +247,10 @@ public sealed class RefreshHealthLedger
             ClearIfStage(accountId, "登录状态", now);
             return;
         }
-        var kind = expired ? RefreshFailureKind.LoginExpired : ClassifyMessage(message);
-        MarkFailure(accountId, "登录状态", kind, message ?? "登录状态校验失败", now);
+        var resolved = kind != RefreshFailureKind.None
+            ? kind
+            : expired ? RefreshFailureKind.LoginExpired : ClassifyMessage(message);
+        MarkFailure(accountId, "登录状态", resolved, message ?? "登录状态校验失败", now);
     }
 
     public void RecordCheckin(string accountId, IReadOnlyList<CheckinOutcome> outcomes, DateTimeOffset now)
@@ -270,14 +275,17 @@ public sealed class RefreshHealthLedger
             }
             return;
         }
-        var risk = failures.Where(o => o.RequiresVerification || o.UpstreamVerificationBlocked).ToList();
+        var risk = failures.Where(o => o.FailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                                       || o.RequiresVerification || o.UpstreamVerificationBlocked
+                                       || (o.FailureKind == RefreshFailureKind.None && ClassifyMessage(o.Message) == RefreshFailureKind.PlatformVerificationOrRateLimit)).ToList();
         if (risk.Count > 0)
         {
             MarkFailure(accountId, "签到", RefreshFailureKind.PlatformVerificationOrRateLimit, risk[0].Message, now);
             return;
         }
-        var kind = Worst(failures.Select(o => ClassifyMessage(o.Message)));
-        MarkFailure(accountId, "签到", kind, failures.First(o => ClassifyMessage(o.Message) == kind).Message, now);
+        RefreshFailureKind KindOf(CheckinOutcome o) => o.FailureKind != RefreshFailureKind.None ? o.FailureKind : ClassifyMessage(o.Message);
+        var kind = Worst(failures.Select(KindOf));
+        MarkFailure(accountId, "签到", kind, failures.First(o => KindOf(o) == kind).Message, now);
     }
 }
 

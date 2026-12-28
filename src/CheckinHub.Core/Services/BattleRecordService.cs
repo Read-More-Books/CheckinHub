@@ -63,6 +63,8 @@ public sealed class BattleRecordService
         if (adapter is not IBattleRecordProvider provider)
             return Array.Empty<BattleRecordSnapshot>();
 
+        // 战绩与签到/校验/资源查询互斥，避免同账号并行访问平台。
+        using var accountGate = await AccountOperationGate.EnterAsync(account.Id, cancellationToken).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AccountTimeout);
         try

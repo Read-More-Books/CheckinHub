@@ -477,6 +477,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
 
         // 非 873 的失败（HTTP 5xx / 接口报错等）不能当成「登录已过期」，抛出具体步骤/返回码，
         // 由界面标成校验失败并保留原因，方便直接看到卡在哪一步。
+        if (IsRiskRoot(rolesRoot))
+            return SessionCheck.Fail("平台安全验证或频率限制：网易大神暂时限制了本次请求，登录凭据不一定失效。自动任务已暂停，请按官方提示人工处理后再手动重试。", RefreshFailureKind.PlatformVerificationOrRateLimit);
         throw new InvalidOperationException("网易大神登录态校验失败：" + StepFailure("校验大神登录态", rolesResp, rolesRoot));
     }
 
@@ -614,7 +616,14 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
 
         try
         {
-            outcomes.Add(await VipSignAsync(session, ct).ConfigureAwait(false));
+            var vipOutcome = await VipSignAsync(session, ct).ConfigureAwait(false);
+            outcomes.Add(vipOutcome);
+            if (IsTerminalFailure(vipOutcome.FailureKind))
+            {
+                // 通宝签到已遇到风控/限流或会话失效：不再发给阴阳师福利的任何请求。
+                account.Secrets["cookies"] = CookieHeader(cookies);
+                return outcomes;
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -683,15 +692,15 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         var (infoResp, infoRoot) = await infoTask.ConfigureAwait(false);
         var infoCode = NodeStr(infoRoot, "code");
         if (infoRoot == null)
-            return Fail(account, $"网易大神签到失败：{StepFailure("校验大神登录态", infoResp, infoRoot)}");
+            return Fail(account, $"网易大神签到失败：{StepFailure("校验大神登录态", infoResp, infoRoot)}", infoResp.StatusCode == 429 || infoResp.StatusCode == 403 ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.Network);
         if (infoCode.Length > 0 && infoCode != "200")
-            return Fail(account, "网易大神签到失败：" + StepFailure("校验大神登录态", infoResp, infoRoot));
+            return Fail(account, "网易大神签到失败：" + StepFailure("校验大神登录态", infoResp, infoRoot), IsRiskRoot(infoRoot, infoResp.StatusCode) ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None);
 
         var (signResp, signRoot) = await signTask.ConfigureAwait(false);
         var signResult = signRoot?["result"] as JsonObject;
         if (signResult == null)
         {
-            return Fail(account, $"网易大神签到失败：{StepFailure("查询大神通宝签到状态", signResp, signRoot)}");
+            return Fail(account, $"网易大神签到失败：{StepFailure("查询大神通宝签到状态", signResp, signRoot)}", IsRiskRoot(signRoot, signResp.StatusCode) ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None);
         }
 
         var todaySigned = NodeStr(signResult, "todaySignIned") is "true" or "True";
@@ -718,7 +727,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         if (grantError.Contains("已签到") || grantError.Contains("已领取") || grantError.Contains("重复"))
             return Outcome(account, true, already: true, grantError);
 
-        return Fail(account, "网易大神签到失败：" + StepFailure("领取大神通宝", grantResp, grantRoot));
+        return Fail(account, "网易大神签到失败：" + StepFailure("领取大神通宝", grantResp, grantRoot), IsRiskRoot(grantRoot, grantResp.StatusCode) ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None);
     }
 
     /// <summary>
@@ -735,8 +744,9 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         var rolesCode = NodeStr(rolesRoot, "code");
         if (rolesRoot == null || (rolesCode.Length > 0 && rolesCode != "200"))
         {
-            results.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false,
-                "网易大神阴阳师福利签到失败：" + StepFailure("读取阴阳师绑定角色", rolesResp, rolesRoot)));
+                results.Add(WelfareOutcome(account, "阴阳师", string.Empty, false, false,
+                    "网易大神阴阳师福利签到失败：" + StepFailure("读取阴阳师绑定角色", rolesResp, rolesRoot),
+                    failureKind: IsRiskRoot(rolesRoot, rolesResp.StatusCode) ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None));
             return results;
         }
 
@@ -770,8 +780,10 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
             var bagCode = NodeStr(bagRoot, "code");
             if (bagRoot == null || (bagCode.Length > 0 && bagCode != "200"))
             {
+                var bagKind = IsRiskRoot(bagRoot, bagResp.StatusCode) ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None;
                 results.Add(WelfareOutcome(account, game, nick, false, false,
-                    "网易大神阴阳师福利签到失败：" + StepFailure("拉取阴阳师福利列表", bagResp, bagRoot)));
+                    "网易大神阴阳师福利签到失败：" + StepFailure("拉取阴阳师福利列表", bagResp, bagRoot), failureKind: bagKind));
+                if (IsTerminalFailure(bagKind)) return results;
                 continue;
             }
 
@@ -797,6 +809,7 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
             var alreadyTitles = new List<string>();
             var inGameTitles = new List<string>();
             var stopReward = false;
+            var rewardRisk = false;
             for (var offset = 0; offset < eligible.Count && !stopReward; offset += WelfareClaimConcurrency)
             {
                 var chunk = eligible.Skip(offset).Take(WelfareClaimConcurrency).ToList();
@@ -830,6 +843,12 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                     {
                         failures.Add($"步骤「领取阴阳师福利「{item.Title}」」返回 code={(item.Code.Length > 0 ? item.Code : $"HTTP {item.StatusCode}")}："
                                      + (item.Root == null ? $"HTTP {item.StatusCode}" : DescribeVipError(item.Root)));
+                        if (IsRiskRoot(item.Root, item.StatusCode))
+                        {
+                            rewardRisk = true;
+                            stopReward = true;
+                            break;
+                        }
                         if (item.Code.Length > 0 && StopRewardCodes.Contains(item.Code))
                         {
                             stopReward = true;
@@ -870,7 +889,9 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
                     ? $"{alreadyTitles.Count} 项此前已领取，"
                     : string.Empty;
                 results.Add(WelfareOutcome(account, game, nick, false, false,
-                    $"领取阴阳师福利：{claimedNote}{alreadyNote}{failures.Count} 项失败：{string.Join("；", failures)}"));
+                    $"领取阴阳师福利：{claimedNote}{alreadyNote}{failures.Count} 项失败：{string.Join("；", failures)}"
+                    + (rewardRisk ? "。平台已触发安全验证或频率限制，剩余奖励已停止领取，请人工处理后再手动重试" : string.Empty),
+                    rewards: string.Empty, failureKind: rewardRisk ? RefreshFailureKind.PlatformVerificationOrRateLimit : RefreshFailureKind.None));
             }
         }
 
@@ -1279,6 +1300,8 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
         WebSession session, string url, string json, string stepName, CancellationToken ct)
     {
         var first = await WebPostAsync(session, url, json, stepName, ct).ConfigureAwait(false);
+        if (IsRiskRoot(first.Root, first.Response.StatusCode))
+            return first;
         if (!IsSessionExpired(first.Root))
             return first;
         if (!await RefreshWebSessionOnceAsync(session, ct).ConfigureAwait(false))
@@ -1288,6 +1311,19 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
 
     private static bool IsSessionExpired(JsonNode? root)
         => NodeStr(root, "code") is "873" or "873.0";
+
+    /// <summary>网易大神网页接口的风控/限流信号；必须在 873 会话刷新之前判断，避免把风控当过期反复换取会话。</summary>
+    private static bool IsRiskRoot(JsonObject? root, int statusCode = 0)
+    {
+        if (statusCode is 403 or 429) return true;
+        var code = NodeStr(root, "code");
+        if (code is "403" or "429" or ".403" or "403.0" or "429.0" or "1034" or "10035" or "5003" or "10041" or "-110") return true;
+        var message = FirstNonEmpty(NodeStr(root, "errmsg"), NodeStr(root, "message"), NodeStr(root, "msg"));
+        return RefreshHealthLedger.ClassifyMessage(message + " " + (statusCode > 0 ? "HTTP " + statusCode : string.Empty)) == RefreshFailureKind.PlatformVerificationOrRateLimit;
+    }
+
+    private static bool IsTerminalFailure(RefreshFailureKind kind)
+        => kind is RefreshFailureKind.PlatformVerificationOrRateLimit or RefreshFailureKind.LoginExpired;
 
     private static bool IsTrue(JsonNode? node)
     {
@@ -1368,26 +1404,33 @@ public sealed class NeteaseAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGam
 
     private static CheckinOutcome Outcome(AccountRecord account, bool success, bool already, string message,
         string step = "大神每日签到", string game = "网易大神", string role = "",
-        string rewards = "", string progress = "") => new()
+        string rewards = "", string progress = "", RefreshFailureKind failureKind = RefreshFailureKind.None)
     {
-        AccountId = account.Id,
-        Community = Community.Netease,
-        AccountName = account.DisplayName,
-        Step = step,
-        Game = game,
-        Role = role,
-        Success = success,
-        AlreadySigned = already,
-        Message = message,
-        Rewards = rewards,
-        Progress = progress,
-    };
+        var kind = success ? RefreshFailureKind.None : failureKind != RefreshFailureKind.None ? failureKind : RefreshHealthLedger.ClassifyMessage(message);
+        if (!success && kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+        return new()
+        {
+            AccountId = account.Id,
+            Community = Community.Netease,
+            AccountName = account.DisplayName,
+            Step = step,
+            Game = game,
+            Role = role,
+            Success = success,
+            AlreadySigned = already,
+            RequiresVerification = !success && kind == RefreshFailureKind.PlatformVerificationOrRateLimit,
+            FailureKind = kind,
+            Message = message,
+            Rewards = rewards,
+            Progress = progress,
+        };
+    }
 
     private static CheckinOutcome WelfareOutcome(AccountRecord account, string game, string role,
-        bool success, bool already, string message, string rewards = "")
-        => Outcome(account, success, already, message, "阴阳师福利签到", game, role, rewards);
+        bool success, bool already, string message, string rewards = "", RefreshFailureKind failureKind = RefreshFailureKind.None)
+        => Outcome(account, success, already, message, "阴阳师福利签到", game, role, rewards, failureKind: failureKind);
 
-    private static CheckinOutcome Fail(AccountRecord account, string message) => Outcome(account, false, false, message);
+    private static CheckinOutcome Fail(AccountRecord account, string message, RefreshFailureKind failureKind = RefreshFailureKind.None) => Outcome(account, false, false, message, failureKind: failureKind);
 
     // ---------------- 登录接口解析 ----------------
 

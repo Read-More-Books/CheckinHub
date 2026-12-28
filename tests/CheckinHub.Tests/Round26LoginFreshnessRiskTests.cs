@@ -249,7 +249,8 @@ internal static class Round26LoginFreshnessRiskTests
             }
             var client = Source("src/CheckinHub.Core/Services/GachaClient.cs");
             Has(client, "statusCode is 403 or 429", "403/429 branch exists");
-            Has(client, "if (response.StatusCode is >= 400 and < 500)", "4xx not retried");
+            Has(client, "private static async Task<(CheckinHub.Core.Net.ApiResponse? Response, string Error, int StatusCode)> PostOnceAsync(", "gacha transport performs a single request, no status-based retry loop");
+            HasNot(client, "RetryRateLimitAsync", "rate-limit auto retry removed");
             Has(client, "[\"Origin\"] = \"https://aki-gm-resources.aki-game.com\"", "same-origin header sent like official page");
             HasNot(client, "KuroGameBox/3.5.0", "no app-box UA for browser endpoint");
             var cfgSrc = Source("src/CheckinHub.Core/Services/WuwaCloud.cs");

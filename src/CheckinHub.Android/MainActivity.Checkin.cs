@@ -48,8 +48,33 @@ public partial class MainActivity
             return new SensorStateForSession(SessionPhase.Checking, "签到中…");
         if (_sessionState.TryGetValue(account.Id, out var state))
             return new SensorStateForSession(state.Phase, state.Text);
-        return new SensorStateForSession(SessionPhase.Unknown, "待校验");
+        // 本地优先：冷启动不探测登录态。先显示今天的手动完成标记，再显示上次真实成功确认的时间与已知暂停状态。
+        var today = _todayCheckins.LoadToday();
+        if (today.TryGetValue(account.Id, out var record)
+            && record.ManuallyCompletedAt.HasValue
+            && TodayCheckinStore.LocalDateKey(record.ManuallyCompletedAt) == TodayCheckinStore.LocalDateKey())
+            return new SensorStateForSession(SessionPhase.ManualCompleted, "今日已手动签到");
+        if (_refreshHealth != null && _refreshHealth.TryGet(account.Id, out var health))
+        {
+            var limited = health.LastFailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                          && health.CooldownUntil.HasValue && health.CooldownUntil.Value > DateTimeOffset.Now;
+            if (limited) return new SensorStateForSession(SessionPhase.PlatformLimited, "平台限制 · 自动任务已暂停");
+            if (health.LastSuccessAt.HasValue)
+                return new SensorStateForSession(SessionPhase.Unknown, $"上次确认在线 · {LastOnlineText(health.LastSuccessAt.Value)}");
+            if (health.LastFailureKind == RefreshFailureKind.LoginExpired)
+                return new SensorStateForSession(SessionPhase.Expired, "上次校验：登录已失效");
+        }
+        return new SensorStateForSession(SessionPhase.Unknown,
+            account.Secrets.Count > 0 ? "凭据已保存 · 尚未联网确认" : "待校验");
     }
+
+    private static string LastOnlineText(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTime.Today ? $"今天 {local:HH:mm}" : $"{local:MM-dd HH:mm}";
+    }
+
+    private static string OnlineLabel(DateTimeOffset now) => "在线 · " + LastOnlineText(now);
 
     private readonly record struct SensorStateForSession(SessionPhase Phase, string Text);
 
@@ -78,6 +103,7 @@ public partial class MainActivity
     {
         LoggedIn,
         Expired,
+        PlatformLimited,
         Failed,
         Timeout,
     }
@@ -156,6 +182,7 @@ public partial class MainActivity
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(globalToken, timeoutCts.Token);
         try
         {
+            using var accountGate = await AccountOperationGate.EnterAsync(account.Id, linked.Token);
             var validateTask = adapter.ValidateAsync(account, linked.Token);
             var delayTask = Task.Delay(Timeout.Infinite, linked.Token);
             var completed = await Task.WhenAny(validateTask, delayTask);
@@ -182,15 +209,28 @@ public partial class MainActivity
                     account.Roles = MergeRoles(account.Roles, check.Roles);
                     account.Meta.Remove("roleError");
                 }
-                SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                SetSession(account.Id, SessionPhase.LoggedIn, OnlineLabel(DateTimeOffset.Now));
                 RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, true, false, null, DateTimeOffset.Now));
                 return (ValidationOutcome.LoggedIn, "登录态校验");
             }
 
-            SetSession(account.Id, SessionPhase.Expired, "登录已过期");
+            var kind = check.FailureKind != RefreshFailureKind.None ? check.FailureKind : RefreshHealthLedger.ClassifyMessage(check.Message);
+            if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
             account.LastCheckinSummary = check.Message;
-            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, true, check.Message, DateTimeOffset.Now));
-            return (ValidationOutcome.Expired, "登录态校验");
+            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, kind == RefreshFailureKind.LoginExpired, check.Message, DateTimeOffset.Now, kind));
+            if (kind == RefreshFailureKind.PlatformVerificationOrRateLimit)
+            {
+                // 1034/10035/限流不是登录失效：保留登录凭据，只暂停自动请求并引导人工处理。
+                SetSession(account.Id, SessionPhase.PlatformLimited, "平台限制 · 自动任务已暂停");
+                return (ValidationOutcome.PlatformLimited, "平台风控/限流");
+            }
+            if (kind == RefreshFailureKind.LoginExpired)
+            {
+                SetSession(account.Id, SessionPhase.Expired, "登录已过期");
+                return (ValidationOutcome.Expired, "登录态校验");
+            }
+            SetSession(account.Id, SessionPhase.Failed, "校验失败");
+            return (ValidationOutcome.Failed, "登录态校验");
         }
         catch (OperationCanceledException) when (globalToken.IsCancellationRequested)
         {
@@ -204,9 +244,17 @@ public partial class MainActivity
         }
         catch (Exception ex)
         {
-            SetSession(account.Id, SessionPhase.Failed, "校验失败");
+            var kind = RefreshHealthLedger.ClassifyMessage(ex.Message);
+            if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
             account.LastCheckinSummary = ex.Message;
-            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, false, ex.Message, DateTimeOffset.Now));
+            RecordRefreshHealth(ledger => ledger.RecordValidation(account.Id, false, kind == RefreshFailureKind.LoginExpired, ex.Message, DateTimeOffset.Now, kind));
+            if (kind == RefreshFailureKind.PlatformVerificationOrRateLimit)
+            {
+                SetSession(account.Id, SessionPhase.PlatformLimited, "平台限制 · 自动任务已暂停");
+                return (ValidationOutcome.PlatformLimited, "平台风控/限流");
+            }
+            SetSession(account.Id, kind == RefreshFailureKind.LoginExpired ? SessionPhase.Expired : SessionPhase.Failed,
+                kind == RefreshFailureKind.LoginExpired ? "登录已过期" : "校验失败");
             return (ValidationOutcome.Failed, ex.Message);
         }
     }
@@ -389,6 +437,7 @@ public partial class MainActivity
     {
         ValidationOutcome.LoggedIn => "在线",
         ValidationOutcome.Expired => "登录已过期",
+        ValidationOutcome.PlatformLimited => "平台风控/限流，已暂停",
         ValidationOutcome.Timeout => "超时",
         _ => "校验失败",
     };
@@ -423,6 +472,7 @@ public partial class MainActivity
                 }
             });
             cts.CancelAfter(TimeSpan.FromSeconds(35));
+            using var accountGate = await AccountOperationGate.EnterAsync(account.Id, cts.Token);
             var check = await adapter.ValidateAsync(account, cts.Token);
             if (outerToken.IsCancellationRequested)
                 throw new OperationCanceledException(outerToken);
@@ -438,11 +488,16 @@ public partial class MainActivity
                     account.Meta.Remove("roleError");
                 }
 
-                SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                SetSession(account.Id, SessionPhase.LoggedIn, OnlineLabel(DateTimeOffset.Now));
             }
             else
             {
-                SetSession(account.Id, SessionPhase.Expired, "登录已过期");
+                var kind = check.FailureKind != RefreshFailureKind.None ? check.FailureKind : RefreshHealthLedger.ClassifyMessage(check.Message);
+                SetSession(account.Id, kind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                    ? SessionPhase.PlatformLimited
+                    : kind == RefreshFailureKind.LoginExpired ? SessionPhase.Expired : SessionPhase.Failed,
+                    kind == RefreshFailureKind.PlatformVerificationOrRateLimit ? "平台限制 · 自动任务已暂停"
+                    : kind == RefreshFailureKind.LoginExpired ? "登录已过期" : "校验失败");
                 account.LastCheckinSummary = check.Message;
             }
         }
@@ -621,7 +676,7 @@ public partial class MainActivity
             .Where(o => !o.Success && (_pageCommunity == null || o.Community == _pageCommunity))
             .ToList();
         var blockedIds = failed
-            .Where(o => o.RequiresVerification || o.UpstreamVerificationBlocked)
+            .Where(o => o.FailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit || o.RequiresVerification || o.UpstreamVerificationBlocked)
             .Select(o => o.AccountId)
             .Distinct()
             .ToList();
@@ -898,18 +953,27 @@ public partial class MainActivity
                 if (outcomes.Count > 0 && outcomes.All(o => o.Success))
                     successAccounts++;
 
-                if (outcomes.Any(o => o.Success))
+                var outcomeRisk = outcomes.Any(o => o.FailureKind == RefreshFailureKind.PlatformVerificationOrRateLimit
+                                                     || (o.FailureKind == RefreshFailureKind.None && (o.RequiresVerification || o.UpstreamVerificationBlocked))
+                                                     || (o.FailureKind == RefreshFailureKind.None && RefreshHealthLedger.ClassifyMessage(o.Message) == RefreshFailureKind.PlatformVerificationOrRateLimit));
+                var outcomeLogin = outcomes.Any(o => o.FailureKind == RefreshFailureKind.LoginExpired
+                                                     || (o.FailureKind == RefreshFailureKind.None && RefreshHealthLedger.ClassifyMessage(o.Message) == RefreshFailureKind.LoginExpired));
+                if (outcomeRisk)
                 {
-                    SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                    // 平台拦截了自动请求，不代表凭据失效；不要显示“已过期”引导重复登录。
+                    SetSession(account.Id, SessionPhase.PlatformLimited, "平台限制 · 自动任务已暂停");
                 }
-                else if (outcomes.Any(o => o.Message.Contains("过期", StringComparison.Ordinal) ||
-                                           o.Message.Contains("重新登录", StringComparison.Ordinal)))
+                else if (outcomeLogin)
                 {
                     SetSession(account.Id, SessionPhase.Expired, "登录已过期");
                 }
+                else if (outcomes.Any(o => o.Success))
+                {
+                    SetSession(account.Id, SessionPhase.LoggedIn, OnlineLabel(recordedAt));
+                }
                 else if (GetSession(account).Phase == SessionPhase.Unknown)
                 {
-                    SetSession(account.Id, SessionPhase.LoggedIn, "已登录");
+                    SetSession(account.Id, SessionPhase.LoggedIn, OnlineLabel(DateTimeOffset.Now));
                 }
             }
             finally

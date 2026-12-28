@@ -9,8 +9,9 @@ public sealed class HsrGachaEndpointConfig
 {
     public const string OfficialChinaBaseUrl = "https://public-operation-hkrpg.mihoyo.com";
     public const string OfficialOverseasBaseUrl = "https://public-operation-hkrpg-sg.hoyoverse.com";
-    public const int DefaultPageSpacingMs = 350;
-    public const int DefaultPoolSpacingMs = 250;
+    // 官方页面只在用户查看单个卡池时按需请求；自动补齐六个池需要更保守的节奏。测试可显式注入更短间隔。
+    public const int DefaultPageSpacingMs = 1000;
+    public const int DefaultPoolSpacingMs = 1500;
 
     public string ChinaBaseUrl { get; init; } = OfficialChinaBaseUrl;
     public string OverseasBaseUrl { get; init; } = OfficialOverseasBaseUrl;

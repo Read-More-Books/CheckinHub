@@ -68,6 +68,8 @@ public sealed class GameInfoService
         if (adapter is not IGameInfoProvider provider)
             return Array.Empty<GameInfoSnapshot>();
 
+        // 与签到、校验、后台提醒共用账号闸门：前一个流程结束前不向同一账号发出第二个请求。
+        using var accountGate = await AccountOperationGate.EnterAsync(account.Id, cancellationToken).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AccountTimeout);
         try

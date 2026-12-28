@@ -77,6 +77,7 @@ public sealed class CheckinService
             };
         }
 
+        using var accountGate = await AccountOperationGate.EnterAsync(account.Id, cancellationToken).ConfigureAwait(false);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(AccountTimeout);
         try
@@ -99,6 +100,7 @@ public sealed class CheckinService
                     Community = account.Community,
                     AccountName = account.DisplayName,
                     Success = false,
+                    FailureKind = RefreshFailureKind.Network,
                     Message = $"签到超时：{account.Community.DisplayName()}（{accountLabel}）超过 {(int)AccountTimeout.TotalSeconds} 秒未完成，请检查网络后重试",
                 },
             };
@@ -107,6 +109,9 @@ public sealed class CheckinService
         {
             account.LastCheckinAt = DateTimeOffset.Now;
             account.LastCheckinSummary = "签到异常：" + ex.Message;
+            var detail = "签到异常：" + ex.Message;
+            var kind = RefreshHealthLedger.ClassifyMessage(detail);
+            if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
             return new[]
             {
                 new CheckinOutcome
@@ -115,7 +120,9 @@ public sealed class CheckinService
                     Community = account.Community,
                     AccountName = account.DisplayName,
                     Success = false,
-                    Message = "签到异常：" + ex.Message,
+                    FailureKind = kind,
+                    RequiresVerification = kind == RefreshFailureKind.PlatformVerificationOrRateLimit,
+                    Message = detail,
                 },
             };
         }

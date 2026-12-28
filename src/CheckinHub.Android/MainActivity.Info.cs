@@ -275,8 +275,16 @@ public partial class MainActivity
             RecordRefreshHealth(ledger => ledger.RecordInfo(_infoSnapshots, recordedAt));
             if (!_running && !_validating)
             {
-                foreach (var accountId in _infoSnapshots.Where(s => s.State is InfoState.Ok or InfoState.Partial).Select(s => s.AccountId).Distinct())
-                    SetSession(accountId, SessionPhase.LoggedIn, "已登录");
+                foreach (var group in _infoSnapshots.GroupBy(s => s.AccountId))
+                {
+                    var items = group.ToList();
+                    if (items.Any(s => s.State == InfoState.VerificationRequired || RefreshHealthLedger.ClassifyMessage(s.Error) == RefreshFailureKind.PlatformVerificationOrRateLimit))
+                        SetSession(group.Key, SessionPhase.PlatformLimited, "平台限制 · 自动任务已暂停");
+                    else if (items.Any(s => s.State is InfoState.Ok or InfoState.Partial && s.HasData))
+                        SetSession(group.Key, SessionPhase.LoggedIn, OnlineLabel(recordedAt));
+                    else if (items.Any(s => s.State == InfoState.AuthExpired))
+                        SetSession(group.Key, SessionPhase.Expired, "登录已过期");
+                }
             }
             if (_infoSnapshots.Any(s => s.State is InfoState.Ok or InfoState.Partial))
                 ReminderPrefs.MarkInfoRefreshSuccess(this);

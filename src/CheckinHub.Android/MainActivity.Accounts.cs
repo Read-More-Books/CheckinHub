@@ -591,6 +591,18 @@ public partial class MainActivity
                 bg = Palette.DangerSoft;
                 border = Palette.Alpha(Palette.Danger, 56/255f);
                 break;
+            case SessionPhase.PlatformLimited:
+                icon = Resource.Drawable.ic_alert_triangle;
+                color = Palette.Warning;
+                bg = Palette.WarningSoft;
+                border = Palette.Alpha(Palette.Warning, 70/255f);
+                break;
+            case SessionPhase.ManualCompleted:
+                icon = Resource.Drawable.ic_check_circle;
+                color = Palette.Success;
+                bg = Palette.SuccessSoft;
+                border = Palette.Alpha(Palette.Success, 56/255f);
+                break;
             case SessionPhase.Validating:
             case SessionPhase.Checking:
                 color = Palette.Accent;

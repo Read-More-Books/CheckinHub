@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
+using CheckinHub.Core.Services;
 
 namespace CheckinHub.Core.Adapters;
 
@@ -441,7 +442,11 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     {
         var (ok, message, bindings) = await QueryBindingsAsync(account, cancellationToken).ConfigureAwait(false);
         if (!ok)
-            return SessionCheck.Fail(message);
+        {
+            var kind = RefreshHealthLedger.ClassifyMessage(message);
+            if (kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+            return SessionCheck.Fail(message, kind);
+        }
         return bindings.Count > 0
             ? SessionCheck.Ok(bindings[0].Nickname, bindings[0].Uid, ToRoles(bindings))
             : SessionCheck.Ok(account.DisplayName, account.Identity, account.Roles);
@@ -514,10 +519,23 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 {
                     outcomes.Add(Outcome(account, "登岛检票", string.Join("、", boards.Select(b => b.Name)), string.Empty, false, false, "检票失败：" + ex.Message));
                 }
+
+                // 检票遇到风控/限流/登录失效后不再碰任何游戏签到接口；已完成检票仍保留。
+                if (outcomes.Any(o => IsTerminalFailure(o.FailureKind)))
+                {
+                    account.LastCheckinSummary = Summarize(outcomes);
+                    return outcomes;
+                }
             }
 
             foreach (var binding in selected)
             {
+                if (IsTerminalFailure(outcomes.LastOrDefault(o => !o.Success)?.FailureKind ?? RefreshFailureKind.None))
+                {
+                    outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
+                        "未完成 · 未自动尝试：本账号前面的请求已触发风控、限流或登录失效，本次已停止后续自动请求，请人工处理后再手动重试。"));
+                    continue;
+                }
                 if (!IsGameSupported(binding.AppCode, binding.AppName))
                 {
                     outcomes.Add(Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false,
@@ -646,6 +664,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         if (code == 10001 || LooksAlreadySigned(msg))
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, true, true, "今日已签到");
 
+        if (IsRiskResponse(response))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "签到触发平台风控或限流，已停止后续自动请求；请按官方提示人工处理后再手动重试", failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit);
+
         if (IsAuthExpired(response))
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "登录状态已过期，需要重新登录");
 
@@ -683,6 +704,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                 alreadyMessage, rewards: alreadyRewards, progress: alreadyProgress);
         }
 
+        if (IsRiskResponse(response))
+            return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "签到触发平台风控或限流，已停止后续自动请求；请按官方提示人工处理后再手动重试", failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit);
+
         if (IsAuthExpired(response))
             return Outcome(account, "游戏签到", binding.AppName, binding.Nickname, false, false, "登录状态已过期，需要重新登录");
 
@@ -711,9 +735,11 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     checkedBoards[id] = ReadInt(item["checked"]) == 1 || IsTrue(item["checked"]);
             }
         }
-        else if (IsAuthExpired(status))
+        else if (IsRiskResponse(status) || IsAuthExpired(status))
         {
-            outcomes.Add(Outcome(account, step, "森空岛各版面", string.Empty, false, false, "登录状态已过期，需要重新登录"));
+            outcomes.Add(IsRiskResponse(status)
+                ? Outcome(account, step, "森空岛各版面", string.Empty, false, false, "检票状态查询触发平台风控或限流，本次已停止后续检票与签到", failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit)
+                : Outcome(account, step, "森空岛各版面", string.Empty, false, false, "登录状态已过期，需要重新登录", failureKind: RefreshFailureKind.LoginExpired));
             return;
         }
         // 状态查询失败时不做过滤，逐个 POST 让服务器判定（已检票的版面会返回对应提示）。
@@ -738,9 +764,11 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
                     msg.Length == 0 || msg == "OK" ? "检票成功" : $"检票成功（{msg}）"));
             else if (LooksAlreadySigned(msg))
                 outcomes.Add(Outcome(account, step, name, string.Empty, true, true, "今日已检票"));
-            else if (IsAuthExpired(response))
+            else if (IsRiskResponse(response) || IsAuthExpired(response))
             {
-                outcomes.Add(Outcome(account, step, name, string.Empty, false, false, "登录状态已过期，需要重新登录"));
+                outcomes.Add(IsRiskResponse(response)
+                    ? Outcome(account, step, name, string.Empty, false, false, "检票触发平台风控或限流，已停止后续检票与签到", failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit)
+                    : Outcome(account, step, name, string.Empty, false, false, "登录状态已过期，需要重新登录", failureKind: RefreshFailureKind.LoginExpired));
                 break;
             }
             else
@@ -796,20 +824,31 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
     }
 
     private CheckinOutcome Outcome(AccountRecord account, string step, string game, string role,
-        bool success, bool already, string message, string rewards = "", string progress = "") => new()
+        bool success, bool already, string message, string rewards = "", string progress = "",
+        RefreshFailureKind failureKind = RefreshFailureKind.None)
     {
-        AccountId = account.Id,
-        Community = Community,
-        AccountName = account.DisplayName,
-        Step = step,
-        Game = game,
-        Role = role,
-        Success = success,
-        AlreadySigned = already,
-        Message = message,
-        Rewards = rewards,
-        Progress = progress,
-    };
+        var kind = success ? RefreshFailureKind.None : failureKind != RefreshFailureKind.None ? failureKind : RefreshHealthLedger.ClassifyMessage(message);
+        if (!success && kind == RefreshFailureKind.None) kind = RefreshFailureKind.Other;
+        return new()
+        {
+            AccountId = account.Id,
+            Community = Community,
+            AccountName = account.DisplayName,
+            Step = step,
+            Game = game,
+            Role = role,
+            Success = success,
+            AlreadySigned = already,
+            RequiresVerification = !success && kind == RefreshFailureKind.PlatformVerificationOrRateLimit,
+            FailureKind = kind,
+            Message = message,
+            Rewards = rewards,
+            Progress = progress,
+        };
+    }
+
+    private static bool IsTerminalFailure(RefreshFailureKind kind)
+        => kind is RefreshFailureKind.PlatformVerificationOrRateLimit or RefreshFailureKind.LoginExpired;
 
     private static string Summarize(IReadOnlyList<CheckinOutcome> outcomes)
     {
@@ -1881,6 +1920,16 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         return code is 10000 or 10002 || AuthExpiredPattern.IsMatch(msg);
     }
 
+    /// <summary>风控/限流与登录失效分开：风险优先，命中后绝不尝试刷新凭据或用原请求重放。</summary>
+    private static bool IsRiskResponse(ApiResponse response)
+    {
+        var code = ReadInt(response.Json?["code"]);
+        if (code is 403 or 429 or 5003 or 10035 or 10041 or 1034) return true;
+        var msg = Str(response.Json?["message"]);
+        if (msg.Length == 0) msg = Str(response.Json?["msg"]);
+        return RefreshHealthLedger.ClassifyMessage($"{msg} HTTP {response.StatusCode}") == RefreshFailureKind.PlatformVerificationOrRateLimit;
+    }
+
     private static bool IsInvalidDevice(ApiResponse response)
     {
         var msg = Str(response.Json?["message"]);
@@ -1960,6 +2009,9 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
         Dictionary<string, string>? extraHeaders, CancellationToken cancellationToken, bool allowReauth)
     {
         var response = await SendOnceAsync(account, method, pathAndQuery, jsonBody, extraHeaders, cancellationToken).ConfigureAwait(false);
+
+        if (IsRiskResponse(response))
+            return response;
 
         if (allowReauth && IsAuthExpired(response))
         {

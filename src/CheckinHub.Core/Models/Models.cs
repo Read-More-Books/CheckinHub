@@ -158,6 +158,9 @@ public sealed class SessionCheck
 
     public string Message { get; init; } = string.Empty;
 
+    /// <summary>校验失败的结构化分类。风控/限流不是登录失效；None 时由界面按 Message 兼容分类。</summary>
+    public CheckinHub.Core.Services.RefreshFailureKind FailureKind { get; init; } = CheckinHub.Core.Services.RefreshFailureKind.None;
+
     public string DisplayName { get; init; } = string.Empty;
 
     public string Identity { get; init; } = string.Empty;
@@ -173,7 +176,8 @@ public sealed class SessionCheck
             Roles = roles ?? Array.Empty<RoleInfo>(),
         };
 
-    public static SessionCheck Fail(string message) => new() { Valid = false, Message = message };
+    public static SessionCheck Fail(string message, CheckinHub.Core.Services.RefreshFailureKind kind = CheckinHub.Core.Services.RefreshFailureKind.None)
+        => new() { Valid = false, Message = message, FailureKind = kind };
 }
 
 /// <summary>单条签到结果。</summary>
@@ -198,6 +202,9 @@ public sealed class CheckinOutcome
 
     /// <summary>服务端明确要求人机/安全验证；此时本次操作没有完成，不能当作成功或普通网络失败。</summary>
     public bool RequiresVerification { get; init; }
+
+    /// <summary>结构化失败分类；风控/限流/登录失效/网络错误分开，None 表示成功或由旧字段推断。</summary>
+    public CheckinHub.Core.Services.RefreshFailureKind FailureKind { get; init; } = CheckinHub.Core.Services.RefreshFailureKind.None;
 
     /// <summary>本步骤没有提交；同一账号前面的步骤已要求安全验证，当前处于保护性熔断。不是本步骤自己的失败。</summary>
     public bool UpstreamVerificationBlocked { get; init; }

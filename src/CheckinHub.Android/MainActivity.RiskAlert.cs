@@ -34,7 +34,7 @@ public partial class MainActivity
         head.SetGravity(GravityFlags.CenterVertical);
         var icon = UiKit.Icon(this, Resource.Drawable.ic_alert_triangle, 24, Palette.OnDanger);
         head.AddView(icon, new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(9) });
-        _riskAlertTitle = UiKit.Text(this, "平台风控提示 · 请手动验证一次", 15.5f, Palette.OnDanger, bold: true);
+        _riskAlertTitle = UiKit.Text(this, "平台限制了自动请求 · 登录不一定失效", 15.5f, Palette.OnDanger, bold: true);
         _riskAlertTitle.SetLineSpacing(0, 1.25f);
         head.AddView(_riskAlertTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         _riskAlertBar.AddView(head);
@@ -44,12 +44,13 @@ public partial class MainActivity
         _riskAlertBar.AddView(_riskAlertBody);
         var actionRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         actionRow.SetGravity(GravityFlags.CenterVertical);
-        var action = UiKit.Text(this, "查看手动验证步骤并重试一次  ›", 12.5f, Palette.IsLight ? Color.ParseColor("#842D2B") : Color.ParseColor("#FFE4DF"), bold: true);
+        var action = UiKit.Text(this, "今天已手动签到，不再提示", 12.5f, Palette.IsLight ? Color.ParseColor("#842D2B") : Color.ParseColor("#FFE4DF"), bold: true);
         action.Gravity = GravityFlags.Center;
         action.SetPadding(UiKit.Dp(10), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
         action.Background = UiKit.RoundRect(Palette.IsLight ? Color.ParseColor("#FFF8F0") : Color.ParseColor("#2B0909"), 11);
         action.Clickable = true;
-        action.Click += (_, _) => ShowRiskVerificationChooser();
+        action.ContentDescription = "今天已在官方 App 手动签到；只标记今天完成并停止自动请求，不发送任何重试";
+        action.Click += (_, _) => MarkActiveRiskManuallyCompleted();
         actionRow.AddView(action, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         var dismiss = UiKit.Text(this, "知道了", 12.5f, Palette.OnDanger, bold: true);
         dismiss.Gravity = GravityFlags.Center;
@@ -86,9 +87,9 @@ public partial class MainActivity
             return;
         }
         var names = active.Select(p => $"{p.Account.Community.DisplayName()} · {RiskAccountName(p.Account)}").ToList();
-        _riskAlertTitle.Text = active.Count == 1 ? "平台风控提示 · 请手动验证一次" : $"平台风控提示 · {active.Count} 个账号需要手动验证";
+        _riskAlertTitle.Text = active.Count == 1 ? "平台限制了自动请求 · 登录不一定失效" : $"平台限制了 {active.Count} 个账号的自动请求";
         var who = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 个账号" : string.Empty);
-        _riskAlertBody.Text = $"{who} 最近遇到平台安全验证或频率限制。请主动打开对应官方 App 手动完成签到/滑块验证，再回本应用点下方按钮只重试一次。自动刷新与自动签到已暂停，不会自动弹验证或循环重试。若今天已在官方 App 手动签到，可点开查看并选择「今天已手动签到」；也可点「知道了」先收起提示，暂停状态保持不变。";
+        _riskAlertBody.Text = $"{who} 的自动请求被平台安全验证或频率限制拦截；这不等于登录失效，重新登录也不会解除限制。自动刷新与自动签到已暂停，不会自动重试，也不会继续其他角色或卡池。若今天已在官方 App 手动签到：今天无需再处理，点「今天已手动签到」即可，App 不会再发请求。想查看人工处理步骤或在亲自验证后只重试一次，请点上方标题区域。";
         _riskAlertBar.Visibility = ViewStates.Visible;
         _riskAlertBar.Invalidate();
     }
@@ -115,6 +116,8 @@ public partial class MainActivity
         var saved = _todayCheckins.MarkManuallyCompletedToday(account);
         var now = DateTimeOffset.Now;
         RecordRefreshHealth(ledger => ledger.MarkManualResolvedToday(account.Id, now));
+        if (saved)
+            SetSession(account.Id, SessionPhase.ManualCompleted, "今日已手动签到");
         UpdateRiskAlert();
         var message = saved
             ? "已记录：今天已在官方 App 手动完成。今天不再自动签到这个账号，也不会发送重试；明天恢复正常检查。"
@@ -123,6 +126,27 @@ public partial class MainActivity
         UpdateStatusBar();
         RenderPage();
         ShowToast(saved ? "今天不再自动签到这个账号" : "提示已收起，记录保存失败");
+    }
+
+    private void MarkActiveRiskManuallyCompleted()
+    {
+        var active = ActiveRiskAccounts();
+        if (active.Count == 0) { UpdateRiskAlert(); return; }
+        if (active.Count == 1)
+        {
+            MarkAccountManuallyCompletedToday(active[0].Account);
+            return;
+        }
+        UiKit.Haptic(_riskAlertBar);
+        var labels = active.Select(p => $"{p.Account.Community.DisplayName()} · {RiskAccountName(p.Account)} · UID {p.Account.Identity}").ToArray();
+        new AlertDialog.Builder(this)
+            .SetTitle("选择今天已在官方 App 手动签到的账号")
+            .SetItems(labels, (_, e) =>
+            {
+                if (e.Which >= 0 && e.Which < active.Count) MarkAccountManuallyCompletedToday(active[e.Which].Account);
+            })
+            .SetNegativeButton("取消", (_, _) => { })
+            .Show();
     }
 
     private static string RiskAccountName(AccountRecord account)
