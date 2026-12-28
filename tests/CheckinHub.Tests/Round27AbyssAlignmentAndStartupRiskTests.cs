@@ -27,25 +27,38 @@ internal static class Round27AbyssAlignmentAndStartupRiskTests
 
     public static void Run(Action<string, Action> run)
     {
-        run("R38 abyss identity alignment: title, account, last-read, error and warning rows share the icon-derived text column", () =>
+        run("R38 abyss identity composition: icon stays in the left column while title, account, last-read and status stack in one right-hand column above endgame details", () =>
         {
             var records = Source("src/CheckinHub.Android/MainActivity.GameRecords.cs");
             var section = Between(records, "private View BuildBattleSection(BattleRecordSnapshot snapshot)", "private View BuildEndgameRow(EndgameMode mode)");
             Has(records, "private const int BattleRowInsetDp = 12;", "row inset is defined once");
             Has(records, "private const int BattleIconSizeDp = 48;", "icon layout size is defined once");
             Has(records, "private const int BattleIconGapDp = 11;", "icon-to-text gap is defined once");
-            Has(records, "private const int BattleTextInsetDp = BattleRowInsetDp + BattleIconSizeDp + BattleIconGapDp;", "text column is derived from actual icon size + gap + inset");
-            Check(12 + 48 + 11 == 71, "48dp icon plus 11dp gap plus 12dp inset puts title at 71dp");
-            Has(section, "head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));", "header uses shared inset");
+            HasNot(records, "BattleTextInsetDp", "no fake text column based on per-row left padding remains");
+            Check(12 + 48 + 11 == 71, "48dp avatar plus 11dp gap after the 12dp inset gives the right-hand column its 71dp start");
+            Has(section, "var identity = new LinearLayout(this) { Orientation = Orientation.Horizontal };", "identity is one real horizontal row");
+            Has(section, "identity.SetGravity(GravityFlags.CenterVertical);", "avatar is vertically centered against the whole info stack");
+            Has(section, "identity.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));", "identity row uses shared inset");
             Has(section, "new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true)", "icon uses shared size constant and paints its visible edge flush with the content grid");
             Has(section, "new LinearLayout.LayoutParams(UiKit.Dp(BattleIconSizeDp), UiKit.Dp(BattleIconSizeDp)) { RightMargin = UiKit.Dp(BattleIconGapDp) });", "icon layout and right margin use shared constants");
+            var iconAt = section.IndexOf("identity.AddView(new GameIconView", StringComparison.Ordinal);
+            var infoAt = section.IndexOf("var info = new LinearLayout(this) { Orientation = Orientation.Vertical };", StringComparison.Ordinal);
+            var infoAttachedAt = section.IndexOf("identity.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));", StringComparison.Ordinal);
+            Check(iconAt > 0 && infoAt > iconAt && infoAttachedAt > infoAt, "avatar is added first; the vertical info stack is its weight-1 sibling to the right");
+            Has(section, "titleRow.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));", "game title begins the right-hand info stack");
+            Has(section, "info.AddView(titleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "title row is a child of the right-hand column, not the outer section");
             foreach (var name in new[] { "subLine", "readLine", "error", "warn" })
             {
-                Check(section.Contains(name + ".SetPadding(UiKit.Dp(BattleTextInsetDp),", StringComparison.Ordinal), name + " starts at the same left column as the title next to the icon");
-                Check(!section.Contains(name + ".SetPadding(UiKit.Dp(64),", StringComparison.Ordinal), name + " no longer uses pre-48dp legacy 64dp padding");
+                Check(section.Contains("info.AddView(" + name + ",", StringComparison.Ordinal), name + " is stacked inside the right-hand column directly beside the icon");
+                Check(!section.Contains("section.AddView(" + name, StringComparison.Ordinal), name + " is no longer placed below the icon as an outer section row");
+                Check(section.Contains(name + ".SetPadding(0,", StringComparison.Ordinal), name + " relies on the info column for its left edge instead of a hand-computed fake indent");
             }
             HasNot(records, "UiKit.Dp(64)", "legacy battle text indentation removed from file");
-            Has(section, "section.AddView(head);", "header still assembled from icon + title");
+            var identityAttachedAt = section.IndexOf("section.AddView(identity);", StringComparison.Ordinal);
+            var detailsAt = section.IndexOf("foreach (var mode in snapshot.Modes)", StringComparison.Ordinal);
+            Check(identityAttachedAt > infoAttachedAt && detailsAt > identityAttachedAt, "endgame names/details are added only after the complete identity block");
+            var errorReturnAt = section.IndexOf("section.AddView(identity);\n            return section;", StringComparison.Ordinal);
+            Check(errorReturnAt > infoAttachedAt, "no-data error path still attaches the full identity row before returning");
             Has(section, "return section;", "failure early-return still returns aligned section");
         });
 

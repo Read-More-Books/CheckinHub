@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.6.01",
-  "tag": "v3.6.01",
-  "versionCode": 44,
-  "title": "CheckinHub v3.6.01 · 自动检查更新修复与战绩头像对齐",
-  "notes": "修复自动检查更新对新开启用户永远不到期的问题：此前首次打开只写开关，成功/尝试时间戳均为0而被当成永久跳过且从不记录尝试；现在开启后立即检查一次，此后冷启动/回前台按12小时成功缓存、限流窗口与失败退避自动检查，手动检查不受限。同时修正战绩头像：此前只把下方文字从64dp移到71dp，GameIconView的2.25dp透明内缩仍让可见头像偏右；现在仅战绩头像满幅绘制，可见左缘与卡片正文左列重合，文字仍共用71dp列。",
-  "apk": "CheckinHub-3.6.01.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.01/CheckinHub-3.6.01.apk",
+  "version": "3.6.02",
+  "tag": "v3.6.02",
+  "versionCode": 45,
+  "title": "CheckinHub v3.6.02 · 战绩身份信息移到头像右侧，深渊明细下置",
+  "notes": "修正战绩卡的内部组成：真正实现左图标、右基本信息、下方深渊明细。每张卡外形改为横向两列，左列游戏头像，右列一整个竖排区域依次放游戏名、账号/区服与UID复制、上次读取时间、状态/错误说明；全部基本信息结束后，才在下置区域显示深渊/终局名称、期数层数、星数/分数和进度条。此前仅调整文字缩进或头像透明边距，账号与时间仍落在头像下方，本版已实际安装渲染核对。",
+  "apk": "CheckinHub-3.6.02.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.02/CheckinHub-3.6.02.apk",
   "size": 25314526,
-  "sha256": "db4d1814f0ad002b9eedb2964c3a5505dfe17ddd227088e682d15520cd2d8c01",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.01/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.01"
+  "sha256": "a901864a2ba0363af36907a5e7740e850a9c4537cde07325add736d4a9ef0c45",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.02/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.02"
 }

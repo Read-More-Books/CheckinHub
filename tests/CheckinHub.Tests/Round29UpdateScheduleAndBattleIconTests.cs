@@ -2,7 +2,7 @@ using CheckinHub.Core.Updates;
 
 namespace CheckinHub.Tests;
 
-/// <summary>v3.6.01：自动检查更新首次开启永久不到期的缺陷；深渊战绩头像可见边缘的光学对齐。</summary>
+/// <summary>v3.6.01：自动检查更新首次开启永久不到期的缺陷。v3.6.02：战绩身份区改为左头像、右整块基本信息与时间，深渊明细另起于下方。</summary>
 internal static class Round29UpdateScheduleAndBattleIconTests
 {
     private static void Check(bool ok, string what) { if (!ok) throw new InvalidOperationException(what); }
@@ -74,7 +74,7 @@ internal static class Round29UpdateScheduleAndBattleIconTests
             Has(update, "// 手动检查永远放行；冷却与退避只约束启动/回前台的自动检查。", "manual checks remain unconditional");
         });
 
-        run("R40 battle avatar optical alignment: flush full-bounds paint removes the 2.25dp transparent inset and text remains on the 71dp icon-derived column", () =>
+        run("R40 battle identity card layout: flush avatar on the left, all basic info/time stacked to its right, endgame details below the identity row", () =>
         {
             var ui = Source("src/CheckinHub.Android/Ui/Ui.cs");
             var icon = Between(ui, "public sealed class GameIconView : View", "public sealed class EmptyArtView : View");
@@ -89,11 +89,14 @@ internal static class Round29UpdateScheduleAndBattleIconTests
             var records = Source("src/CheckinHub.Android/MainActivity.GameRecords.cs");
             var section = Between(records, "private View BuildBattleSection(BattleRecordSnapshot snapshot)", "private View BuildEndgameRow(EndgameMode mode)");
             Has(section, "new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true)", "battle identity avatar paints its visible edge at the parent's left inset");
-            Has(records, "private const int BattleTextInsetDp = BattleRowInsetDp + BattleIconSizeDp + BattleIconGapDp;", "text column still derives from the same 48dp + 11dp geometry");
+            Has(section, "identity.SetGravity(GravityFlags.CenterVertical);", "avatar and complete right-hand info block share one horizontal identity row");
+            Has(section, "identity.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));", "right-hand info stack is a real sibling of the avatar with weight 1");
+            HasNot(records, "BattleTextInsetDp", "old padding-only pseudo column removed");
             foreach (var name in new[] { "subLine", "readLine", "error", "warn" })
-                Check(section.Contains(name + ".SetPadding(UiKit.Dp(BattleTextInsetDp),", StringComparison.Ordinal), name + " still shares the title text column");
-            Has(section, "head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));", "icon viewport left == content grid 12dp once flush");
-            Has(section, "RightMargin = UiKit.Dp(BattleIconGapDp)", "flush icon keeps its 11dp gap to title");
+                Check(section.Contains("info.AddView(" + name + ",", StringComparison.Ordinal), name + " is a child of the right-hand info stack, not a row beneath the avatar");
+            Check(section.IndexOf("section.AddView(identity);", StringComparison.Ordinal) < section.IndexOf("foreach (var mode in snapshot.Modes)", StringComparison.Ordinal), "endgame details follow the complete identity row");
+            Has(section, "identity.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));", "icon viewport left == content grid 12dp once flush");
+            Has(section, "RightMargin = UiKit.Dp(BattleIconGapDp)", "flush icon keeps its 11dp gap to the info column");
         });
     }
 }

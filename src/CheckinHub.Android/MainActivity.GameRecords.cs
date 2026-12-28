@@ -197,67 +197,78 @@ public partial class MainActivity
         return panel;
     }
 
-    // 身份行里图标、标题与下方账号/读取时间/错误行共用同一套尺寸，避免再次出现「图标放大了、文字列缩进没跟上」。
+    // 战绩身份区是真正的两列：左边 48dp 游戏头像，右边一整块竖排基本信息（游戏名、账号/区服、上次读取、异常说明）。
+    // 深渊名称、进度条与具体层数/星级属于另一层内容，必须另起在身份区下方，不能再塞进头像右侧的窄列或让头像压在明细上。
     private const int BattleRowInsetDp = 12;
     private const int BattleIconSizeDp = 48;
     private const int BattleIconGapDp = 11;
-    private const int BattleTextInsetDp = BattleRowInsetDp + BattleIconSizeDp + BattleIconGapDp;
 
     private View BuildBattleSection(BattleRecordSnapshot snapshot)
     {
         var section = new LinearLayout(this) { Orientation = Orientation.Vertical };
         section.SetPadding(0, 0, 0, UiKit.Dp(4));
 
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        head.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));
-        // v3.6.01：默认 GameIconView 的位图四周会透明内缩 3/64（48dp 时 2.25dp），所以即使布局本身从 12dp 起，
-        // 头像可见左缘仍比本条战绩的标题/进度条靠右约 2.25dp。身份卡用满幅绘制消除这段光学缩进，
-        // 让可见头像左缘与正文 12dp 网格重合，右侧文字列仍是 12+48+11=71dp。
-        head.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true),
+        // v3.6.02：头像一个 View，右侧所有基本信息和时间都是它的兄弟列内容。
+        // 以前只有标题在横排 head 里，账号/时间/异常是 section 的后续行，只是用左 padding 假装处于右列，
+        // 所以它们实际落在头像下方，头像下半部旁留下空白，看起来始终没有「图标右边放信息」。
+        // 现在右列自主决定身份区高度，头像在左列居中对齐整块信息；flushToBounds 保持可见左缘落在 12dp 网格。
+        var identity = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        identity.SetGravity(GravityFlags.CenterVertical);
+        identity.SetPadding(UiKit.Dp(BattleRowInsetDp), UiKit.Dp(9), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(4));
+        identity.AddView(new GameIconView(this, GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), BattleIconSizeDp, flushToBounds: true),
             new LinearLayout.LayoutParams(UiKit.Dp(BattleIconSizeDp), UiKit.Dp(BattleIconSizeDp)) { RightMargin = UiKit.Dp(BattleIconGapDp) });
+        var info = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        info.SetGravity(GravityFlags.CenterVertical);
+        identity.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+
+        var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        titleRow.SetGravity(GravityFlags.CenterVertical);
         var title = UiKit.Text(this, snapshot.Game, 14.5f, Palette.Text, bold: true);
         title.SetLineSpacing(0f, 1.22f);
-        head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        titleRow.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (snapshot.State != InfoState.Ok && !_battleLoading)
         {
             var retry = UiKit.Text(this, "重试", 10.5f, Palette.Accent, bold: true);
             retry.SetPadding(UiKit.Dp(8), UiKit.Dp(3), UiKit.Dp(4), UiKit.Dp(3));
             retry.Clickable = true;
             retry.Click += (_, _) => _ = LoadBattleRecordsAsync(force: true);
-            head.AddView(retry);
+            titleRow.AddView(retry);
         }
-        section.AddView(head);
+        info.AddView(titleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+
         var subtitle = BattleRoleSubtitle(snapshot);
         if (!string.IsNullOrWhiteSpace(subtitle))
         {
             var subLine = BuildUidCopyLine(subtitle, snapshot.Uid, snapshot.Game, 10.5f);
-            subLine.SetPadding(UiKit.Dp(BattleTextInsetDp), 0, UiKit.Dp(BattleRowInsetDp), UiKit.Dp(3));
-            section.AddView(subLine);
+            subLine.SetPadding(0, UiKit.Dp(1), 0, UiKit.Dp(1));
+            info.AddView(subLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
         var overdue = DateTimeOffset.Now - snapshot.FetchedAt > TimeSpan.FromHours(ReminderPrefs.InfoStaleHours(this));
         var readLine = UiKit.Text(this, LastReadText(snapshot.FetchedAt), 10f, overdue ? Palette.Warning : Palette.Text3, mono: true);
-        readLine.SetPadding(UiKit.Dp(BattleTextInsetDp), 0, UiKit.Dp(BattleRowInsetDp), UiKit.Dp(2));
-        section.AddView(readLine);
+        readLine.SetPadding(0, UiKit.Dp(2), 0, 0);
+        info.AddView(readLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         if (!snapshot.HasAnyData && !string.IsNullOrWhiteSpace(snapshot.Error))
         {
             var error = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10.5f, Palette.Danger);
             error.SetLineSpacing(0, 1.4f);
-            error.SetPadding(UiKit.Dp(BattleTextInsetDp), UiKit.Dp(2), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(6));
-            section.AddView(error);
+            error.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(3));
+            info.AddView(error, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            section.AddView(identity);
             return section;
         }
 
         if (!string.IsNullOrWhiteSpace(snapshot.Error) && snapshot.State == InfoState.Partial)
         {
             var warn = UiKit.Text(this, RefreshFailurePresentation(snapshot.State, snapshot.Error, UserCopy.Error(snapshot.Error)), 10f, Palette.Warning);
-            warn.SetPadding(UiKit.Dp(BattleTextInsetDp), UiKit.Dp(1), UiKit.Dp(BattleRowInsetDp), UiKit.Dp(3));
+            warn.SetPadding(0, UiKit.Dp(3), 0, 0);
             warn.SetLineSpacing(0, 1.3f);
-            section.AddView(warn);
+            info.AddView(warn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
+        // 基本信息整体结束后才进入深渊/终局明细：它们横跨整张卡，不再依赖头像列缩进。
+        section.AddView(identity);
         foreach (var mode in snapshot.Modes)
             section.AddView(BuildEndgameRow(mode));
 

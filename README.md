@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.6.01（versionCode 44）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.01) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6.01)。
+> **当前正式版 v3.6.02（versionCode 45）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.02) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.6.02)。
 >
-> **v3.6.01 是小改／修订（+0.01，versionCode 43→44）。** 修复自动检查更新对新开启用户永远不到期的问题：现在打开开关立即检查一次，之后冷启动/回前台按 12 小时缓存、限流窗口与失败退避自动检查，手动检查不受限。本次也真正移动了战绩头像：此前只把下方文字从 64dp 改为 71dp，头像本身仍被 GameIconView 的 2.25dp 透明内缩推右；现仅战绩头像满幅绘制，可见左缘与卡片 12dp 网格、下方标题/进度条对齐，文字仍共用 71dp 列。v3.6 的请求纪律、风控熔断、可续读抽卡与设备指纹沿用全部保留。正式包 CheckinHub-3.6.01.apk：25314526 bytes，SHA-256 db4d1814f0ad002b9eedb2964c3a5505dfe17ddd227088e682d15520cd2d8c01。无真机/真实账号验收，详见 [v3.6.01 发布说明](docs/release-notes-3.6.01.md)。
+> **v3.6.02 是小改／修订（+0.01，versionCode 44→45）。** 本版把战绩卡改成真正的两列身份区：左边游戏头像，右边一整块竖排游戏名、账号/区服、上次读取时间及状态，深渊与终局名称、层数/期数、星数与进度条另起在下方。此前 v3.5.01 的文字缩进和 v3.6.01 的头像透明内缩只是细微几何变化，旧代码仍只有头像+游戏名在横排里，账号和时间实际掉到头像下方；本版修正的是这个组成，并已在 Android 15 模拟器安装正式 APK 实测截图确认。v3.6.01 的自动检查更新修复及 v3.6 的请求纪律、风控熔断、可续读抽卡与设备指纹沿用全部保留。正式包 CheckinHub-3.6.02.apk：25,314,526 bytes，SHA-256 a901864a2ba0363af36907a5e7740e850a9c4537cde07325add736d4a9ef0c45。详见 [v3.6.02 发布说明](docs/release-notes-3.6.02.md)。
 
 
 
