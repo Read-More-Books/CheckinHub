@@ -39,8 +39,14 @@ public sealed class GachaRecord
     /// <summary>同一次时间戳内的位置：方舟为 pos，终末地为 seqId。仅用于排序和去重，不冒充保底。</summary>
     public long Position { get; set; }
 
-    /// <summary>方舟官网分类 ID（用于追溯来源；不把分类当成概率/保底规则）。</summary>
+    /// <summary>官方分类 ID/枚举：方舟来自官网分类目录，终末地来自请求的 pool_type 或武器渠道。</summary>
     public string Category { get; set; } = string.Empty;
+
+    /// <summary>官方分类的展示名（方舟取官网分类目录 name；终末地按官方 pool_type 对应名称），用于按官方分类展示。</summary>
+    public string CategoryName { get; set; } = string.Empty;
+
+    /// <summary>官方分类顺序（方舟取官网分类目录顺序，终末地取官方分类固定顺序）；0 表示旧记录未保存。</summary>
+    public int CategoryOrder { get; set; }
 }
 
 public sealed record GachaPoolRule(string PoolType, string Label, int HardPity)
@@ -268,6 +274,11 @@ public sealed class GachaPoolStats
     public string PoolType { get; set; } = string.Empty;
 
     public string Label { get; set; } = string.Empty;
+
+    /// <summary>森空岛：所属官方寻访分类的键与显示名；旧四游戏为空。</summary>
+    public string Category { get; set; } = string.Empty;
+    public string CategoryName { get; set; } = string.Empty;
+    public int CategoryOrder { get; set; }
 
     public int Total { get; set; }
 

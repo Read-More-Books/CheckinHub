@@ -133,8 +133,8 @@ Check(r.Update == null && r.Error.Length > 0, "lookalike host rejected");
             Contains(updateUi, "Gitee 主源 · 国内直连", "dialog identifies Gitee primary");
             Contains(updateUi, "AutoUpdater.VerifyApkSignature(this, destination, out var verifyError, info.Version, verifiedIntegrity.VersionCode)", "downloaded Gitee APK verified with manifest code before install");
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>49</ApplicationVersion>", "v3.7 monotonic code = previous 48 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.7</ApplicationDisplayVersion>", "v3.7 is a feature iteration over v3.6.05");
+            Contains(csproj, "<ApplicationVersion>50</ApplicationVersion>", "v3.7.01 monotonic code = previous published 49 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.7.01</ApplicationDisplayVersion>", "v3.7.01 is a revision over v3.7 for official category display");
         });
     }
 

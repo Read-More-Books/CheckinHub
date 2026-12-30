@@ -94,7 +94,7 @@ public sealed class SklandGachaClient
                     if (hasCursor)
                         url += "&gachaTs=" + Uri.EscapeDataString(cursorTs) + "&pos=" + cursorPos.ToString(CultureInfo.InvariantCulture);
                     var response = await SendOkAsync(HttpMethod.Get, url, headers, null, "明日方舟寻访记录", cancellationToken).ConfigureAwait(false);
-                    var page = SklandGachaParser.ParseArknightsHistory(response.Json, category.Id);
+                    var page = SklandGachaParser.ParseArknightsHistory(response.Json, category.Id, category.Name, ci + 1);
                     foreach (var record in page.Records) records[record.Id] = record;
                     if (!page.HasMore) break;
                     if (string.IsNullOrWhiteSpace(page.RawLastTimestamp) || page.Records.Count == 0 && page.RawLastTimestamp.Length == 0)

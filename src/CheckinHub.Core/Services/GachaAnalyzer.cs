@@ -199,6 +199,26 @@ public static class GachaAnalyzer
                 FourHardPity = 0,
                 Total = records.Count,
             };
+            if (endfield)
+            {
+                var categoryRaw = records.Select(r => r.Category).LastOrDefault(c => !string.IsNullOrWhiteSpace(c));
+                var itemKind = records.Select(r => r.ItemType).LastOrDefault(t => !string.IsNullOrWhiteSpace(t));
+                var official = SklandGachaParser.EndfieldOfficialCategory(categoryRaw, poolType, itemKind);
+                stats.Category = official.Key;
+                stats.CategoryName = official.Name;
+                stats.CategoryOrder = official.Order;
+            }
+            else
+            {
+                // 方舟分类名只能取官网分类目录，不凭池 ID 猜；重同步时由 MergeSkland 回填旧记录。
+                var officialName = records.Select(r => r.CategoryName).LastOrDefault(n => !string.IsNullOrWhiteSpace(n));
+                if (!string.IsNullOrWhiteSpace(officialName))
+                {
+                    stats.Category = records.Select(r => r.Category).LastOrDefault(c => !string.IsNullOrWhiteSpace(c)) ?? string.Empty;
+                    stats.CategoryName = officialName!.Trim();
+                    stats.CategoryOrder = records.Where(r => r.CategoryOrder > 0).Select(r => r.CategoryOrder).DefaultIfEmpty(0).Min();
+                }
+            }
             var observedPity = 0;
             var paidPity = 0;
             var paidTopSeen = 0;

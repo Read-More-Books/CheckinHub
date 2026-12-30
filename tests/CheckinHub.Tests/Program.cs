@@ -85,6 +85,7 @@ internal static class Program
         Round31OfficialMetadataUiTests.Run(Run);
         Round32BannerRarityAndTimingTests.Run(Run);
         Round33SklandGachaTests.Run(Run);
+        Round34OfficialCategoriesTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);

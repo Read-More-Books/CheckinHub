@@ -394,15 +394,23 @@ public partial class MainActivity
             var hasGold = summary.RecentFiveStars.Count > 0;
             if (hasMonths) AddWithTopMargin(content, BuildGachaMonths(summary), 10);
             if (hasGold) AddWithTopMargin(content, BuildGachaGoldLog(summary), 10);
-            var poolHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            poolHead.SetGravity(GravityFlags.CenterVertical);
-            poolHead.SetPadding(UiKit.Dp(4), UiKit.Dp(18), UiKit.Dp(4), UiKit.Dp(6));
             var sklandSummary = rule.AuthKind == "skland";
-            poolHead.AddView(UiKit.Text(this, sklandSummary ? "卡池统计" : "卡池进度", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            poolHead.AddView(UiKit.Text(this, sklandSummary ? $"{summary.Pools.Count} 个有记录卡池" : $"{summary.Pools.Count} 个活跃卡池", 10.5f, Palette.Text3));
-            content.AddView(poolHead);
-            foreach (var pool in summary.Pools)
-                AddWithTopMargin(content, BuildGachaPoolCard(pool, summary.TopRank == 4 ? "S" : summary.TopRank == 6 ? "6★" : "5★", summary.GameKey), 8);
+            if (sklandSummary && summary.Pools.Any(pool => !string.IsNullOrWhiteSpace(pool.CategoryName)))
+            {
+                // v3.7.01：森空岛两游戏按官网分类分区（方舟取官网分类目录，终末地取官方 pool_type），分区内保留官方卡池名明细。
+                AppendSklandOfficialCategories(content, summary);
+            }
+            else
+            {
+                var poolHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+                poolHead.SetGravity(GravityFlags.CenterVertical);
+                poolHead.SetPadding(UiKit.Dp(4), UiKit.Dp(18), UiKit.Dp(4), UiKit.Dp(6));
+                poolHead.AddView(UiKit.Text(this, sklandSummary ? "卡池统计" : "卡池进度", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                poolHead.AddView(UiKit.Text(this, sklandSummary ? $"{summary.Pools.Count} 个有记录卡池" : $"{summary.Pools.Count} 个活跃卡池", 10.5f, Palette.Text3));
+                content.AddView(poolHead);
+                foreach (var pool in summary.Pools)
+                    AddWithTopMargin(content, BuildGachaPoolCard(pool, summary.TopRank == 4 ? "S" : summary.TopRank == 6 ? "6★" : "5★", summary.GameKey), 8);
+            }
         }
         else
         {

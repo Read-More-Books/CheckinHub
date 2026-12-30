@@ -64,6 +64,8 @@ public static class GachaArchiveFormat
                     OccurredAtMs = r.OccurredAtMs,
                     Position = r.Position,
                     Category = r.Category ?? string.Empty,
+                    CategoryName = r.CategoryName ?? string.Empty,
+                    CategoryOrder = r.CategoryOrder,
                 }).ToList(),
             });
         }

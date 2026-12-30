@@ -143,7 +143,14 @@ public static class GachaFileImport
                     Uid = uid,
                     PoolName = Scalar(record["poolName"]).Trim(),
                     Category = Scalar(record["category"]).Trim(),
+                    CategoryName = Scalar(record["categoryName"]).Trim(),
                 };
+                var orderText = Scalar(record["categoryOrder"]).Trim();
+                if (orderText.Length > 0)
+                {
+                    if (!int.TryParse(orderText, NumberStyles.None, CultureInfo.InvariantCulture, out var categoryOrder)) { skipped++; continue; }
+                    parsed.CategoryOrder = categoryOrder;
+                }
                 var freeText = Scalar(record["isFree"]).Trim();
                 if (freeText.Equals("true", StringComparison.OrdinalIgnoreCase)) parsed.IsFree = true;
                 var versionText = Scalar(record["poolVersion"]).Trim();

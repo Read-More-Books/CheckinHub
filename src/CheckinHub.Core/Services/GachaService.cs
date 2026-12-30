@@ -341,6 +341,8 @@ public sealed class GachaService
         PoolVersion = r.PoolVersion,
         IsFree = r.IsFree,
         Category = r.Category ?? string.Empty,
+        CategoryName = r.CategoryName ?? string.Empty,
+        CategoryOrder = r.CategoryOrder,
     };
 
     /// <summary>
@@ -355,17 +357,42 @@ public sealed class GachaService
             var key = SklandMergeKey(old);
             map[key] = old;
         }
-        foreach (var fresh in incoming ?? new List<GachaRecord>())
+        var freshList = incoming ?? new List<GachaRecord>();
+        // 官网分类目录可能重排或改名：仅用本次官方元数据回填缺少分类名/顺序的旧记录，不改写已有官方名称。
+        var categoryMeta = freshList.Where(r => !string.IsNullOrWhiteSpace(r.CategoryName) && !string.IsNullOrWhiteSpace(r.Category))
+            .GroupBy(r => r.Category, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (Name: g.First().CategoryName, Order: g.Where(r => r.CategoryOrder > 0).Select(r => r.CategoryOrder).DefaultIfEmpty(0).Min()), StringComparer.Ordinal);
+        var replaced = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var fresh in freshList)
         {
             var key = SklandMergeKey(fresh);
+            replaced.Add(key);
             if (map.TryGetValue(key, out var old))
             {
                 if (old.PoolVersion.HasValue && !fresh.PoolVersion.HasValue)
                     fresh.PoolVersion = old.PoolVersion;
                 if (string.IsNullOrWhiteSpace(fresh.PoolName) && !string.IsNullOrWhiteSpace(old.PoolName))
                     fresh.PoolName = old.PoolName;
+                if (string.IsNullOrWhiteSpace(fresh.CategoryName) && !string.IsNullOrWhiteSpace(old.CategoryName))
+                    fresh.CategoryName = old.CategoryName;
+                if (fresh.CategoryOrder <= 0 && old.CategoryOrder > 0)
+                    fresh.CategoryOrder = old.CategoryOrder;
+                if (string.IsNullOrWhiteSpace(fresh.Category) && !string.IsNullOrWhiteSpace(old.Category))
+                    fresh.Category = old.Category;
             }
             map[key] = fresh;
+        }
+        foreach (var pair in map.ToList())
+        {
+            if (replaced.Contains(pair.Key)) continue;
+            var old = pair.Value;
+            if (string.IsNullOrWhiteSpace(old.CategoryName) && !string.IsNullOrWhiteSpace(old.Category) && categoryMeta.TryGetValue(old.Category, out var meta))
+            {
+                var filled = CopySklandRecord(old);
+                filled.CategoryName = meta.Name;
+                if (filled.CategoryOrder <= 0) filled.CategoryOrder = meta.Order;
+                map[pair.Key] = filled;
+            }
         }
         return map.Values
             .OrderBy(r => r.OccurredAtMs)
@@ -373,6 +400,13 @@ public sealed class GachaService
             .ThenBy(r => r.Id, StringComparer.Ordinal)
             .ToList();
     }
+
+    private static GachaRecord CopySklandRecord(GachaRecord r) => new()
+    {
+        Id = r.Id, PoolType = r.PoolType, PoolName = r.PoolName, Name = r.Name, ItemType = r.ItemType, Rank = r.Rank,
+        Time = r.Time, ResourceId = r.ResourceId, Uid = r.Uid, OccurredAtMs = r.OccurredAtMs, Position = r.Position,
+        PoolVersion = r.PoolVersion, IsFree = r.IsFree, Category = r.Category, CategoryName = r.CategoryName, CategoryOrder = r.CategoryOrder,
+    };
 
     private static string SklandMergeKey(GachaRecord record)
     {

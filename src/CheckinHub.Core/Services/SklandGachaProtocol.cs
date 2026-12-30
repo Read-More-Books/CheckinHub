@@ -63,7 +63,7 @@ public static class SklandGachaParser
         return result;
     }
 
-    public static ArknightsPage ParseArknightsHistory(JsonNode? root, string categoryId)
+    public static ArknightsPage ParseArknightsHistory(JsonNode? root, string categoryId, string? categoryName = null, int categoryOrder = 0)
     {
         EnsureSuccess(root, "读取明日方舟寻访记录");
         if (root?["data"] is not JsonObject data || data["list"] is not JsonArray list || !TryBool(data["hasMore"], out var hasMore))
@@ -102,6 +102,8 @@ public static class SklandGachaParser
                 OccurredAtMs = ms,
                 Position = pos,
                 Category = categoryId ?? string.Empty,
+                CategoryName = CleanName(categoryName ?? string.Empty),
+                CategoryOrder = categoryOrder,
             });
         }
         return new ArknightsPage { Records = records, HasMore = hasMore, RawLastTimestamp = rawLastTs, RawLastPosition = rawLastPos };
@@ -150,6 +152,7 @@ public static class SklandGachaParser
                     throw new ProtocolException("终末地卡池期次格式异常。");
                 version = parsedVersion;
             }
+            var officialCategory = EndfieldOfficialCategory(weaponSide ? "weapon" : requestedPoolType, poolId, weaponSide ? "武器" : "角色");
             records.Add(new GachaRecord
             {
                 Id = (weaponSide ? "ef:w:" : "ef:c:") + gachaTs + ":" + rawSeq,
@@ -164,10 +167,32 @@ public static class SklandGachaParser
                 Position = seq,
                 PoolVersion = version,
                 IsFree = !weaponSide && IsTrue(item["isFree"]),
-                Category = weaponSide ? "weapon" : requestedPoolType,
+                Category = officialCategory.Key,
+                CategoryName = officialCategory.Name,
+                CategoryOrder = officialCategory.Order,
             });
         }
         return new EndfieldPage { Records = records, HasMore = hasMore, RawLastSequence = rawLastSequence };
+    }
+
+    /// <summary>终末地：官方 pool_type 枚举对应官方分类名；武器渠道再区分武库申领与重构申领。</summary>
+    /// <remarks>优先使用官方返回/保存的 pool_type；老档案仅存池 ID 时按已知前缀回退，未知枚举不冒充任何已知官方池。</remarks>
+    public static (string Key, string Name, int Order) EndfieldOfficialCategory(string? rawCategory, string? poolId, string? itemType = null)
+    {
+        var raw = (rawCategory ?? string.Empty).Trim();
+        var pid = (poolId ?? string.Empty).Trim().ToLowerInvariant();
+        var weapon = raw is "weapon" or "rerun_weapon" || (itemType ?? string.Empty).Contains("武器", StringComparison.Ordinal)
+            || pid.StartsWith("weapon", StringComparison.Ordinal) || pid.StartsWith("wepon", StringComparison.Ordinal)
+            || pid.StartsWith("rerun_wpn_", StringComparison.Ordinal);
+        if (weapon)
+            return raw == "rerun_weapon" || pid.StartsWith("rerun_wpn_", StringComparison.Ordinal) || pid.StartsWith("rerun", StringComparison.Ordinal)
+                ? ("rerun_weapon", "重构申领", 40) : ("weapon", "武库申领", 30);
+        if (raw == "E_CharacterGachaPoolType_Rerun" || pid.StartsWith("rerun_chr_", StringComparison.Ordinal)) return ("rerun", "重构寻访", 20);
+        if (raw == "E_CharacterGachaPoolType_Special" || pid.StartsWith("special", StringComparison.Ordinal)) return ("special", "特许寻访", 10);
+        if (raw == "E_CharacterGachaPoolType_Joint" || pid.StartsWith("joint", StringComparison.Ordinal)) return ("joint", "辉光庆典", 50);
+        if (raw == "E_CharacterGachaPoolType_Beginner" || pid.StartsWith("beginner", StringComparison.Ordinal)) return ("beginner", "启程寻访", 70);
+        if (raw == "E_CharacterGachaPoolType_Standard" || pid.StartsWith("standard", StringComparison.Ordinal)) return ("standard", "基础寻访", 60);
+        return ("other", "其他寻访", 90);
     }
 
     public static long ParseSequence(string? raw)
