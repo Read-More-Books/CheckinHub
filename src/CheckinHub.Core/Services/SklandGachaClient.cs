@@ -13,6 +13,8 @@ public sealed class SklandGachaBatch
     public string Message { get; init; } = string.Empty;
     public string Uid { get; init; } = string.Empty;
     public List<GachaRecord> Records { get; init; } = new();
+    public int ArknightsCategoriesQueried { get; init; }
+    public int ArknightsPagesFetched { get; init; }
 }
 
 /// <summary>可替换传输层，使授权换取、分页、过滤、失败不落盘全部能离线测试；默认实现使用应用统一 HttpUtil。</summary>
@@ -79,6 +81,7 @@ public sealed class SklandGachaClient
                 return Fail(GachaFetchState.Empty, "官方暂未返回可查询的寻访分类：可能当前没有寻访记录，或登录态不包含该角色的官网查询权限。");
 
             var records = new Dictionary<string, GachaRecord>(StringComparer.Ordinal);
+            var pagesFetched = 0;
             for (var ci = 0; ci < categories.Count; ci++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -93,7 +96,8 @@ public sealed class SklandGachaClient
                               + "&category=" + Uri.EscapeDataString(category.Id) + "&size=" + ArkPageSize.ToString(CultureInfo.InvariantCulture);
                     if (hasCursor)
                         url += "&gachaTs=" + Uri.EscapeDataString(cursorTs) + "&pos=" + cursorPos.ToString(CultureInfo.InvariantCulture);
-                    var response = await SendOkAsync(HttpMethod.Get, url, headers, null, "明日方舟寻访记录", cancellationToken).ConfigureAwait(false);
+                    var response = await SendOkAsync(HttpMethod.Get, url, headers, null, $"明日方舟寻访记录（{category.Name}，第 {pageNo + 1} 页）", cancellationToken).ConfigureAwait(false);
+                    pagesFetched++;
                     var page = SklandGachaParser.ParseArknightsHistory(response.Json, category.Id, category.Name, ci + 1);
                     foreach (var record in page.Records) records[record.Id] = record;
                     if (!page.HasMore) break;
@@ -115,7 +119,7 @@ public sealed class SklandGachaClient
                 return new SklandGachaBatch { State = GachaFetchState.Empty, Uid = roleUid, Message = "官方返回的寻访记录为空：该角色可能尚未抽卡，或记录已超出官方可查询期限。" };
             var list = records.Values.OrderBy(r => r.OccurredAtMs).ThenBy(r => r.Position).ToList();
             progress?.Report($"官方返回 {list.Count} 条记录，正在合并到本机…");
-            return new SklandGachaBatch { State = GachaFetchState.Ok, Uid = roleUid, Records = list };
+            return new SklandGachaBatch { State = GachaFetchState.Ok, Uid = roleUid, Records = list, ArknightsCategoriesQueried = categories.Count, ArknightsPagesFetched = pagesFetched };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -86,7 +86,10 @@ public sealed class GachaService
             AddedCount = added,
             TotalCount = stored.Records.Count,
             Summary = summary,
-            Message = $"读取完成：新增 {added} 条，共 {stored.Records.Count} 条（{summary.GameName} · 六星 {summary.TopCount} · 五星 {summary.FourCount}）",
+            Message = $"读取完成：新增 {added} 条，共 {stored.Records.Count} 条（{summary.GameName} · 六星 {summary.TopCount} · 五星 {summary.FourCount}）"
+                + (gameKey == "arknights" && batch.ArknightsCategoriesQueried > 0
+                    ? $" · 官方分类 {batch.ArknightsCategoriesQueried} 个 / {batch.ArknightsPagesFetched} 页 / 本机 {summary.Pools.Count} 个卡池"
+                    : string.Empty),
         };
     }
 

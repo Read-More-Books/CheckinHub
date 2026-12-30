@@ -656,7 +656,7 @@ internal static class Round33SklandGachaTests
             Has(gacha, "派生读取凭据只驻留内存，不写入本机", "read panel states derived credentials memory-only");
             Has(gacha, "可恢复本应用导出的长期档案（含明日方舟与终末地）", "long-term restore advertised to new games");
             Has(gacha, "\"六星总数\"", "overview six-star total");
-            Has(gacha, "六星含官方标记的免费抽；免费抽只计入总抽与六星，不推进也不重置付费垫抽。", "overview explains free draw semantics");
+            Has(gacha, "六星含官方标记的免费抽；免费抽计入总抽与六星，但不推进也不重置付费垫抽。", "overview explains free draw semantics");
             Has(gacha, "sklandRanking ? \"最近六星\" : \"最近出金\"", "history title uses six stars for new games");
             Has(gacha, "? (hit.IsFree ? \"免费抽\" : hit.IntervalComplete", "free six hit labelled explicitly");
             Has(gacha, "summary.GameKey == \"endfield\" ? $\"付费间隔 {hit.Pity} 抽\" : $\"本池间隔 {hit.Pity} 抽\"", "paid vs observed pool intervals accurately named");

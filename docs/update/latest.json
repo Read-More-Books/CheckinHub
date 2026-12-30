@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.03",
-  "tag": "v3.7.03",
-  "versionCode": 52,
-  "title": "CheckinHub v3.7.03 · 抽卡展示完善与更新提示",
-  "notes": "小改／修订 +0.01：v3.7.02 → v3.7.03，versionCode 51→52。森空岛结果只展示官方五星、六星明细并使用实际人物、武器与卡池图片；非 UP 统一写明歪（非 UP），不再称歪到常驻；分类与普通卡池支持真实折叠展开；到期启动检查更新只显示“当前已是最新版 v版本号”。273 项离线回归通过；Release 0 errors / 140 既有警告；档期名单外保持未知；本轮未重新模拟器或真实账号验收。",
-  "apk": "CheckinHub-3.7.03.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.03/CheckinHub-3.7.03.apk",
+  "version": "3.7.04",
+  "tag": "v3.7.04",
+  "versionCode": 53,
+  "title": "CheckinHub v3.7.04 · 非 UP 表述、免费抽说明与分类诊断",
+  "notes": "小改／修订 +0.01：v3.7.03 → v3.7.04，versionCode 52→53。非 UP 统一显示「歪（非 UP）」不再推断常驻；终末地免费抽计入总抽与六星但不推进或重置付费垫抽；方舟读取完成报告官方分类数、请求页数与本机卡池数，失败定位到分类与页；启动自动检查已是最新只显示当前版本号。273 项离线回归通过；Release 0 errors / 140 条既有警告；档期与常驻信息来自公开审计资料，未收录保持未判定，本轮未用真实账号逐抽对照或重新模拟器验收。",
+  "apk": "CheckinHub-3.7.04.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.04/CheckinHub-3.7.04.apk",
   "size": 31480887,
-  "sha256": "ef05f1cd623c7344bb2732d444860899feac7bb461361c9361daaa5557a66bb0",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.03/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.03"
+  "sha256": "b76092166e159d99fed098ca31b2c2f8f68b31e4c7e9ac4cdd7e9bede8e91616",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.04/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.04"
 }

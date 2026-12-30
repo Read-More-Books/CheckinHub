@@ -1,6 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v3.7.01（versionCode 50）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.01) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.7.01)。
+> **当前正式版 v3.7.04（versionCode 53）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.04) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v3.7.04)。
+>
+> **v3.7.04 是小改／修订（+0.01，versionCode 52→53）。** 非 UP 结果统一写为「歪（非 UP）」而不推断为常驻；终末地免费抽计入总抽与六星、不推进或重置付费垫抽；方舟读取结果报告官方分类、页数与本机卡池数以便诊断；自动检查已是最新只显示当前版本。详见 [v3.7.04 发布说明](docs/release-notes-3.7.04.md)。
 >
 > **v3.7.01 是小改／修订（+0.01，versionCode 49→50）。** 森空岛两款游戏的读取结果按官方寻访分类分区显示：明日方舟使用官网分类目录返回的名称与顺序；终末地使用官方 `pool_type` 对应的「特许寻访」「重构寻访」「辉光庆典」「基础寻访」「启程寻访」，武器区分「武库申领」「重构申领」。每个分类下保留原始官方 `poolName` 的具体卡池卡，分类头展示合计；官方分类名、顺序随记录进入长期档案，旧 v3.7 记录再次同步只回填缺失元数据，不改抽卡事实或四个旧游戏。免费抽/总抽口径不变。**271 passed / 0 failed**；正式包 `CheckinHub-3.7.01.apk`，25,494,750 bytes，SHA-256 `f0cacd816582c0d0f3f8efe29af71718c1338b1222fc8860082d6daa65764d9a`；Android 15 模拟器以合成记录截图核验，未用真实森空岛账号线上回读，未重验实体手机、深色与字体缩放。详见 [v3.7.01 发布说明](docs/release-notes-3.7.01.md)。
 >

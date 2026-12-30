@@ -569,8 +569,8 @@ public partial class MainActivity
         if (sklandRanking)
         {
             var summaryScope = UiKit.Text(this, rule.GameKey == "endfield"
-                ? "六星含官方标记的免费抽；免费抽只计入总抽与六星，不推进也不重置付费垫抽。不估算平均出金或 UP 概率。"
-                : "仅按可见官方记录统计六星与五星；不估算平均出金、共享保底或 UP／歪。官方可查询窗口之外的历史需靠本机长期档案保留。", 9.8f, Palette.Text3);
+                ? "六星含官方标记的免费抽；免费抽计入总抽与六星，但不推进也不重置付费垫抽。UP／非 UP 仅按已收录的官方 UP 名单判定，未收录卡池不标注；不估算平均出金。"
+                : "仅按可见官方记录统计六星与五星；UP／非 UP 按已收录的档期 UP 名单判定，未收录档期不标注。不估算平均出金或共享保底；官方窗口之外的历史依赖本机长期档案。", 9.8f, Palette.Text3);
             summaryScope.SetLineSpacing(0f, 1.36f);
             summaryScope.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             panel.AddView(summaryScope);
@@ -915,6 +915,10 @@ public partial class MainActivity
             var upSub = UiKit.Text(this, upCounts, 10f, Palette.Text3);
             upSub.SetPadding(0, UiKit.Dp(3), 0, 0);
             card.AddView(upSub);
+            var upMeaning = UiKit.Text(this, "「歪」仅表示该次六星未命中当期 UP 名单，不推断其属于常驻；名单未收录保持未判定。", 9.5f, Palette.Text4);
+            upMeaning.SetLineSpacing(0f, 1.32f);
+            upMeaning.SetPadding(0, UiKit.Dp(3), 0, 0);
+            card.AddView(upMeaning);
         }
 
         if (pool.FiveStars.Count > 0)
