@@ -81,7 +81,9 @@ public static class GachaAnalyzer
                     // 第一条可见五星的前方历史可能被接口截断，不冒充完整保底。后续每条区间均有上一可见五星作起点。
                     var intervalComplete = stats.TopCount > 0;
                     var hitName = (record.Name ?? string.Empty).Trim();
-                    bool? featured = canJudgeFeatured ? !standard!.Contains(hitName) : null;
+                    // 官方抽卡接口只返回抽中物品，不返回「歪／UP」判定。不能把非旧常驻名单的五星一律视为 UP：
+                    // 官方扩充常驻、常驻角色限时 UP、同名多形态都会让这种排除法误判。没有绑定该档期官方 UP 名单时明确为未知。
+                    bool? featured = canJudgeFeatured ? GachaOfficialVerdictCatalog.JudgeMhy(gameKey, record.Time, hitName) : gameKey == "wuwa" ? GachaOfficialVerdictCatalog.JudgeWuwa(poolType, record.Time, record.ResourceId) : null;
                     stats.FiveStars.Add(new GachaFiveStarRecord
                     {
                         Name = hitName,
@@ -198,6 +200,7 @@ public static class GachaAnalyzer
                 HardPity = 0,
                 FourHardPity = 0,
                 Total = records.Count,
+                Records = records,
             };
             if (endfield)
             {
@@ -243,6 +246,18 @@ public static class GachaAnalyzer
                         IsFree = free,
                         Position = record.Position,
                     };
+                    // 终末地：仅限定/重构角色池的官方单一 up6CharId 可判六星 UP／非 UP；武器、联合、标准、启程、未知不猜。
+                    if (endfield && string.Equals(record.ItemType, "角色", StringComparison.Ordinal) && GachaOfficialVerdictCatalog.EndfieldUpSixId(poolType) is { } upSix)
+                    {
+                        var isUp = string.Equals((record.ResourceId ?? string.Empty).Trim(), upSix, StringComparison.OrdinalIgnoreCase);
+                        hit.IsFeatured = isUp;
+                        if (isUp) stats.UpCount++; else stats.OffBannerCount++;
+                    }
+                    if (!endfield && string.Equals(record.ItemType, "角色", StringComparison.Ordinal) && GachaOfficialVerdictCatalog.JudgeArknights(record.Time, record.Name) is { } arkUp)
+                    {
+                        hit.IsFeatured = arkUp;
+                        if (arkUp) stats.UpCount++; else stats.OffBannerCount++;
+                    }
                     if (endfield)
                     {
                         if (free)
@@ -277,6 +292,8 @@ public static class GachaAnalyzer
             stats.CurrentPity = endfield ? paidPity : observedPity;
             stats.CurrentPityIsLowerBound = endfield ? paidTopSeen == 0 : stats.TopCount == 0;
             stats.TopRate = Math.Round(stats.TopCount * 100.0 / stats.Total, 2);
+            var judgedUp = stats.UpCount + stats.OffBannerCount;
+            stats.UpWinRate = judgedUp > 0 ? Math.Round(stats.UpCount * 100.0 / judgedUp, 1) : null;
             // 跨池共享保底/免费抽/轮换保证使单池平均不成立；不输出可能误导的均抽。
             stats.AverageTop = null;
             stats.FiveStars.Reverse();
@@ -286,6 +303,8 @@ public static class GachaAnalyzer
             summary.FourCount += stats.FourCount;
             summary.FreeCount += stats.FreeCount;
             summary.FreeTopCount += stats.FreeTopCount;
+            summary.UpCount += stats.UpCount;
+            summary.OffBannerCount += stats.OffBannerCount;
         }
         summary.TopRate = summary.TotalPulls > 0 ? Math.Round(summary.TopCount * 100.0 / summary.TotalPulls, 2) : 0;
         summary.AverageTop = null;

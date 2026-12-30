@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.01",
-  "tag": "v3.7.01",
-  "versionCode": 50,
-  "title": "CheckinHub v3.7.01 · 森空岛抽卡按官方寻访分类显示",
-  "notes": "小改／修订 +0.01：v3.7 → v3.7.01，versionCode 49→50。方舟按官网分类目录返回的名称与顺序分区；终末地按官方 pool_type 显示特许寻访／重构寻访／辉光庆典／基础寻访／启程寻访，武器区分武库申领与重构申领。结果页新增官方分类分区及分类合计，分类内保留原始官方 poolName 卡池卡，未知分类不冒充官方。分类名与顺序随长期档案保存，旧 v3.7 记录再次同步只回填缺失元数据，不改抽卡事实、免费统计或旧四游戏。271 项离线测试通过；Release 0 errors / 140 条既有警告；Android 15 模拟器以合成档案截图核验，未用真实森空岛账号线上回读，未重验实体手机、深色与字体缩放。",
-  "apk": "CheckinHub-3.7.01.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.01/CheckinHub-3.7.01.apk",
-  "size": 25494750,
-  "sha256": "f0cacd816582c0d0f3f8efe29af71718c1338b1222fc8860082d6daa65764d9a",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.01/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.01"
+  "version": "3.7.02",
+  "tag": "v3.7.02",
+  "versionCode": 51,
+  "title": "CheckinHub v3.7.02 · 全部逐抽、手动读取、全量官方图片与官方 UP 判定",
+  "notes": "小改／修订 +0.01：v3.7.01 → v3.7.02，versionCode 50→51。两森空岛游戏全部逐抽显示、彻底取消自动读取、内置新增539张官方图片；关闭旧常驻名单误判，歪/不歪接入可追溯档期名单：米游三角色池、鸣潮角色池、终末地限定/重构角色池、方舟六星UP。未收录档期保持未知。271项离线测试通过；Release 0 errors / 140条既有警告；未以真实账号逐抽对照。",
+  "apk": "CheckinHub-3.7.02.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.02/CheckinHub-3.7.02.apk",
+  "size": 31476791,
+  "sha256": "911edff05bb0996831c837d39b550222539add3ea68383d05d7205a1d0e62306",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.02/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.02"
 }

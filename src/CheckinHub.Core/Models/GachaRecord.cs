@@ -298,6 +298,9 @@ public sealed class GachaPoolStats
 
     public List<GachaFiveStarRecord> FiveStars { get; set; } = new();
 
+    /// <summary>v3.7.02：该官网分类卡池中读取到的全部抽卡事件（含低星，按官方顺序）；用于逐抽展示，不仅展示最高稀有度。</summary>
+    public List<GachaRecord> Records { get; set; } = new();
+
     /// <summary>终末地：本池免费抽数；付费抽数 = Total - FreeCount。其它游戏为 0。</summary>
     public int FreeCount { get; set; }
 

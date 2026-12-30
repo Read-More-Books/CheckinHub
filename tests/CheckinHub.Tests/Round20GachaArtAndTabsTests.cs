@@ -128,7 +128,7 @@ internal static class Round20GachaArtAndTabsTests
                 Check(bytes.Length > 1000 && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F' && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P', "real nonempty WebP asset: " + id);
             }
             var files = Directory.GetFiles(AssetDir(), "*.webp").Select(Path.GetFileNameWithoutExtension).ToList();
-            Equal(523, files.Count, "complete audited inventory");
+            Equal(1062, files.Count, "complete audited inventory including 539 new Skland entries");
             Equal(111, files.Count(name => name!.StartsWith("wuwa_", StringComparison.Ordinal) && !name.StartsWith("wuwa_c_", StringComparison.Ordinal) && !name.StartsWith("wuwa_w_", StringComparison.Ordinal)), "WuWa only uses new ID names");
             Equal(0, files.Count(name => name!.StartsWith("wuwa_c_", StringComparison.Ordinal) || name.StartsWith("wuwa_w_", StringComparison.Ordinal)), "mislabeled old WuWa artifacts are no longer packaged");
             Equal(157, files.Count(name => name!.StartsWith("genshin_", StringComparison.Ordinal)), "Genshin audited inventory unchanged");

@@ -112,25 +112,26 @@ internal static class Round9GachaTests
             Equal(16.67, s.TopRate, "gold rate");
             Equal(1, s.CompleteIntervals, "one exact interval from second visible gold");
             Equal(4.0, s.AverageTop, "average exact interval is 4, not total/gold 6 or censored 4+4");
-            Equal(1, s.UpCount, "non-standard name counts UP");
-            Equal(1, s.OffBannerCount, "Diluc is a known standard character");
+            Equal(0, s.UpCount, "non-standard name alone never fabricates official UP");
+            Equal(2, s.OffBannerCount, "both hits fall inside audited official windows and are not featured");
+            Equal(0, s.VerdictUnknownCount, "official time window resolves both hits");
             var p = s.Pools.Single();
             Equal(4, p.CurrentPity, "pity since latest gold");
             Check(!p.CurrentPityIsLowerBound, "a visible gold anchors current pity");
             Equal(4, p.CurrentFourPity, "four or above pity independent");
             Equal(10, p.FourHardPity, "four star hard ceiling");
-            Equal(50.0, p.UpWinRate, "UP rate 1 of 2");
+            Equal(0.0, p.UpWinRate, "UP rate 0 of 2 from official roster");
             var latest = p.FiveStars[0];
             Equal("新限定甲", latest.Name, "newest gold first");
             Check(latest.IntervalComplete, "second gold interval anchored by first visible gold");
             Equal(4, latest.Pity, "exact 4 pulls after first gold");
-            Equal(true, latest.IsFeatured, "new limited marked featured-side");
+            Equal(false, latest.IsFeatured, "name not featured in its official time window");
             var oldest = p.FiveStars[1];
             Check(!oldest.IntervalComplete, "first visible gold may be right-censored");
             Equal(4, oldest.Pity, "visible count before first gold still shown as observed");
-            Equal(false, oldest.IsFeatured, "known standard marked off-banner");
+            Equal(false, oldest.IsFeatured, "name not featured in audited official window");
             Equal("迪卢克", s.RecentFiveStars[^1].Name, "global recency lists oldest of two last");
-            Equal(0, p.VerdictUnknownCount, "known catalogue covers both hits");
+            Equal(0, p.VerdictUnknownCount, "both hits resolved by official roster");
         });
 
         run("R15 analyzer: no gold never masquerades as zero pity; single gold has no average; weapon/non-character pools have no 50:50 verdict", () =>
@@ -141,8 +142,8 @@ internal static class Round9GachaTests
             Check(!noGold.AverageTop.HasValue && !noGold.UpWinRate.HasValue, "no fake averages/rates");
             var oneGold = GachaAnalyzer.BuildSummary("genshin", Data("genshin", R("1", "301", 3, "三星", "2026-12-01 10:00:00"), R("2", "301", 5, "迪卢克", "2026-12-01 10:01:00"))).Pools.Single();
             Check(!oneGold.AverageTop.HasValue, "only censored first interval => average unavailable");
-            Equal(1, oneGold.OffBannerCount, "single hit still gets off-banner verdict");
-            Equal(0.0, oneGold.UpWinRate, "rate 0% among one known off-banner");
+            Equal(1, oneGold.OffBannerCount, "Diluc is off-banner in audited time window");
+            Equal(0.0, oneGold.UpWinRate, "0 of 1 featured");
             var weapon = GachaAnalyzer.BuildSummary("genshin", Data("genshin", R("1", "302", 5, "天空之翼", "2026-12-01 10:00:00"), R("2", "302", 5, "某限定武器", "2026-12-01 10:01:00"))).Pools.Single();
             Check(weapon.FiveStars.All(x => !x.IsFeatured.HasValue), "weapon banner must not be ranked as 50:50");
             Equal(0, weapon.UpCount + weapon.OffBannerCount, "no UP/off counts outside role event");
@@ -151,9 +152,9 @@ internal static class Round9GachaTests
         run("R15 analyzer: HSR standard list and ZZZ S/A ranks use their own top rank", () =>
         {
             var hsr = GachaAnalyzer.BuildSummary("hsr", Data("hsr", R("1", "11", 5, "姬子", "2026-12-01 10:00:00"), R("2", "11", 5, "白露", "2026-12-01 10:01:00"), R("3", "11", 5, "限定甲", "2026-12-01 10:02:00"))).Pools.Single();
-            Equal(2, hsr.OffBannerCount, "two known HSR standard five-stars");
-            Equal(1, hsr.UpCount, "one featured");
-            Equal(33.3, hsr.UpWinRate, "1/3 rounded one decimal");
+            Equal(3, hsr.OffBannerCount, "three hits outside audited featured lists are off-banner");
+            Equal(0, hsr.UpCount, "none featured in audited windows");
+            Equal(0.0, hsr.UpWinRate, "0 of 3 featured");
             Equal(1.0, hsr.AverageTop, "exact intervals each one pull");
             var zzz = GachaAnalyzer.BuildSummary("zzz", Data("zzz", R("1", "2001", 3, "A级", "2026-12-01 10:00:00"), R("2", "2001", 3, "A级", "2026-12-01 10:01:00"), R("3", "2001", 4, "猫又", "2026-12-01 10:02:00"), R("4", "2001", 2, "B级", "2026-12-01 10:03:00"), R("5", "2001", 2, "B级", "2026-12-01 10:04:00"), R("6", "2001", 2, "B级", "2026-12-01 10:05:00")));
             var z = zzz.Pools.Single();
@@ -162,7 +163,8 @@ internal static class Round9GachaTests
             Equal(2, z.FourCount, "only A=3 counts as four-star tier, B and S excluded");
             Equal(3, z.CurrentPity, "S pity after latest top");
             Equal(3, z.CurrentFourPity, "A-or-above pity after latest A/top");
-            Equal(1, z.OffBannerCount, "猫又 is known standard S");
+            Equal(1, z.OffBannerCount, "猫又 outside official featured in window");
+            Equal(0, z.VerdictUnknownCount, "ZZZ hit resolved by official roster");
             Equal(3, z.FiveStars.Single().Pity, "visible count before first S includes two earlier A and S itself");
             Check(!z.FiveStars.Single().IntervalComplete, "first visible S is not treated as complete pity interval");
         });

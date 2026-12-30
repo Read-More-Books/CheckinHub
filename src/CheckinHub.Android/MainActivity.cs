@@ -489,8 +489,7 @@ public partial class MainActivity : Activity
         CloseDrawerImmediate();
         RebuildNav();
         RenderPage(animate: _motionEnabled);
-        // 已有森空岛登录且只有一个对应角色时，进入方舟／终末地即自动读取一次；失败保留本机档案并由按钮重试。
-        if (page == AppPage.Gacha) TryAutoFetchSklandGacha();
+        // v3.7.02：森空岛两款游戏只由用户点按读取，不在进入页面、切换游戏或渲染后自动联网。
         // 侧栏/抽屉切页后再次确保抽屉收起（含动画/遮罩残留）。
         CloseDrawerImmediate();
         // 切页只展示已有独立缓存，不发网络请求；资源/战绩分别由各自的手动刷新触发。

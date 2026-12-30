@@ -282,7 +282,7 @@ internal static class Round11GachaPolishTests
             NotContains(gacha, "scopeNote", "old recent-gold footnote block removed");
             NotContains(gacha, "该卡池未登记硬保底规则", "old pity disclaimer removed");
             NotContains(gacha, "UP/歪按已知常驻名单保守归类", "old long gold footnote removed");
-            Contains(gacha, "UP / 歪按常驻名单估算，仅供参考", "one short contextual caveat retained only when verdicts shown");
+            Contains(gacha, "UP／歪按对应档期已审计的官方 UP 名单判定；未收录档期不标注", "official roster provenance shown when verdicts are present");
             Contains(file, "读取文件失败，本机记录未改动：", "file errors concise and preserve data");
             NotContains(file, "备份只代表文件所含内容", "old backup disclaimer removed");
             NotContains(file, "本次联网读取时仍会向官方全量核对补齐", "old backup comparison removed");

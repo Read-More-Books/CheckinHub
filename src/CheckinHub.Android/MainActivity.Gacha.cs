@@ -159,7 +159,6 @@ public partial class MainActivity
                 _gachaInfoTab = GachaDefaultInfoTab(key);
                 _gachaScrollToTop = true;
                 RenderPage();
-                TryAutoFetchSklandGacha();
             };
             var lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
             if (index % 3 > 0) lp.LeftMargin = UiKit.Dp(6);
@@ -723,7 +722,7 @@ public partial class MainActivity
                 hasVerdict = true;
                 var off = hit.IsFeatured == false;
                 var verdictTone = off ? Palette.Danger : Palette.Success;
-                var verdict = UiKit.Text(this, off ? "歪到常驻" : "UP 命中", 9.5f, verdictTone, bold: true);
+                var verdict = UiKit.Text(this, off ? "非 UP · 歪" : "UP 命中", 9.5f, verdictTone, bold: true);
                 verdict.SetPadding(UiKit.Dp(7), UiKit.Dp(3), UiKit.Dp(7), UiKit.Dp(3));
                 verdict.Background = UiKit.RoundRect(Palette.Alpha(verdictTone, 0.10f), 999, Palette.Alpha(verdictTone, 0.24f), 1);
                 right.AddView(verdict, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
@@ -742,7 +741,7 @@ public partial class MainActivity
         }
         if (hasVerdict)
         {
-            var legend = UiKit.Text(this, "UP / 歪按常驻名单估算，仅供参考", 9.5f, Palette.Text4);
+            var legend = UiKit.Text(this, "UP／歪按对应档期已审计的官方 UP 名单判定；未收录档期不标注", 9.5f, Palette.Text4);
             legend.SetPadding(0, UiKit.Dp(6), 0, 0);
             panel.AddView(legend);
         }
@@ -947,7 +946,60 @@ public partial class MainActivity
             none.SetPadding(0, UiKit.Dp(9), 0, 0);
             card.AddView(none);
         }
+        if (gameKey is "arknights" or "endfield" && pool.Records.Count > 0) AppendGachaAllRecords(card, pool, gameKey);
         return card;
+    }
+
+    /// <summary>v3.7.02：森空岛两游戏把官方可读取到的每一抽都展示在同一张官方分类卡池卡片里。低星不参与六/五星统计，但仍是完整记录的一部分。</summary>
+    private void AppendGachaAllRecords(LinearLayout card, GachaPoolStats pool, string gameKey)
+    {
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.SetPadding(0, UiKit.Dp(15), 0, UiKit.Dp(3));
+        head.AddView(UiKit.Icon(this, Resource.Drawable.ic_history, 13, Palette.Text3), new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13)) { RightMargin = UiKit.Dp(5) });
+        head.AddView(UiKit.Text(this, "全部抽卡记录", 12f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        head.AddView(UiKit.Text(this, $"官方逐抽 · {pool.Records.Count} 条", 9.8f, Palette.Text3, mono: true));
+        card.AddView(head);
+        var ordered = pool.Records.OrderByDescending(r => r.OccurredAtMs).ThenByDescending(r => r.Position).ThenByDescending(r => r.Id, StringComparer.Ordinal).ToList();
+        foreach (var record in ordered)
+        {
+            var kind = GachaRecordKind(gameKey, record.PoolType, record.ItemType);
+            var tone = kind == BannerPoolType.Unspecified ? Palette.Text2 : GachaKindTone(kind);
+            var rankTone = record.Rank >= 6 ? Palette.Amber : record.Rank == 5 ? Palette.Violet : Palette.Text2;
+            var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            row.SetGravity(GravityFlags.CenterVertical);
+            row.SetPadding(UiKit.Dp(4), UiKit.Dp(5), UiKit.Dp(4), UiKit.Dp(5));
+            row.Background = UiKit.RoundRect(Palette.InkAlpha(record.Rank >= 5 ? 10 : 5), 12, Palette.LineTint(record.Rank >= 6 ? 34 : 18), 1);
+            var art = TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, record.Rank >= 6 ? 38 : 32);
+            if (art != null) row.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(record.Rank >= 6 ? 38 : 32), UiKit.Dp(record.Rank >= 6 ? 38 : 32)) { RightMargin = UiKit.Dp(9), LeftMargin = UiKit.Dp(3) });
+            else
+            {
+                var fallback = new FrameLayout(this);
+                fallback.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.12f), 10, Palette.Alpha(tone, 0.24f), 1);
+                fallback.AddView(UiKit.Icon(this, GachaKindIcon(kind), 17, tone), new FrameLayout.LayoutParams(UiKit.Dp(17), UiKit.Dp(17)) { Gravity = GravityFlags.Center });
+                row.AddView(fallback, new LinearLayout.LayoutParams(UiKit.Dp(32), UiKit.Dp(32)) { RightMargin = UiKit.Dp(9), LeftMargin = UiKit.Dp(3) });
+            }
+            var mid = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            var name = UiKit.Text(this, string.IsNullOrWhiteSpace(record.Name) ? "未命名物品" : record.Name, record.Rank >= 6 ? 13f : 12f, record.Rank >= 5 ? tone : Palette.Text, bold: record.Rank >= 5);
+            name.SetSingleLine(true); name.Ellipsize = TextUtils.TruncateAt.End;
+            mid.AddView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            var time = UiKit.Text(this, $"{record.Time} · 第 {record.Position} 条", 9.3f, Palette.Text3, mono: true);
+            time.SetSingleLine(true); time.Ellipsize = TextUtils.TruncateAt.End;
+            time.SetPadding(0, UiKit.Dp(2), 0, 0);
+            mid.AddView(time);
+            row.AddView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            var right = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            right.SetGravity(GravityFlags.End);
+            var rank = UiKit.Text(this, record.Rank >= 1 && record.Rank <= 6 ? new string('★', record.Rank) : record.Rank + "★", 10.5f, rankTone, bold: record.Rank >= 5, mono: true);
+            rank.Gravity = GravityFlags.End; right.AddView(rank);
+            if (record.IsFree && gameKey == "endfield")
+            {
+                var free = UiKit.Text(this, "免费抽", 9f, Palette.Success, bold: true);
+                free.Gravity = GravityFlags.End; free.SetPadding(0, UiKit.Dp(2), 0, 0); right.AddView(free);
+            }
+            row.AddView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(6) });
+            card.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
+        }
     }
 
     private static string ShortGachaTime(string? time)

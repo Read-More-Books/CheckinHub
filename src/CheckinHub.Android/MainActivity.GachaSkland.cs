@@ -8,11 +8,9 @@ using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
 
-// v3.7：方舟 / 终末地直接复用已登录的森空岛账号。进入游戏时自动读取一次；多角色由用户点选，不经手任何新密码或 token。
+// v3.7：方舟 / 终末地直接复用已登录的森空岛账号。只在用户点按时读取；多角色由用户点选，不经手任何新密码或 token。
 public partial class MainActivity
 {
-    private readonly HashSet<string> _gachaSklandAutoAttempted = new(StringComparer.Ordinal);
-
     /// <summary>读取页主入口：只列真实存在、带登录态且有对应角色的候选；没有登录时只引导到森空岛登录。</summary>
     private void AppendSklandGachaLogin(LinearLayout panel, GachaGameRule rule)
     {
@@ -23,10 +21,10 @@ public partial class MainActivity
         {
             var goLogin = new AuroraButton(this, "去登录森空岛", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true);
             goLogin.Enabled = !_gachaFetching;
-            goLogin.ContentDescription = "前往森空岛账号页登录，之后回到这里自动读取抽卡记录";
+            goLogin.ContentDescription = "前往森空岛账号页登录，回到这里后点按读取抽卡记录";
             goLogin.Click += (_, _) => { if (!_gachaFetching) SelectPage(AppPage.Skland); };
             block.AddView(goLogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(2) });
-            var guide = UiKit.Text(this, "还没有已登录的森空岛账号。到森空岛页登录后回到这里，会自动读取官方抽卡记录，不用填写 UID、不用粘贴链接，也不需要再次授权。", 10.5f, Palette.Text2);
+            var guide = UiKit.Text(this, "还没有已登录的森空岛账号。到森空岛页登录后回到这里，点按「从森空岛读取」即可读取官方抽卡记录，不用填写 UID、不用粘贴链接，也不需要再次授权。", 10.5f, Palette.Text2);
             guide.SetLineSpacing(0f, 1.38f);
             guide.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             block.AddView(guide);
@@ -58,33 +56,13 @@ public partial class MainActivity
             summary.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             block.AddView(summary);
             var hint = UiKit.Text(this, candidates.Count == 1
-                ? "登录后进入本页会自动读取一次，也可随时点按重新读取。只读取官方记录，不消耗或代抽游戏资源；读取失败不会改动已有记录。"
+                ? "点按上方按钮手动读取，不会自动联网。只读取官方记录，不消耗或代抽游戏资源；读取失败不会改动已有记录。"
                 : "点按上方按钮选择要读取的角色。同一森空岛账号下的多个角色分别保存在本机，不会混合统计。", 9.8f, Palette.Text3);
             hint.SetLineSpacing(0f, 1.34f);
             hint.SetPadding(UiKit.Dp(2), UiKit.Dp(4), UiKit.Dp(2), 0);
             block.AddView(hint);
         }
         panel.AddView(block);
-    }
-
-    /// <summary>仅在已选游戏的森空岛候选恰好一个时自动触发；每次进入/切换仅尝试一次，失败后由用户点按重试，避免渲染循环。</summary>
-    private void TryAutoFetchSklandGacha()
-    {
-        if (_page != AppPage.Gacha || _gachaFetching || _profile == null) return;
-        var rule = GachaGameCatalog.Get(_gachaGame);
-        if (rule == null || rule.AuthKind != "skland") return;
-        var candidates = GachaLoginService.FindSklandLogins(_profile, rule.GameKey);
-        if (candidates.Count != 1) return;
-        var login = candidates[0];
-        var host = _pageHost;
-        if (host == null) return;
-        host.Post(() =>
-        {
-            if (_page != AppPage.Gacha || _gachaFetching || _gachaGame != login.GameKey) return;
-            var attemptKey = login.GameKey + "|" + login.Account.Id + "|" + login.Role.Uid + "|" + login.Role.Region;
-            if (!_gachaSklandAutoAttempted.Add(attemptKey)) return;
-            _ = FetchGachaFromSklandAsync(login);
-        });
     }
 
     private async Task FetchGachaFromSklandAsync(GachaStoredLogin login)

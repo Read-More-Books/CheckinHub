@@ -419,7 +419,7 @@ internal static class Round33SklandGachaTests
             Equal(2, summary.FourCount, "only rank 5 counted as five stars");
             Equal(6, summary.TopRank, "six-star top rank");
             Equal(null, summary.AverageTop, "no single-pool average across shared pity");
-            Equal(null, summary.Pools[0].UpWinRate, "no generic UP rate for Arknights");
+            Equal(0.0, summary.Pools[0].UpWinRate, "Arknights verdict comes from audited official banner windows, not static standard names");
             Equal("限定寻访,标准寻访 B,标准寻访 A", string.Join(",", summary.Pools.Select(p => p.Label)), "official pool names used, newest active first");
             var normalA = summary.Pools.First(p => p.PoolType == "normal_a");
             Equal(5, normalA.Total, "normal A pulls");
@@ -626,7 +626,7 @@ internal static class Round33SklandGachaTests
             Equal(false, anchored.CurrentPityIsLowerBound, "once a paid six is observed current paid pity is exact");
         });
 
-        run("R43 Android wiring: two-row six selector, login-only entry, auto once, hidden link input and accurate six/five/free labels", () =>
+        run("R43 Android wiring: two-row six selector, manual login-only button, no auto read, hidden link input and accurate six/five/free labels", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var login = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
@@ -637,13 +637,14 @@ internal static class Round33SklandGachaTests
             Has(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };", "two-row outer container");
             Has(gacha, "if (index % 3 == 0)", "three tiles per row");
             Has(gacha, "row!.AddView(tile, lp);", "tiles placed into row not narrow single line");
-            Has(gacha, "TryAutoFetchSklandGacha();", "selection schedules automatic read");
-            Has(main, "if (page == AppPage.Gacha) TryAutoFetchSklandGacha();", "entering gacha page schedules automatic read");
+            HasNot(gacha, "TryAutoFetchSklandGacha", "selection never triggers automatic network read");
+            HasNot(main, "TryAutoFetchSklandGacha", "entering gacha page never triggers automatic network read");
             Has(login, "if (rule.AuthKind == \"skland\")", "Skland games routed to reuse login");
             Has(login, "AppendSklandGachaLogin(panel, rule);", "Skland UI wired");
             Has(skland, "GachaLoginService.FindSklandLogins(_profile, rule.GameKey)", "reads candidates from existing unlocked profile only");
-            Has(skland, "if (!_gachaSklandAutoAttempted.Add(attemptKey)) return;", "automatic attempt deduplicated per account/role");
-            Has(skland, "if (_page != AppPage.Gacha || _gachaFetching || _gachaGame != login.GameKey) return;", "stale scheduled auto attempt skipped");
+            HasNot(skland, "TryAutoFetchSklandGacha", "automatic read implementation removed, not merely disabled");
+            HasNot(skland, "host.Post(", "no deferred automatic request scheduling");
+            Has(skland, "点按上方按钮手动读取，不会自动联网。", "manual-only behavior explained in panel");
             Has(skland, "_ = FetchGachaFromSklandAsync(fresh[0]);", "single candidate reads with one tap/manual retry");
             Has(skland, "ShowSklandGachaLoginChooser(fresh);", "multiple game roles remain user selectable");
             Has(skland, "SelectPage(AppPage.Skland);", "no login directs to existing Skland page rather than asking for secrets here");
