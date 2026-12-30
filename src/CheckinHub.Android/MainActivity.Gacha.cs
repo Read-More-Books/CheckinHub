@@ -724,7 +724,8 @@ public partial class MainActivity
                 hasVerdict = true;
                 var off = hit.IsFeatured == false;
                 var verdictTone = off ? Palette.Danger : Palette.Success;
-                var verdict = UiKit.Text(this, off ? "非 UP · 歪" : "UP 命中", 9.5f, verdictTone, bold: true);
+                var verdictText = !off ? "UP 命中" : hit.IsVerifiedPermanentStandard ? "歪到常驻" : "非 UP · 歪";
+                var verdict = UiKit.Text(this, verdictText, 9.5f, verdictTone, bold: true);
                 verdict.SetPadding(UiKit.Dp(7), UiKit.Dp(3), UiKit.Dp(7), UiKit.Dp(3));
                 verdict.Background = UiKit.RoundRect(Palette.Alpha(verdictTone, 0.10f), 999, Palette.Alpha(verdictTone, 0.24f), 1);
                 right.AddView(verdict, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });

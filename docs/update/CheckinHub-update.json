@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.04",
-  "tag": "v3.7.04",
-  "versionCode": 53,
-  "title": "CheckinHub v3.7.04 · 非 UP 表述、免费抽说明与分类诊断",
-  "notes": "小改／修订 +0.01：v3.7.03 → v3.7.04，versionCode 52→53。非 UP 统一显示「歪（非 UP）」不再推断常驻；终末地免费抽计入总抽与六星但不推进或重置付费垫抽；方舟读取完成报告官方分类数、请求页数与本机卡池数，失败定位到分类与页；启动自动检查已是最新只显示当前版本号。273 项离线回归通过；Release 0 errors / 140 条既有警告；档期与常驻信息来自公开审计资料，未收录保持未判定，本轮未用真实账号逐抽对照或重新模拟器验收。",
-  "apk": "CheckinHub-3.7.04.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.04/CheckinHub-3.7.04.apk",
-  "size": 31480887,
-  "sha256": "b76092166e159d99fed098ca31b2c2f8f68b31e4c7e9ac4cdd7e9bede8e91616",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.04/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.04"
+  "version": "3.7.05",
+  "tag": "v3.7.05",
+  "versionCode": 54,
+  "title": "CheckinHub v3.7.05 · 常驻身份按稳定角色证据标注",
+  "notes": "小改／修订 +0.01：v3.7.04 → v3.7.05，versionCode 53→54。只对已核验稳定角色 ID 且确认非 UP 的命中显示歪到常驻；鸣潮接入审计快照明确的5个常驻五星ID，未建立证据的游戏保持中性非 UP·歪，不按名字推断常驻。其余抽卡读取、统计、图片、折叠和更新提示不变。273项离线回归通过；Release 0 errors / 140条既有警告。",
+  "apk": "CheckinHub-3.7.05.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.05/CheckinHub-3.7.05.apk",
+  "size": 31484983,
+  "sha256": "b0b73639860b2380eda59dc9fb6c8a41fb6c1a2074a83ff3aeba15b53c99030e",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.05/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.05"
 }

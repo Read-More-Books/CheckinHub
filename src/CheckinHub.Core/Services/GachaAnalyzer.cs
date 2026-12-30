@@ -76,6 +76,7 @@ public static class GachaAnalyzer
                         Pity = pity,
                         IntervalComplete = intervalComplete,
                         IsFeatured = featured,
+                        IsVerifiedPermanentStandard = featured == false && GachaPermanentStandardCatalog.IsVerifiedPermanentStandard(gameKey, record.ResourceId),
                     });
                     if (intervalComplete)
                     {
@@ -232,7 +233,7 @@ public static class GachaAnalyzer
                     {
                         var isUp = string.Equals((record.ResourceId ?? string.Empty).Trim(), upSix, StringComparison.OrdinalIgnoreCase);
                         hit.IsFeatured = isUp;
-                        if (isUp) stats.UpCount++; else stats.OffBannerCount++;
+                        if (isUp) stats.UpCount++; else { stats.OffBannerCount++; hit.IsVerifiedPermanentStandard = GachaPermanentStandardCatalog.IsVerifiedPermanentStandard(gameKey, record.ResourceId); }
                     }
                     if (!endfield && string.Equals(record.ItemType, "角色", StringComparison.Ordinal) && GachaOfficialVerdictCatalog.JudgeArknights(record.Time, record.Name) is { } arkUp)
                     {

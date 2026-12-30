@@ -262,6 +262,9 @@ public sealed class GachaFiveStarRecord
     /// <summary>仅角色活动池：true=UP/非常驻命中，false=命中已知常驻五星，null=不适用。</summary>
     public bool? IsFeatured { get; set; }
 
+    /// <summary>仅当已核验常驻身份目录明确包含该稳定角色 ID 且本次为非 UP 时为 true；其余 false，不按名字猜常驻。</summary>
+    public bool IsVerifiedPermanentStandard { get; set; }
+
     /// <summary>终末地免费抽（加急招募等）命中六星；不推进也不重置付费保底。</summary>
     public bool IsFree { get; set; }
 
