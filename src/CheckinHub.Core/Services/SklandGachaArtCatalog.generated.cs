@@ -551,6 +551,10 @@ public static class SklandGachaArtCatalog
         ["wpn_sword_0021"] = "endfield_wpn_sword_0021.webp",
         ["wpn_sword_0022"] = "endfield_wpn_sword_0022.webp",
         ["wpn_sword_0025"] = "endfield_wpn_sword_0025.webp",
+        ["chr_0002_endminm"] = "endfield_chr_0002_endminm.webp",
+        ["chr_0003_endminf"] = "endfield_chr_0003_endminf.webp",
+        ["chr_0038_purrche"] = "endfield_chr_0038_purrche.webp",
+        ["chr_0039_mimino"] = "endfield_chr_0039_mimino.webp",
     };
     public static int ArknightsCount => ArknightsById.Count;
     public static int EndfieldCount => EndfieldById.Count;

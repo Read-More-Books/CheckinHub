@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.05",
-  "tag": "v3.7.05",
-  "versionCode": 54,
-  "title": "CheckinHub v3.7.05 · 常驻身份按稳定角色证据标注",
-  "notes": "小改／修订 +0.01：v3.7.04 → v3.7.05，versionCode 53→54。只对已核验稳定角色 ID 且确认非 UP 的命中显示歪到常驻；鸣潮接入审计快照明确的5个常驻五星ID，未建立证据的游戏保持中性非 UP·歪，不按名字推断常驻。其余抽卡读取、统计、图片、折叠和更新提示不变。273项离线回归通过；Release 0 errors / 140条既有警告。",
-  "apk": "CheckinHub-3.7.05.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.05/CheckinHub-3.7.05.apk",
-  "size": 31484983,
-  "sha256": "b0b73639860b2380eda59dc9fb6c8a41fb6c1a2074a83ff3aeba15b53c99030e",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.05/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.05"
+  "version": "3.7.06",
+  "tag": "v3.7.06",
+  "versionCode": 55,
+  "title": "CheckinHub v3.7.06 · 补齐终末地官方角色图片",
+  "notes": "小改／修订 +0.01：v3.7.05 → v3.7.06，versionCode 54→55。以官方元数据37名角色核对稳定角色ID，补齐此前遗漏的管理员（男／女）、噗切娜、米米诺四张官方图；终末地37名角色与65件卡池武器共102项，两游戏合计1066张官方图片。273项离线回归通过，Release 0 errors／140条既有警告；本版只补图片，其余读取、判定、统计、折叠和提示不变。",
+  "apk": "CheckinHub-3.7.06.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.06/CheckinHub-3.7.06.apk",
+  "size": 31526322,
+  "sha256": "5bdc5e9ca15776e62aff1324bead5af1b1ce2e27cd9611089458ef84f325b3ba",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.06/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.06"
 }

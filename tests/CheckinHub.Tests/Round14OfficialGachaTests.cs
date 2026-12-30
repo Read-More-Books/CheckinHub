@@ -39,7 +39,7 @@ internal static class Round14OfficialGachaTests
             foreach (var (game, name) in new[] { ("genshin", "班尼特"), ("genshin", "西风剑"), ("hsr", "三月七"), ("wuwa", "白芷"), ("genshin", "花火"), ("wuwa", "不存在的五星"), ("hsr", ""), ("hsr", "花") })
                 Check(GachaOfficialIconCatalog.Find(game, name) == null, "four-star, cross-game or partial name has no official five-star art: " + game + " / " + name);
             var dir = Path.Combine(Root(), "src", "CheckinHub.Android", "Assets", "gacha-items");
-            Equal(1062, Directory.GetFiles(dir, "*.webp").Length, "523 prior audited entries plus 539 complete Skland official artwork entries are packaged");
+            Equal(1066, Directory.GetFiles(dir, "*.webp").Length, "523 prior audited entries plus 539 complete Skland official artwork entries are packaged");
             Check(Directory.GetFiles(dir).All(p => p.EndsWith(".webp", StringComparison.Ordinal)), "no stray files in the asset directory");
             foreach (var file in Directory.GetFiles(dir, "*.webp"))
             {
