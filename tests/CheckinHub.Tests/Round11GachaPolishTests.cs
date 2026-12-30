@@ -155,10 +155,11 @@ internal static class Round11GachaPolishTests
             var selectorCall = gacha.IndexOf("AddWithTopMargin(content, BuildGachaGameSelector(), 2);", StringComparison.Ordinal);
             var login = gacha.IndexOf("AppendGachaLoginMethods(importPanel, rule);", StringComparison.Ordinal);
             Check(selectorCall > 0 && login > selectorCall, "game selector is rendered above the active game's '读取官方抽卡记录' panel");
-            Contains(gacha, "var keys = GachaGameCatalog.GameKeys;", "same four canonical games drive tabs");
-            Contains(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Horizontal };", "four pastel bookmarks share one reference-style row");
+            Contains(gacha, "var keys = GachaGameCatalog.GameKeys;", "same six canonical games drive tabs");
+            Contains(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };", "six pastel bookmarks use an outer vertical two-row container");
+            Contains(gacha, "if (index % 3 == 0)", "three bookmarks per row keeps the two new games readable");
             Contains(gacha, "for (var index = 0; index < keys.Count; index++)", "one bookmark per canonical game, still data-driven");
-            Contains(gacha, "tile.SetMinimumHeight(UiKit.Dp(112));", "tall watercolor bookmarks are visually dominant");
+            Contains(gacha, "tile.SetMinimumHeight(UiKit.Dp(102));", "watercolor bookmarks remain visually dominant in the six-game grid");
             Contains(gacha, "tile.SetGravity(GravityFlags.CenterHorizontal);", "icon, name and record preview are centered like stationery bookmarks");
             Contains(gacha, "Palette.Alpha(tone, 0.17f), 20, Palette.Alpha(tone, 0.64f), 1.6f", "active bookmark strengthens both wash and outline");
             Contains(gacha, "tile.ContentDescription = $", "selected bookmark exposes full accessible description");
@@ -166,7 +167,7 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "var active = key == _gachaGame;", "selected state per game");
             Contains(gacha, "if (_gachaFetching || _gachaGame == key) return;", "tap switches active page only when idle");
             Contains(gacha, "tile.Click += (_, _) =>", "game is clickable");
-            Contains(gacha, "tile.AddView(new GameIconView(this, key, 46), new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));", "tab uses the bundled official game app icon as its largest object, not a hand-drawn approximation");
+            Contains(gacha, "tile.AddView(new GameIconView(this, key, 42), new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)));", "tab uses the bundled official game app icon as its largest object, not a hand-drawn approximation");
             Contains(gacha, "intro.AddView(new GameIconView(this, rule.GameKey, 44),", "reading header uses the active game official app icon");
             Contains(gacha, "top.AddView(new GameIconView(this, rule.GameKey, 62),", "analysis summary uses the official game app icon as its primary mark");
             NotContains(gacha, "UiKit.Icon(this, Resource.Drawable.ic_banner, 24, Palette.Violet)", "old generic banner icon removed from reading header");
@@ -197,9 +198,9 @@ internal static class Round11GachaPolishTests
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var ui = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
             Contains(gacha, "private bool _gachaShowLinkImport;", "collapsed by default (bool default false)");
-            Contains(gacha, "if (rule.AuthKind != \"wuwa\" && rule.GameKey != \"hsr\")", "optional link toggle only for login-direct games; HSR link reader stays primary");
+            Contains(gacha, "if (rule.AuthKind != \"wuwa\" && rule.GameKey != \"hsr\" && !sklandGacha)", "optional link toggle only for legacy login-direct games; HSR link reader stays primary; Skland games hide it");
             Contains(gacha, "_gachaShowLinkImport ? \"收起分享链接\" : \"使用分享链接\"", "secondary disclosure label");
-            Contains(gacha, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa keeps fallback open; HSR/Genshin/ZZZ keep optional manual fallback collapsed");
+            Contains(gacha, "if (!sklandGacha && (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport))", "Wuwa keeps fallback open; old link games keep manual fallback collapsed; Skland games never show link entry");
             Contains(gacha, "var expiryCopy = rule.AuthKind == \"wuwa\"", "per-game expiry note lives only in manual-link area");
             Contains(gacha, "rule.AuthHint + \"。\" + expiryCopy", "manual hint uses truthful per-game expiry");
             NotContains(gacha, "链接只读一次、不保存 authkey", "old repeated link/credential lecture removed");

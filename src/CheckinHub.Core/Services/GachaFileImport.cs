@@ -116,8 +116,14 @@ public static class GachaFileImport
                 var itemType = Scalar(record["itemType"]).Trim();
                 var resourceId = Scalar(record["resourceId"]).Trim();
                 var rankText = Scalar(record["rank"]).Trim();
-                var idOk = rule.AuthKind == "wuwa" ? id.Length == 0 || IsDigits(id) : IsDigits(id) && id.Length <= 30;
-                // 星铁/原神/绝区零的档案必须保留原始数值 ID 才能跨文件去重；鸣潮原生 ID 为空，用六元组合并。
+                var idOk = rule.AuthKind switch
+                {
+                    "wuwa" => id.Length == 0 || IsDigits(id),
+                    // 方舟/终末地身份是官方 (时间,位置/序号) 派生的命名空间键，须原样保留才能跨文件逐抽去重。
+                    "skland" => id.StartsWith(rule.GameKey == "arknights" ? "ark:" : "ef:", StringComparison.Ordinal) && id.Length <= 96,
+                    _ => IsDigits(id) && id.Length <= 30,
+                };
+                // 米游三游戏必须保留原始数值 ID；鸣潮无原生 ID；森空岛两游戏保留协议命名空间 ID。
                 if (!idOk || !IsValidTime(time) || pool.Length == 0 || name.Length == 0 || itemType.Length == 0
                     || resourceId.Length == 0 || !int.TryParse(rankText, NumberStyles.None, CultureInfo.InvariantCulture, out var rank)
                     || rank < 1 || rank > 9)
@@ -125,7 +131,7 @@ public static class GachaFileImport
                     skipped++;
                     continue;
                 }
-                records.Add(new GachaRecord
+                var parsed = new GachaRecord
                 {
                     Id = id,
                     PoolType = GachaGameCatalog.NormalizePoolType(gameKey, pool),
@@ -135,7 +141,30 @@ public static class GachaFileImport
                     Time = time,
                     ResourceId = resourceId,
                     Uid = uid,
-                });
+                    PoolName = Scalar(record["poolName"]).Trim(),
+                    Category = Scalar(record["category"]).Trim(),
+                };
+                var freeText = Scalar(record["isFree"]).Trim();
+                if (freeText.Equals("true", StringComparison.OrdinalIgnoreCase)) parsed.IsFree = true;
+                var versionText = Scalar(record["poolVersion"]).Trim();
+                if (versionText.Length > 0)
+                {
+                    if (!int.TryParse(versionText, NumberStyles.None, CultureInfo.InvariantCulture, out var poolVersion)) { skipped++; continue; }
+                    parsed.PoolVersion = poolVersion;
+                }
+                var msText = Scalar(record["occurredAtMs"]).Trim();
+                if (msText.Length > 0)
+                {
+                    if (!long.TryParse(msText, NumberStyles.None, CultureInfo.InvariantCulture, out var ms)) { skipped++; continue; }
+                    parsed.OccurredAtMs = ms;
+                }
+                var posText = Scalar(record["position"]).Trim();
+                if (posText.Length > 0)
+                {
+                    if (!long.TryParse(posText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var position)) { skipped++; continue; }
+                    parsed.Position = position;
+                }
+                records.Add(parsed);
             }
             if (records.Count > 0)
                 sets.Add(new GachaImportSet { GameKey = gameKey, Uid = uid, Records = records });

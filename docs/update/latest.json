@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.6.05",
-  "tag": "v3.6.05",
-  "versionCode": 48,
-  "title": "CheckinHub v3.6.05 · 卡池星级分行与到期时间分行",
-  "notes": "小改／修订 +0.01：v3.6.04 → v3.6.05，versionCode 48。卡池角色与物品按官方稀有度分开显示：五星、四星各自独立一行，不再把所有 UP 名字拼成一行；例如「五星角色：艾莲」「四星角色：娜塔莎 · 佩拉 · 寒鸦」。五星/四星星级全部取自各游戏官方字段，缺星级、星级矛盾或类型不明时不贴猜测标签。进行中卡池的截止日期与剩余时长也拆为独立两行：「至 2027年1月17日 21:21」下一行「剩余 19 天 23 小时」；单图卡与多图卡采用同一规则。官方星级与分组写入缓存并参与刷新签名，旧 v3.6.04 缓存需刷新一次卡池后显示分级名单。249 项离线测试通过，Android 15 模拟器安装正式包合成缓存截图核验；未做真实账号刷新、真机、深色和不同字体缩放验收。",
-  "apk": "CheckinHub-3.6.05.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.05/CheckinHub-3.6.05.apk",
-  "size": 25404638,
-  "sha256": "cb435b5f641670a361dd1ae45bd5c94e8b5f296e17e328a0fe456337f42843e9",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.6.05/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.6.05"
+  "version": "3.7",
+  "tag": "v3.7",
+  "versionCode": 49,
+  "title": "CheckinHub v3.7 · 森空岛抽卡记录：明日方舟与终末地",
+  "notes": "中改／功能迭代 +0.1：v3.6.05 → v3.7，versionCode 48→49。抽卡页新增明日方舟与明日方舟：终末地，六游戏选择改为两行三列。复用已登录的森空岛：单个候选角色进入游戏自动读取，无需再扫码、填 UID、粘链接或授权；多角色点选后分角色保存。方舟读取官网全部分类并保留官方池名、同秒十连位置；终末地覆盖五类角色池与武器渠道，保留池版本与免费标记，只接收角色显式 draw 并过滤赠礼，分页异常整次失败不改旧档。派生读取凭据只驻留内存，不写账号或记录。只把六星与五星作为稀有结果，低星仅计入总抽数；不估算共享保底、跨池均抽或 UP。终末地免费抽与免费六星单列，计入总抽和六星但不推进也不重置付费垫抽。长期档案保留新字段并兼容旧档案。266 项离线测试通过，Android Release 0 errors，模拟器以合成档案截图核验；未用真实森空岛账号完成线上授权回读，未做真机、深色与不同字体缩放验收。",
+  "apk": "CheckinHub-3.7.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7/CheckinHub-3.7.apk",
+  "size": 25466078,
+  "sha256": "088501f91b628dac5f5ce44c1c7ca29c28c3809658b25dc39fa085f91a97ecf6",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7"
 }

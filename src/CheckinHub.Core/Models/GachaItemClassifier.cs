@@ -35,6 +35,20 @@ public static class GachaItemClassifier
                 "2" or "4" or "9" or "11" or "13" => BannerPoolType.Weapon,
                 _ => BannerPoolType.Unspecified,
             },
+            // v3.7：方舟记录全部是干员；终末地角色/武器池可通过物品类型区分，池 ID 只作辅助。
+            "arknights" => BannerPoolType.Character,
+            "endfield" => normalized.StartsWith("weapon", StringComparison.OrdinalIgnoreCase)
+                          || normalized.StartsWith("wepon", StringComparison.OrdinalIgnoreCase)
+                          || normalized.StartsWith("rerun_wpn_", StringComparison.OrdinalIgnoreCase)
+                ? BannerPoolType.Weapon
+                : normalized.StartsWith("special", StringComparison.OrdinalIgnoreCase)
+                  || normalized.StartsWith("standard", StringComparison.OrdinalIgnoreCase)
+                  || normalized.StartsWith("beginner", StringComparison.OrdinalIgnoreCase)
+                  || normalized.StartsWith("joint", StringComparison.OrdinalIgnoreCase)
+                  || normalized.StartsWith("rerun_chr_", StringComparison.OrdinalIgnoreCase)
+                  || normalized.StartsWith("char_", StringComparison.OrdinalIgnoreCase)
+                    ? BannerPoolType.Character
+                    : BannerPoolType.Unspecified,
             _ => BannerPoolType.Unspecified,
         };
     }

@@ -102,7 +102,7 @@ internal static class Round15UiRedesignTests
             Has(gacha, "\"hsr\" => Palette.Info,", "dusty blue bookmark");
             Has(gacha, "\"zzz\" => Palette.Violet,", "wisteria bookmark");
             Has(gacha, "\"wuwa\" => Palette.Coral,", "rose bookmark");
-            Has(gacha, "tile.AddView(new GameIconView(this, key, 46), new LinearLayout.LayoutParams(UiKit.Dp(46), UiKit.Dp(46)));", "official game app art remains focal object");
+            Has(gacha, "tile.AddView(new GameIconView(this, key, 42), new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)));", "official game app art remains focal object");
             Has(gacha, "intro.AddView(new GameIconView(this, rule.GameKey, 44),", "import panel still official art");
             Has(gacha, "top.AddView(new GameIconView(this, rule.GameKey, 62),", "overview still official art");
             HasNot(gacha, "GachaGameIconRes", "no redrawn replacement for game identity");

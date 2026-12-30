@@ -21,7 +21,8 @@ public sealed class GachaArchiveSet
 
 /// <summary>
 /// 档案是值快照，不冒充 UIGF/SRGF，也不携带 authkey、record_id、URL 或登录 Cookie。
-/// 同一份档案可由原神/星铁/绝区零/鸣潮重新导入；再次导入按各游戏既有规则合并，不删除已保存记录。
+/// 同一份档案可由原神/星铁/绝区零/鸣潮/明日方舟/终末地重新导入；再次导入按各游戏既有规则合并，不删除已保存记录。
+/// v3.7 在同一 schema 1 内仅追加可选字段（poolName/poolVersion/isFree/occurredAtMs/position/category），旧版档案原样可读。
 /// </summary>
 public static class GachaArchiveFormat
 {
@@ -57,6 +58,12 @@ public static class GachaArchiveFormat
                     Time = r.Time ?? string.Empty,
                     ResourceId = r.ResourceId ?? string.Empty,
                     Uid = data.Uid,
+                    PoolName = r.PoolName ?? string.Empty,
+                    PoolVersion = r.PoolVersion,
+                    IsFree = r.IsFree,
+                    OccurredAtMs = r.OccurredAtMs,
+                    Position = r.Position,
+                    Category = r.Category ?? string.Empty,
                 }).ToList(),
             });
         }

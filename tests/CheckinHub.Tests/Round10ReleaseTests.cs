@@ -364,7 +364,7 @@ internal static class Round10ReleaseTests
             var gana = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Contains(gana, "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）", "file formats explained on page without version essays");
             Check(!gana.Contains("鸣潮暂无通用互换格式", StringComparison.Ordinal), "Wuwa page no longer shows an irrelevant file-import disclaimer");
-            Contains(gana, "if (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport)", "Wuwa always opens fallback; HSR/Genshin/ZZZ collapse manual link until requested");
+            Contains(gana, "if (!sklandGacha && (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport))", "Wuwa always opens fallback; old link-based games keep manual fallback collapsed; Skland new games never ask for links");
             Contains(gana, "else if (_gachaShowLinkImport) AppendGachaRecordLinkInput(importPanel, rule);", "HSR manual input opens only after explicit fallback disclosure");
         });
     }

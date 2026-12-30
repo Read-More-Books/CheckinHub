@@ -99,27 +99,32 @@ internal static class Round16RailArchiveTests
                 var hsr = Stored("hsr", "100000003", Rec("1000000000000000004", "11", "姬子", "角色", 5, "2025-03-02 03:04:05", "1003"));
                 var zzz = Stored("zzz", "100000004", Rec("1000000000000000005", "2001", "丽娜", "代理人", 4, "2025-04-02 03:04:05", "1011"));
                 var wuwa = Stored("wuwa", "100000005", WuRec("1", "吟霖", "角色", 5, "2025-05-02 03:04:05", "1104"), WuRec("1", "奇幻变奏", "武器", 4, "2025-05-02 03:05:05", "2101"));
-                foreach (var d in new[] { genshinA, genshinB, hsr, zzz, wuwa }) srcStore.Save(d);
+                var arknights = Stored("arknights", "100000001", Rec("ark:1794212800000:1", "normal_1", "旧干员", "角色", 6, "2026-12-01 12:00:00", "char_old"), Rec("ark:1794212800000:2", "normal_1", "五星干员", "角色", 5, "2026-12-01 12:00:00", "char_five"));
+                arknights.Records[0].Id = "ark:1794212800000:1"; arknights.Records[1].Id = "ark:1794212800000:2";
+                var endfield = Stored("endfield", "123456789", Rec("ef:c:1794212800000:3", "special_1_1_1", "免费六星测试", "角色", 6, "2026-12-01 12:00:00", "chr_test"), Rec("ef:w:1794212800000:4", "wpn_1", "测试武器", "武器", 5, "2026-12-01 12:00:00", "wpn_test"));
+                endfield.Records[0].Id = "ef:c:1794212800000:3"; endfield.Records[0].IsFree = true; endfield.Records[0].PoolVersion = 4; endfield.Records[1].Id = "ef:w:1794212800000:4";
+                foreach (var d in new[] { genshinA, genshinB, hsr, zzz, wuwa, arknights, endfield }) srcStore.Save(d);
                 var svc = new GachaService(srcStore, null);
                 Check(svc.HasLocalArchive(), "has archive");
                 var exportedAt = new DateTimeOffset(2026, 12, 27, 8, 0, 0, TimeSpan.FromHours(8));
                 var json = svc.ExportArchiveJson(exportedAt);
                 Check(json.Contains("\"format\":\"checkinhub-gacha-archive\"", StringComparison.Ordinal) && json.Contains("\"schema\":1", StringComparison.Ordinal), "own explicit format/schema");
                 Check(json.Contains("\"exportedAt\":\"2026-12-27T08:00:00+08:00\"", StringComparison.Ordinal), "snapshot time retained");
-                foreach (var key in GachaGameCatalog.GameKeys) Check(json.Contains("\"gameKey\":\"" + key + "\"", StringComparison.Ordinal), "all four games exported: " + key);
+                foreach (var key in GachaGameCatalog.GameKeys) Check(json.Contains("\"gameKey\":\"" + key + "\"", StringComparison.Ordinal), "all six games exported: " + key);
                 Check(json.Contains("100000001", StringComparison.Ordinal) && json.Contains("100000002", StringComparison.Ordinal), "all UIDs of one game exported");
                 Check(!json.Contains("authkey", StringComparison.OrdinalIgnoreCase) && !json.Contains("record_id", StringComparison.OrdinalIgnoreCase) && !json.Contains("http", StringComparison.OrdinalIgnoreCase) && !json.Contains("cookie", StringComparison.OrdinalIgnoreCase) && !json.Contains("stoken", StringComparison.OrdinalIgnoreCase), "archive contains no credentials or source links");
                 Check(!json.Contains("Complete", StringComparison.OrdinalIgnoreCase) && !json.Contains("updatedAt", StringComparison.OrdinalIgnoreCase), "snapshot does not inherit server-full proof or pretend refresh time");
                 var parsed = GachaFileImport.Parse(json);
-                Check(parsed.Ok, "own archive parse ok: " + parsed.Error); Equal(GachaArchiveFormat.DisplayName, parsed.Format, "own format not called UIGF"); Equal(5, parsed.Sets.Count, "five game-UID sets"); Equal(0, parsed.SkippedRecords, "nothing skipped");
+                Check(parsed.Ok, "own archive parse ok: " + parsed.Error); Equal(GachaArchiveFormat.DisplayName, parsed.Format, "own format not called UIGF"); Equal(7, parsed.Sets.Count, "seven game-UID sets"); Equal(0, parsed.SkippedRecords, "nothing skipped");
                 // 新目录代表换机/卸载后恢复，而且 GachaService 没有网络凭据也不能联网；导入仍必须成功。
                 var dstStore = new GachaRecordStore(b); var rest = new GachaService(dstStore, null); var outcomes = rest.ImportExternal(parsed);
-                Equal(5, outcomes.Count, "five restored sets"); Equal(7, outcomes.Sum(o => o.TotalCount), "all seven records restored"); Equal(7, outcomes.Sum(o => o.AddedCount), "all new in fresh store");
-                var reloaded = new GachaService(new GachaRecordStore(b), null); Equal(7, reloaded.Store.LoadAll().Sum(d => d.Records.Count), "new service sees restored records");
+                Equal(7, outcomes.Count, "seven restored sets"); Equal(11, outcomes.Sum(o => o.TotalCount), "all eleven records restored"); Equal(11, outcomes.Sum(o => o.AddedCount), "all new in fresh store");
+                var reloaded = new GachaService(new GachaRecordStore(b), null); Equal(11, reloaded.Store.LoadAll().Sum(d => d.Records.Count), "new service sees restored records");
                 var wAgain = reloaded.LoadLatestSummary("wuwa"); Check(wAgain != null && wAgain.TotalPulls == 2 && wAgain.TopCount == 1, "restored Wuwa analyzed from archive, not treated as UIGF");
                 Equal("100000005", wAgain!.Uid, "uid retained from set not trusted per record");
                 var gA = new GachaRecordStore(b).Load("genshin", "100000001"); var gB = new GachaRecordStore(b).Load("genshin", "100000002"); Check(gA != null && gA.Records.Count == 2 && gB != null && gB.Records.Count == 1, "both UIDs kept separate");
                 Check(new FileInfo(Path.Combine(b, "wuwa-100000005.json")).Length > 0, "restored Wuwa lives in ordinary durable store file");
+                var eRestored = new GachaRecordStore(b).Load("endfield", "123456789"); Check(eRestored != null && eRestored.Records.Count == 2 && eRestored.Records.Any(r => r.IsFree && r.PoolVersion == 4 && r.Id == "ef:c:1794212800000:3"), "restored Endfield keeps free marker/version and Skland identity");
             }
             finally { TryDelete(a); TryDelete(b); }
         });
@@ -161,7 +166,9 @@ internal static class Round16RailArchiveTests
             Has(android, "new Intent(Intent.ActionCreateDocument)", "system picker chooses backup file"); Has(android, "OpenOutputStream(uri, \"wt\")", "writes only to returned user-chosen uri"); Has(android, "CheckinHub-gacha-archive-", "recognizable backup filename"); HasNot(android, "RequestLegacyExternalStorage", "no broad storage switch"); HasNot(android, "WRITE_EXTERNAL_STORAGE", "no new storage permission");
             Has(ui, "var archiveImportsOnly = rule.GameKey == \"wuwa\";", "Wuwa now has offline archive import route"); Has(ui, "\"导出本机抽卡档案（长期备份）\"", "export action is visible to users with records"); Has(ui, "过期的是链接授权；读取后的记录长期保存在本机，不受链接过期影响。", "link expiry copy separates credential from stored data"); Has(ui, "StartGachaArchiveExport();", "button wired"); Has(ui, "不保存链接", "local archive states no credential retention"); Has(android, "确认后才按游戏和 UID 追加合并、按记录去重，不覆盖或删除已有历史。", "preview confirms persistence boundaries"); Has(android, "文件不含授权链接或登录态，可长期保存", "export confirms secret-free long-term copy");
             var store = Source("src/CheckinHub.Core/Services/GachaRecordStore.cs"); Has(store, "public List<GachaStoredData> LoadAll()", "backup includes every stored UID"); HasNot(store, "Remove(", "archive operations never delete local records");
-            var svc = Source("src/CheckinHub.Core/Services/GachaService.cs"); Has(svc, "rule.AuthKind == \"wuwa\" ? MergeWuwa(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming)", "both family merge rules preserved"); Has(svc, "=> GachaArchiveFormat.Serialize(_store.LoadAll(), exportedAt);", "export produces record-only envelope");
+            var svc = Source("src/CheckinHub.Core/Services/GachaService.cs"); Has(svc, "rule.AuthKind == \"wuwa\" ? MergeWuwa(stored.Records, incoming)", "Wuwa merge preserved");
+            Has(svc, ": rule.AuthKind == \"skland\" ? MergeSkland(stored.Records, incoming)", "Skland archive merge preserves new provenance fields");
+            Has(svc, ": MergeMiHoYo(stored.Records, incoming);", "MiHoYo merge preserved"); Has(svc, "=> GachaArchiveFormat.Serialize(_store.LoadAll(), exportedAt);", "export produces record-only envelope");
         });
     }
     private static string TempDir() => Path.Combine(Path.GetTempPath(), "checkinhub-r22-archive-" + Guid.NewGuid().ToString("N"));

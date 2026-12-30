@@ -16,6 +16,12 @@ public partial class MainActivity
 {
     private void AppendGachaLoginMethods(LinearLayout panel, GachaGameRule rule)
     {
+        // v3.7：方舟 / 终末地沿用森空岛登录本身，直接走只读派生；不显示米游社扫码，也不混用链接导入。
+        if (rule.AuthKind == "skland")
+        {
+            AppendSklandGachaLogin(panel, rule);
+            return;
+        }
         var block = new LinearLayout(this) { Orientation = Orientation.Vertical };
         block.SetPadding(0, UiKit.Dp(12), 0, 0);
         if (GachaLoginService.SupportsDirectLogin(rule.GameKey))

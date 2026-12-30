@@ -21,6 +21,26 @@ public sealed class GachaRecord
     public string ResourceId { get; set; } = string.Empty;
 
     public string Uid { get; set; } = string.Empty;
+
+    // ---- v3.7：森空岛两款游戏的原始事实。旧记录缺省为 0/空，不影响既有四游戏。 ----
+
+    /// <summary>官方卡池显示名（方舟/终末地的 poolId 每期轮换，不能靠固定枚举还原名称）。</summary>
+    public string PoolName { get; set; } = string.Empty;
+
+    /// <summary>终末地重构池的期次；旧响应或普通池没有该字段时为 null，不按名称猜。</summary>
+    public int? PoolVersion { get; set; }
+
+    /// <summary>终末地加急招募等免费抽。免费抽既不算作付费保底次数，出了六星也不能重置付费垫抽。</summary>
+    public bool IsFree { get; set; }
+
+    /// <summary>抽卡发生的毫秒时间戳，用于同秒十连的稳定排序；旧记录为 0。</summary>
+    public long OccurredAtMs { get; set; }
+
+    /// <summary>同一次时间戳内的位置：方舟为 pos，终末地为 seqId。仅用于排序和去重，不冒充保底。</summary>
+    public long Position { get; set; }
+
+    /// <summary>方舟官网分类 ID（用于追溯来源；不把分类当成概率/保底规则）。</summary>
+    public string Category { get; set; } = string.Empty;
 }
 
 public sealed record GachaPoolRule(string PoolType, string Label, int HardPity)
@@ -51,7 +71,7 @@ public sealed class GachaGameRule
 
 public static class GachaGameCatalog
 {
-    public static readonly IReadOnlyList<string> GameKeys = new[] { "genshin", "hsr", "zzz", "wuwa" };
+    public static readonly IReadOnlyList<string> GameKeys = new[] { "genshin", "hsr", "zzz", "wuwa", "arknights", "endfield" };
 
     private static readonly Dictionary<string, GachaGameRule> Rules = new()
     {
@@ -129,6 +149,25 @@ public static class GachaGameCatalog
                 new("12", "角色忆旅唤取", 80),
                 new("13", "武器忆旅唤取", 80),
             },
+        },
+        // v3.7：森空岛两款游戏直接使用 App 已保存的登录态；只展示官方记录中的六星与五星。
+        ["arknights"] = new GachaGameRule
+        {
+            GameKey = "arknights",
+            DisplayName = "明日方舟",
+            TopRank = 6,
+            SecondRank = 5,
+            AuthKind = "skland",
+            AuthHint = "使用 CheckinHub 已登录的森空岛账号直接读取，不需粘贴链接",
+        },
+        ["endfield"] = new GachaGameRule
+        {
+            GameKey = "endfield",
+            DisplayName = "明日方舟：终末地",
+            TopRank = 6,
+            SecondRank = 5,
+            AuthKind = "skland",
+            AuthHint = "使用 CheckinHub 已登录的森空岛账号直接读取，不需粘贴链接",
         },
     };
 
@@ -216,6 +255,12 @@ public sealed class GachaFiveStarRecord
 
     /// <summary>仅角色活动池：true=UP/非常驻命中，false=命中已知常驻五星，null=不适用。</summary>
     public bool? IsFeatured { get; set; }
+
+    /// <summary>终末地免费抽（加急招募等）命中六星；不推进也不重置付费保底。</summary>
+    public bool IsFree { get; set; }
+
+    /// <summary>森空岛官方位置/序号，仅用于同一秒多条记录的新近顺序；同一秒十连不能靠抽数或名字排先后。</summary>
+    public long Position { get; set; }
 }
 
 public sealed class GachaPoolStats
@@ -241,6 +286,12 @@ public sealed class GachaPoolStats
     public double? AverageTop { get; set; }
 
     public List<GachaFiveStarRecord> FiveStars { get; set; } = new();
+
+    /// <summary>终末地：本池免费抽数；付费抽数 = Total - FreeCount。其它游戏为 0。</summary>
+    public int FreeCount { get; set; }
+
+    /// <summary>终末地：本池免费六星命中数（仍包含在 TopCount 与 FiveStars 中）。</summary>
+    public int FreeTopCount { get; set; }
 
     /// <summary>当前五星垫抽是否只是可见历史的下界（该池从未见五星，更早记录可能未取回）。</summary>
     public bool CurrentPityIsLowerBound { get; set; }
@@ -280,6 +331,12 @@ public sealed class GachaSummary
     public int TopCount { get; set; }
 
     public int FourCount { get; set; }
+
+    /// <summary>终末地：全游戏免费抽总数；其它游戏为 0。</summary>
+    public int FreeCount { get; set; }
+
+    /// <summary>终末地：全游戏免费抽中出六星的次数。</summary>
+    public int FreeTopCount { get; set; }
 
     public double TopRate { get; set; }
 

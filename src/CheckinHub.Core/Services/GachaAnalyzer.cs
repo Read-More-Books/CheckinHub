@@ -27,6 +27,9 @@ public static class GachaAnalyzer
     public static GachaSummary BuildSummary(string gameKey, GachaStoredData data)
     {
         var rule = GachaGameCatalog.Get(gameKey);
+        // v3.7：两款森空岛游戏只展示官方原始记录里的六星与五星，规则与米游体系不同，单独统计，不复用虚构的硬保底/常驻名单。
+        if (rule?.AuthKind == "skland" && gameKey is "arknights" or "endfield")
+            return BuildSklandSummary(gameKey, data, rule);
         var topRank = rule?.TopRank ?? 5;
         var secondRank = rule?.SecondRank ?? 4;
         var standard = GachaFeaturedCatalog.KnownStandard(gameKey);
@@ -147,6 +150,127 @@ public static class GachaAnalyzer
             .OrderByDescending(hit => ParseTime(hit.Time))
             .Take(50)
             .ToList();
+        summary.Months = data.Records
+            .Select(r => new { Record = r, Month = (r.Time ?? string.Empty).Trim() is { Length: >= 7 } s ? s[..7] : string.Empty })
+            .Where(item => DateTime.TryParseExact(item.Month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            .GroupBy(item => item.Month, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new GachaMonthStats
+            {
+                YearMonth = g.Key,
+                Total = g.Count(),
+                TopCount = g.Count(item => item.Record.Rank == topRank),
+            })
+            .ToList();
+        return summary;
+    }
+
+    /// <summary>
+    /// 森空岛游戏基础统计（只计六星与五星，低星只进入总抽数，不单独展示）。
+    /// 方舟六星间隔是「本池可见抽数」，同系列共享水位可能跨池，不把单池间隔冒充完整平均或剩余保底。
+    /// 终末地免费抽不推进也不重置付费垫抽；免费六星单独标记并计入总六星，但不进入付费间隔。
+    /// </summary>
+    private static GachaSummary BuildSklandSummary(string gameKey, GachaStoredData data, GachaGameRule rule)
+    {
+        const int topRank = 6;
+        const int secondRank = 5;
+        var endfield = gameKey == "endfield";
+        var summary = new GachaSummary
+        {
+            GameKey = gameKey,
+            GameName = rule.DisplayName,
+            Uid = data.Uid,
+            UpdatedAt = data.UpdatedAt,
+            TopRank = topRank,
+        };
+        var labeled = data.Records.Select(r => new { Record = r, PoolType = GachaGameCatalog.NormalizePoolType(gameKey, r.PoolType) }).ToList();
+        var order = labeled.GroupBy(x => x.PoolType).OrderByDescending(g => g.Max(x => x.Record.OccurredAtMs)).Select(g => g.Key).ToList();
+        foreach (var poolType in order)
+        {
+            var records = labeled.Where(x => x.PoolType == poolType).Select(x => x.Record)
+                .OrderBy(r => r.OccurredAtMs).ThenBy(r => r.Position).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
+            if (records.Count == 0) continue;
+            var label = records.Select(r => r.PoolName).LastOrDefault(n => !string.IsNullOrWhiteSpace(n));
+            var stats = new GachaPoolStats
+            {
+                PoolType = poolType,
+                Label = string.IsNullOrWhiteSpace(label) ? GachaGameCatalog.PoolLabel(gameKey, poolType) : label!.Trim(),
+                HardPity = 0,
+                FourHardPity = 0,
+                Total = records.Count,
+            };
+            var observedPity = 0;
+            var paidPity = 0;
+            var paidTopSeen = 0;
+            var anyTopSeen = false;
+            foreach (var record in records)
+            {
+                var free = endfield && record.IsFree;
+                if (free) stats.FreeCount++;
+                if (endfield && !free) paidPity++;
+                else if (!endfield) observedPity++;
+
+                if (record.Rank == topRank)
+                {
+                    var hit = new GachaFiveStarRecord
+                    {
+                        Name = (record.Name ?? string.Empty).Trim(),
+                        ResourceId = (record.ResourceId ?? string.Empty).Trim(),
+                        Time = record.Time,
+                        PoolType = poolType,
+                        PoolLabel = stats.Label,
+                        ItemType = record.ItemType,
+                        IsFree = free,
+                        Position = record.Position,
+                    };
+                    if (endfield)
+                    {
+                        if (free)
+                        {
+                            hit.Pity = 0;
+                            hit.IntervalComplete = false;
+                            stats.FreeTopCount++;
+                        }
+                        else
+                        {
+                            hit.Pity = paidPity;
+                            hit.IntervalComplete = paidTopSeen > 0;
+                            paidTopSeen++;
+                            paidPity = 0;
+                        }
+                    }
+                    else
+                    {
+                        hit.Pity = observedPity;
+                        hit.IntervalComplete = anyTopSeen;
+                        observedPity = 0;
+                    }
+                    anyTopSeen = true;
+                    stats.TopCount++;
+                    stats.FiveStars.Add(hit);
+                }
+                else if (record.Rank == secondRank)
+                {
+                    stats.FourCount++;
+                }
+            }
+            stats.CurrentPity = endfield ? paidPity : observedPity;
+            stats.CurrentPityIsLowerBound = endfield ? paidTopSeen == 0 : stats.TopCount == 0;
+            stats.TopRate = Math.Round(stats.TopCount * 100.0 / stats.Total, 2);
+            // 跨池共享保底/免费抽/轮换保证使单池平均不成立；不输出可能误导的均抽。
+            stats.AverageTop = null;
+            stats.FiveStars.Reverse();
+            summary.Pools.Add(stats);
+            summary.TotalPulls += stats.Total;
+            summary.TopCount += stats.TopCount;
+            summary.FourCount += stats.FourCount;
+            summary.FreeCount += stats.FreeCount;
+            summary.FreeTopCount += stats.FreeTopCount;
+        }
+        summary.TopRate = summary.TotalPulls > 0 ? Math.Round(summary.TopCount * 100.0 / summary.TotalPulls, 2) : 0;
+        summary.AverageTop = null;
+        summary.RecentFiveStars = summary.Pools.SelectMany(p => p.FiveStars)
+            .OrderByDescending(hit => ParseTime(hit.Time)).ThenByDescending(hit => hit.Position).ThenBy(hit => hit.PoolType, StringComparer.Ordinal).Take(50).ToList();
         summary.Months = data.Records
             .Select(r => new { Record = r, Month = (r.Time ?? string.Empty).Trim() is { Length: >= 7 } s ? s[..7] : string.Empty })
             .Where(item => DateTime.TryParseExact(item.Month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))

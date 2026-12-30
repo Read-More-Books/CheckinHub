@@ -106,6 +106,33 @@ public static class GachaLoginService
         return result;
     }
 
+    /// <summary>
+    /// v3.7：找出可免额外操作读取抽卡的森空岛账号与角色。只读已解锁的内存资料，不改账号、不联网、不索取新密码或 token。
+    /// 登录原始 hgToken 是森空岛签到已在使用的同一份；派生读取凭据不会回写账号。
+    /// </summary>
+    public static IReadOnlyList<GachaStoredLogin> FindSklandLogins(AppProfile? profile, string gameKey)
+    {
+        if (profile == null || gameKey is not ("arknights" or "endfield")) return Array.Empty<GachaStoredLogin>();
+        var result = new List<GachaStoredLogin>();
+        foreach (var account in profile.Accounts)
+        {
+            if (account.Community != Community.Skland || string.IsNullOrWhiteSpace(account.Secret("hgToken")))
+                continue;
+            foreach (var role in account.Roles)
+            {
+                var key = (role.GameKey ?? string.Empty).Trim().ToLowerInvariant();
+                var name = role.Game ?? string.Empty;
+                var matches = gameKey == "arknights"
+                    ? key == "arknights" || key.Length == 0 && name.Contains("明日方舟", StringComparison.Ordinal) && !name.Contains("终末地", StringComparison.Ordinal)
+                    : key == "endfield" || key.Length == 0 && name.Contains("终末地", StringComparison.Ordinal);
+                if (!matches || string.IsNullOrWhiteSpace(role.Uid)) continue;
+                if (gameKey == "endfield" && (string.IsNullOrWhiteSpace(role.Region) || !role.Region.All(char.IsAsciiDigit))) continue;
+                result.Add(new GachaStoredLogin { Account = account, Role = role, GameKey = gameKey });
+            }
+        }
+        return result;
+    }
+
     /// <summary>DS1：md5("salt={salt}&t={timestamp}&r={nonce}")；时间与 nonce 显式传入便于固定向量单测。</summary>
     public static string BuildAuthorizationHeader(string salt, long timestamp, string nonce)
     {

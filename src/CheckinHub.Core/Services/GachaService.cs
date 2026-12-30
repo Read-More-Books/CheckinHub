@@ -6,11 +6,13 @@ public sealed class GachaService
 {
     private readonly GachaRecordStore _store;
     private readonly GachaClient _client;
+    private readonly SklandGachaClient _skland;
 
-    public GachaService(GachaRecordStore store, GachaClient? client = null)
+    public GachaService(GachaRecordStore store, GachaClient? client = null, SklandGachaClient? skland = null)
     {
         _store = store;
         _client = client ?? new GachaClient();
+        _skland = skland ?? new SklandGachaClient();
     }
 
     public GachaRecordStore Store => _store;
@@ -26,6 +28,66 @@ public sealed class GachaService
             return new GachaFetchResult { State = GachaFetchState.InvalidLink, Message = linkError };
 
         return await FetchWithLinkAsync(gameKey, link, cancellationToken, progress).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// v3.7：复用 CheckinHub 已加密保存的森空岛登录与角色绑定，直接读取明日方舟/终末地官方抽卡记录。
+    /// 登录 token 只在派生短期角色 token 时使用；派生值仅驻留内存。只有所有分类/渠道成功才合并落盘，失败不改动既有档案。
+    /// </summary>
+    public async Task<GachaFetchResult> FetchSklandAsync(string gameKey, AccountRecord account, RoleInfo role, CancellationToken cancellationToken = default, IProgress<string>? progress = null)
+    {
+        var rule = GachaGameCatalog.Get(gameKey);
+        if (rule == null || rule.AuthKind != "skland")
+            return new GachaFetchResult { State = GachaFetchState.Unsupported, Message = "不支持的游戏" };
+        if (account == null || account.Community != Community.Skland)
+            return new GachaFetchResult { State = GachaFetchState.AuthKeyExpired, Message = "读取这款游戏的寻访记录需要使用已登录的森空岛账号。" };
+        var hgToken = account.Secret("hgToken");
+        if (hgToken.Length == 0)
+            return new GachaFetchResult { State = GachaFetchState.AuthKeyExpired, Message = "该森空岛账号缺少可用的登录凭据，请到账号页重新登录后再读取；已有本机记录不受影响。" };
+        if (role == null || string.IsNullOrWhiteSpace(role.Uid))
+            return new GachaFetchResult { State = GachaFetchState.Error, Message = "当前森空岛账号没有可读取的对应游戏角色，请先到账号页刷新角色。" };
+
+        SklandGachaBatch batch;
+        if (gameKey == "arknights")
+        {
+            var key = (role.GameKey ?? string.Empty).Trim().ToLowerInvariant();
+            var looksArknights = key == "arknights" || key.Length == 0 && (role.Game ?? string.Empty).Contains("明日方舟", StringComparison.Ordinal) && !(role.Game ?? string.Empty).Contains("终末地", StringComparison.Ordinal);
+            if (!looksArknights)
+                return new GachaFetchResult { State = GachaFetchState.Error, Message = "所选角色不是明日方舟角色。" };
+            batch = await _skland.FetchArknightsAsync(hgToken, role.Uid, cancellationToken, progress).ConfigureAwait(false);
+        }
+        else
+        {
+            var key = (role.GameKey ?? string.Empty).Trim().ToLowerInvariant();
+            var looksEndfield = key == "endfield" || key.Length == 0 && (role.Game ?? string.Empty).Contains("终末地", StringComparison.Ordinal);
+            if (!looksEndfield)
+                return new GachaFetchResult { State = GachaFetchState.Error, Message = "所选角色不是终末地角色。" };
+            if (string.IsNullOrWhiteSpace(role.Region) || !role.Region.All(char.IsAsciiDigit))
+                return new GachaFetchResult { State = GachaFetchState.Error, Message = "终末地角色缺少有效的数字区服编号，请先到账号页重新校验登录态并刷新角色。" };
+            batch = await _skland.FetchEndfieldAsync(hgToken, role.Uid, role.Region, cancellationToken, progress).ConfigureAwait(false);
+        }
+        if (batch.State != GachaFetchState.Ok || batch.Records.Count == 0)
+            return new GachaFetchResult { State = batch.State == GachaFetchState.Ok ? GachaFetchState.Empty : batch.State, Message = batch.Message };
+        if (string.IsNullOrWhiteSpace(batch.Uid))
+            return new GachaFetchResult { State = GachaFetchState.Error, Message = "官方记录未提供角色编号，无法保存。" };
+
+        var stored = _store.Load(gameKey, batch.Uid) ?? new GachaStoredData { GameKey = gameKey, Uid = batch.Uid };
+        var before = stored.Records.Count;
+        stored.Records = MergeSkland(stored.Records, batch.Records);
+        stored.UpdatedAt = DateTimeOffset.Now;
+        stored.Complete = true;
+        stored.NextCursor = null;
+        _store.Save(stored);
+        var added = Math.Max(0, stored.Records.Count - before);
+        var summary = GachaAnalyzer.BuildSummary(gameKey, stored);
+        return new GachaFetchResult
+        {
+            State = GachaFetchState.Ok,
+            AddedCount = added,
+            TotalCount = stored.Records.Count,
+            Summary = summary,
+            Message = $"读取完成：新增 {added} 条，共 {stored.Records.Count} 条（{summary.GameName} · 六星 {summary.TopCount} · 五星 {summary.FourCount}）",
+        };
     }
 
     /// <summary>
@@ -201,10 +263,10 @@ public sealed class GachaService
         {
             var rule = GachaGameCatalog.Get(set.GameKey);
             if (rule == null || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
-            var incoming = set.Records.Select(r => new GachaRecord { Id = r.Id ?? string.Empty, PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType), Name = r.Name, ItemType = r.ItemType, Rank = r.Rank, Time = r.Time, ResourceId = r.ResourceId, Uid = set.Uid }).ToList();
+            var incoming = set.Records.Select(r => CloneForStorage(set.GameKey, r, set.Uid)).ToList();
             var stored = _store.Load(set.GameKey, set.Uid) ?? new GachaStoredData { GameKey = set.GameKey, Uid = set.Uid };
             var before = stored.Records.Count;
-            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
+            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : rule.AuthKind == "skland" ? MergeSkland(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
             outcomes.Add(new GachaImportOutcome { GameKey = set.GameKey, Uid = set.Uid, AddedCount = Math.Max(0, stored.Records.Count - before), TotalCount = stored.Records.Count, Summary = GachaAnalyzer.BuildSummary(set.GameKey, stored) });
         }
         return outcomes;
@@ -218,16 +280,11 @@ public sealed class GachaService
         {
             var rule = GachaGameCatalog.Get(set.GameKey);
             if (rule == null || set.Records.Count == 0 || string.IsNullOrWhiteSpace(set.Uid)) continue;
-            var incoming = set.Records.Select(r => new GachaRecord
-            {
-                Id = r.Id ?? string.Empty,
-                PoolType = GachaGameCatalog.NormalizePoolType(set.GameKey, r.PoolType),
-                Name = r.Name, ItemType = r.ItemType, Rank = r.Rank, Time = r.Time, ResourceId = r.ResourceId, Uid = set.Uid,
-            }).ToList();
+            var incoming = set.Records.Select(r => CloneForStorage(set.GameKey, r, set.Uid)).ToList();
             var stored = _store.Load(set.GameKey, set.Uid) ?? new GachaStoredData { GameKey = set.GameKey, Uid = set.Uid };
             var before = stored.Records.Count;
             // UIGF/SRGF 只产出 mihoyo；本应用自己的档案还可含鸣潮（六元组计数合并），两种都只增不删并保留 Complete 证明。
-            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
+            stored.Records = rule.AuthKind == "wuwa" ? MergeWuwa(stored.Records, incoming) : rule.AuthKind == "skland" ? MergeSkland(stored.Records, incoming) : MergeMiHoYo(stored.Records, incoming);
             stored.UpdatedAt = DateTimeOffset.Now;
             _store.Save(stored);
             outcomes.Add(new GachaImportOutcome
@@ -267,6 +324,61 @@ public sealed class GachaService
     }
 
     public GachaStoredData? LoadLatestData(string gameKey) => _store.LoadLatest(gameKey);
+
+    private static GachaRecord CloneForStorage(string gameKey, GachaRecord r, string uid) => new()
+    {
+        Id = r.Id ?? string.Empty,
+        PoolType = GachaGameCatalog.NormalizePoolType(gameKey, r.PoolType ?? string.Empty),
+        PoolName = r.PoolName ?? string.Empty,
+        Name = r.Name ?? string.Empty,
+        ItemType = r.ItemType ?? string.Empty,
+        Rank = r.Rank,
+        Time = r.Time ?? string.Empty,
+        ResourceId = r.ResourceId ?? string.Empty,
+        Uid = uid,
+        OccurredAtMs = r.OccurredAtMs,
+        Position = r.Position,
+        PoolVersion = r.PoolVersion,
+        IsFree = r.IsFree,
+        Category = r.Category ?? string.Empty,
+    };
+
+    /// <summary>
+    /// 森空岛记录按官方唯一身份合并：方舟为 (gachaTs,pos)，终末地为物品侧 + (gachaTs,seqId)。
+    /// 不按干员名、时间或池名去重；同秒十连逐条保留。新响应补全旧档案缺失的期次时只回填元数据。
+    /// </summary>
+    public static List<GachaRecord> MergeSkland(List<GachaRecord> existing, List<GachaRecord> incoming)
+    {
+        var map = new Dictionary<string, GachaRecord>(StringComparer.Ordinal);
+        foreach (var old in existing ?? new List<GachaRecord>())
+        {
+            var key = SklandMergeKey(old);
+            map[key] = old;
+        }
+        foreach (var fresh in incoming ?? new List<GachaRecord>())
+        {
+            var key = SklandMergeKey(fresh);
+            if (map.TryGetValue(key, out var old))
+            {
+                if (old.PoolVersion.HasValue && !fresh.PoolVersion.HasValue)
+                    fresh.PoolVersion = old.PoolVersion;
+                if (string.IsNullOrWhiteSpace(fresh.PoolName) && !string.IsNullOrWhiteSpace(old.PoolName))
+                    fresh.PoolName = old.PoolName;
+            }
+            map[key] = fresh;
+        }
+        return map.Values
+            .OrderBy(r => r.OccurredAtMs)
+            .ThenBy(r => r.Position)
+            .ThenBy(r => r.Id, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static string SklandMergeKey(GachaRecord record)
+    {
+        if (!string.IsNullOrWhiteSpace(record.Id)) return "id:" + record.Id;
+        return "compat:" + record.PoolType + "|" + record.Time + "|" + record.ResourceId + "|" + record.Rank + "|" + record.Position;
+    }
 
     private static List<GachaRecord> MergeMiHoYo(List<GachaRecord> existing, List<GachaRecord> incoming)
     {
