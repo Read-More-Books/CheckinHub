@@ -72,6 +72,12 @@ public partial class MainActivity
             _manualUpdateButton?.SetLoading(true, "正在检查更新…");
             SetManualUpdateNotice("正在检查更新，正在核对 Gitee 与 GitHub 更新源…", Palette.Info);
         }
+        else
+        {
+            // 启动/回前台的到期检查也要让用户看得见：先提示正在核对，再明确显示当前是否最新。
+            SetStatus("正在检查更新…");
+            ShowToast("正在检查更新…");
+        }
         try
         {
             if (manual)
@@ -109,6 +115,12 @@ public partial class MainActivity
                     ShowMessageDialog("目前已是最新版",
                         $"当前版本 v{current} 已通过在线更新源核对，无需更新。\n\n最近检查：今天 {checkedAt}",
                         dismissLabel: "知道了");
+                }
+                else
+                {
+                    // 自动核对成功且没有新版：不以弹窗打断，但给出带版本号和时间的可见确认；同时保留可复核的状态文本。
+                    SetStatus($"当前已是最新版 v{current}");
+                    ShowToast($"当前已是最新版 v{current}");
                 }
                 return;
             }

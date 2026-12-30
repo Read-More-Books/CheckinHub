@@ -3,24 +3,6 @@ using CheckinHub.Core.Models;
 
 namespace CheckinHub.Core.Services;
 
-/// <summary>角色活动池五星的「歪 / 不歪」名称目录；只做已知常驻名的保守归类，不猜当期 UP 排期。</summary>
-public static class GachaFeaturedCatalog
-{
-    private static readonly IReadOnlyDictionary<string, HashSet<string>> StandardFiveStars =
-        new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
-        {
-            ["genshin"] = Set("迪卢克", "琴", "莫娜", "刻晴", "七七", "提纳里", "迪希雅"),
-            ["hsr"] = Set("姬子", "瓦尔特", "布洛妮娅", "杰帕德", "白露", "彦卿", "克拉拉"),
-            ["zzz"] = Set("猫又", "珂蕾妲", "莱卡恩", "丽娜", "11号", "格莉丝"),
-        };
-
-    private static HashSet<string> Set(params string[] names) => new(names, StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>返回该游戏已知常驻五星名；未登记的游戏返回 null，调用方不得给 UP / 歪结论。</summary>
-    public static IReadOnlySet<string>? KnownStandard(string gameKey)
-        => StandardFiveStars.TryGetValue(gameKey, out var names) ? names : null;
-}
-
 /// <summary>纯离线统计：不依赖网络/Android，所有规则以卡池显式类型与记录顺序为依据。</summary>
 public static class GachaAnalyzer
 {
@@ -32,7 +14,6 @@ public static class GachaAnalyzer
             return BuildSklandSummary(gameKey, data, rule);
         var topRank = rule?.TopRank ?? 5;
         var secondRank = rule?.SecondRank ?? 4;
-        var standard = GachaFeaturedCatalog.KnownStandard(gameKey);
         var summary = new GachaSummary
         {
             GameKey = gameKey,
@@ -59,7 +40,7 @@ public static class GachaAnalyzer
             if (records.Count == 0) continue;
 
             var poolRule = rule?.Pools.FirstOrDefault(p => p.PoolType == poolType);
-            var canJudgeFeatured = standard is { Count: > 0 } && poolRule?.IsCharacterEvent == true;
+            var canJudgeFeatured = poolRule?.IsCharacterEvent == true;
             var stats = new GachaPoolStats
             {
                 PoolType = poolType,
