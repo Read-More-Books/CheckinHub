@@ -795,6 +795,28 @@ public partial class MainActivity
         total.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(24), 1);
         head.AddView(total);
         card.AddView(head);
+        if (gameKey == "endfield")
+        {
+            var upName = GachaOfficialVerdictCatalog.EndfieldUpSixName(pool.PoolType);
+            if (!string.IsNullOrWhiteSpace(upName))
+            {
+                var upNote = UiKit.Text(this, $"当期 UP 六星：{upName}", 10.5f, Palette.Amber, bold: true);
+                upNote.SetLineSpacing(0f, 1.3f);
+                upNote.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
+                card.AddView(upNote);
+            }
+        }
+        if (gameKey == "arknights" && pool.FiveStars.Count > 0)
+        {
+            var akUp = GachaOfficialVerdictCatalog.ArknightsUpNames(pool.FiveStars[0].Time);
+            if (!string.IsNullOrWhiteSpace(akUp))
+            {
+                var akNote = UiKit.Text(this, $"当期官方 UP 六星（按最近六星时间）：{akUp}", 10.5f, Palette.Amber, bold: true);
+                akNote.SetLineSpacing(0f, 1.3f);
+                akNote.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
+                card.AddView(akNote);
+            }
+        }
 
         if (pool.HardPity > 0)
         {
@@ -1089,6 +1111,24 @@ public partial class MainActivity
             clearLinkInputOnSuccess: false);
     }
 
+    /// <summary>点击读取后立即把固定进度区域滚到视口上部，方便观察实时进度；只作用于本轮渲染出的标签，不改变记录或页签。</summary>
+    private void ScrollGachaProgressIntoView()
+    {
+        var label = _gachaProgressLabel;
+        var scroll = _pageScroll;
+        if (label == null || scroll == null) return;
+        label.Post(() =>
+        {
+            if (!ReferenceEquals(_gachaProgressLabel, label) || !ReferenceEquals(_pageScroll, scroll)) return;
+            var labelAt = new int[2];
+            var scrollAt = new int[2];
+            label.GetLocationOnScreen(labelAt);
+            scroll.GetLocationOnScreen(scrollAt);
+            var target = Math.Max(0, scroll.ScrollY + labelAt[1] - scrollAt[1] - UiKit.Dp(96));
+            scroll.SmoothScrollTo(0, target);
+        });
+    }
+
     private async Task RunGachaFetchAsync(
         string gameKey, Func<CancellationToken, IProgress<string>, Task<GachaFetchResult>> operation, bool clearLinkInputOnSuccess)
     {
@@ -1104,6 +1144,7 @@ public partial class MainActivity
         var token = _gachaCts.Token;
         var generation = ++_gachaGeneration;
         RenderPage();
+        ScrollGachaProgressIntoView();
         var progress = new Progress<string>(text =>
         {
             if (generation != _gachaGeneration) return;

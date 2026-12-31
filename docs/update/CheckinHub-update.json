@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.06",
-  "tag": "v3.7.06",
-  "versionCode": 55,
-  "title": "CheckinHub v3.7.06 · 补齐终末地官方角色图片",
-  "notes": "小改／修订 +0.01：v3.7.05 → v3.7.06，versionCode 54→55。以官方元数据37名角色核对稳定角色ID，补齐此前遗漏的管理员（男／女）、噗切娜、米米诺四张官方图；终末地37名角色与65件卡池武器共102项，两游戏合计1066张官方图片。273项离线回归通过，Release 0 errors／140条既有警告；本版只补图片，其余读取、判定、统计、折叠和提示不变。",
-  "apk": "CheckinHub-3.7.06.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.06/CheckinHub-3.7.06.apk",
+  "version": "3.7.07",
+  "tag": "v3.7.07",
+  "versionCode": 56,
+  "title": "CheckinHub v3.7.07 · 抽卡进度定位与 UP／常驻说明",
+  "notes": "小改／修订 +0.01：v3.7.06 → v3.7.07，versionCode 55→56。点击抽卡读取后自动滚动到进度显示区；原神常驻五星按稳定角色 ID 核对（含梦见月瑞希）；终末地角色池显示当期 UP 六星名字；方舟卡池显示档期内官方六星 UP 候选。273 项离线回归通过，Release 0 errors／140 条既有警告；未用真实账号逐抽对照，捕获明光不伪造逐抽触发标记。",
+  "apk": "CheckinHub-3.7.07.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.07/CheckinHub-3.7.07.apk",
   "size": 31526322,
-  "sha256": "5bdc5e9ca15776e62aff1324bead5af1b1ce2e27cd9611089458ef84f325b3ba",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.06/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.06"
+  "sha256": "00691c2ab6c6fc0b9d14eda89156f267df444bdeef95b74eb104978d183b916e",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.07/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.07"
 }

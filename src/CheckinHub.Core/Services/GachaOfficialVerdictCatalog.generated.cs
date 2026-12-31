@@ -428,6 +428,29 @@ public static class GachaOfficialVerdictCatalog
         ["rerun_chr_aglina"] = "chr_0013_aglina", // 洁尔佩塔 · 2026-11-25 13:18:08
         ["rerun_chr_wulfa"] = "chr_0028_wulfa", // 洛茜 · 2026-12-16 23:39:59
     };
+    private static readonly IReadOnlyDictionary<string, string> EndfieldUpSixNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["special_1_0_1"] = "莱万汀",
+        ["special_1_0_2"] = "洁尔佩塔",
+        ["special_1_0_3"] = "伊冯",
+        ["special_1_1_1"] = "汤汤",
+        ["special_1_1_2"] = "洛茜",
+        ["special_1_2_1"] = "庄方宜",
+        ["special_1_3_1"] = "弭弗",
+        ["special_1_3_2"] = "卡缪",
+        ["special_1_4_1"] = "诀",
+        ["special_1_4_2"] = "梨诺",
+        ["special_1_5_1"] = "提弗洛斯",
+        ["rerun_chr_yvonne"] = "伊冯",
+        ["special_1_6_1"] = "祀",
+        ["rerun_chr_tangtang"] = "汤汤",
+        ["special_1_6_2"] = "明河",
+        ["special_1_7_1"] = "小刻",
+        ["rerun_chr_aglina"] = "洁尔佩塔",
+        ["rerun_chr_wulfa"] = "洛茜",
+    };
+    public static string? EndfieldUpSixName(string? poolType)
+        => string.IsNullOrWhiteSpace(poolType) ? null : (EndfieldUpSixNames.TryGetValue(poolType.Trim(), out var name) ? name : null);
     public static string? EndfieldUpSixId(string? poolType)
         => string.IsNullOrWhiteSpace(poolType) ? null : (EndfieldUpSix.TryGetValue(poolType.Trim(), out var id) ? id : null);
     // 鸣潮：阶段日期与 featuredKeys → 官方抽卡 resourceId。仅角色活动 pool 1/2；其它池不判。
@@ -850,6 +873,13 @@ public static class GachaOfficialVerdictCatalog
         if (string.IsNullOrWhiteSpace(time) || string.IsNullOrWhiteSpace(name)) return null; var day = time!.Trim(); if (day.Length < 10) return null; day = day[..10]; var hit = name!.Trim();
         var active = ArkWindows.Where(x => string.CompareOrdinal(x.Start, day) <= 0 && string.CompareOrdinal(day, x.End) <= 0).ToList();
         return active.Count == 0 ? null : active.Any(x => x.Up.Contains(hit, StringComparer.Ordinal));
+    }
+    /// <summary>返回该服务器日期仍在开放的官方六星 UP 名称；只用于说明当期档期，不把同日重叠的多池臆配成单一卡池。</summary>
+    public static string? ArknightsUpNames(string? time)
+    {
+        if (string.IsNullOrWhiteSpace(time)) return null; var day = time!.Trim(); if (day.Length < 10) return null; day = day[..10];
+        var names = ArkWindows.Where(x => string.CompareOrdinal(x.Start, day) <= 0 && string.CompareOrdinal(day, x.End) <= 0).SelectMany(x => x.Up).Distinct(StringComparer.Ordinal).ToList();
+        return names.Count == 0 ? null : string.Join(" / ", names);
     }
     public static int ArkVerifiedBanners => ArkWindows.Length;
     public static int MhyVerifiedWindows => MhyWindows.Length;
