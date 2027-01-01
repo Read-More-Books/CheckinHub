@@ -57,4 +57,4 @@
 - **UP／歪**：仍受官方/社区档期与常驻名单完整度约束；无法证明的命中保持未判定；捕获明光触发状态官方未提供。
 - **保底**：方舟共享组依据 gachaRuleType 与 PRTS 规则整理，终末地依据官方公告；未在真实账号对照游戏内剩余抽数复核。武器申领保底、终末地 120 抽 UP 保证/同名奖励累计作为后续计划，未冒充已实现。规则类型 12 未建模。
 - **图片**：方舟 441 / 终末地 102 名称索引与全部内置资产的路径/存在性由离线断言覆盖；低星或目录外新角色仍会显示类别占位；未在实体真机逐项截图验收。
-- 发布物：`dist/android/CheckinHub-3.9.apk` 与 `docs/update/CheckinHub-update.json`；两端发行版的资产、远端引用与匿名回读结果以发布记录为准。
+- **发布与匿名回读（已执行）**：提交 `6988db7440e3b76b52afdef2fcd819618d9777ec`；GitHub 与 Gitee 的 `refs/heads/main` 与 `refs/tags/v3.9` 均指向该提交。两端正式发行版均已创建（GitHub release id 506345231、Gitee release id 1556907），各上传 `CheckinHub-3.9.apk`（31,649,202 bytes，SHA-256 `005d0cdcd01277fbfef52e4dadb27e12725f9a4b22f7b33996e51c532101165e`）与 `CheckinHub-update.json`（2,120 bytes，SHA-256 `aa5c44cc322c97c3b2f3a823c2d38a73438d0aca19d190d123f61ccd95b8c5df`）。不带任何凭据从 GitHub 与 Gitee 的 `/releases/download/v3.9/` 分别匿名下载四个文件，实际字节数、SHA-256 均与本地产物逐字节一致；清单内 version=3.9 / tag=v3.9 / versionCode=61 / size / sha256 与实际 APK 一致。
