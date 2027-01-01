@@ -21,6 +21,7 @@ public partial class MainActivity
     private readonly HashSet<string> _gachaCollapsedCategories = new(StringComparer.Ordinal);
     private GachaService? _gachaService;
     private string _gachaGame = "genshin";
+    private readonly HashSet<string> _gachaUnknownLogged = new(StringComparer.Ordinal);
     private string _gachaLinkInput = string.Empty;
     private bool _gachaShowLinkImport;
     private bool _gachaFetching;
@@ -719,12 +720,14 @@ public partial class MainActivity
             var pity = UiKit.Text(this, pityCopy, 12f, pityTone, bold: true, mono: true);
             pity.Gravity = GravityFlags.End;
             right.AddView(pity);
+            if (hit.IsFeatured == null && _gachaUnknownLogged.Add($"{_gachaGame}|{hit.PoolType}|{hit.Time}|{hit.ResourceId}|{hit.Name}"))
+                global::CheckinHub.Android.Platform.AppDiagnostics.Log($"[GachaVerdict] game={_gachaGame} poolType={hit.PoolType} time={hit.Time} name={hit.Name} resourceId={hit.ResourceId} verdict=Unknown");
             if (hit.IsFeatured == true || hit.IsFeatured == false)
             {
                 hasVerdict = true;
                 var off = hit.IsFeatured == false;
                 var verdictTone = off ? Palette.Danger : Palette.Success;
-                var verdictText = !off ? "UP 命中" : hit.IsVerifiedPermanentStandard ? "歪到常驻" : "非 UP · 歪";
+                var verdictText = !off ? "UP 命中" : hit.IsVerifiedPermanentStandard ? "歪了 · 常驻" : "歪了";
                 var verdict = UiKit.Text(this, verdictText, 9.5f, verdictTone, bold: true);
                 verdict.SetPadding(UiKit.Dp(7), UiKit.Dp(3), UiKit.Dp(7), UiKit.Dp(3));
                 verdict.Background = UiKit.RoundRect(Palette.Alpha(verdictTone, 0.10f), 999, Palette.Alpha(verdictTone, 0.24f), 1);

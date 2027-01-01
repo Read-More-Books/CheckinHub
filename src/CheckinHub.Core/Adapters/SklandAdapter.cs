@@ -1637,6 +1637,41 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             }
         }
 
+        // 危机合约（官方 card/detail.crisisContract）：新活动独立于 seekSuspicion；只展示服务端区间内条目与实际任务计数，不猜最高评级。
+        if (detail?["crisisContract"] is JsonArray contracts)
+        {
+            var contractNow = InfoLong(detail["currentTs"]);
+            var contractReference = contractNow > 0 ? contractNow : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var contract in contracts.OfType<JsonObject>())
+            {
+                var start = InfoLong(contract["startAtTs"]);
+                var end = InfoLong(contract["endAtTs"]);
+                if (start > 0 && end > 0 && contractReference > end) continue;
+                if (start > 0 && contractReference < start) continue;
+                var contractName = Str(contract["name"]);
+                var progressCurrent = 0; var progressTotal = 0;
+                foreach (var missionKey in new[] { "weeklyMission", "indicatorMission", "stageMission" })
+                {
+                    if (contract[missionKey] is not JsonObject mission) continue;
+                    var count = InfoInt(mission["count"]); var total = InfoInt(mission["total"]);
+                    if (total > 0) { progressCurrent += Math.Min(count, total); progressTotal += total; }
+                }
+                var highest = InfoInt(contract["highest"]);
+                var challengeCount = InfoInt(contract["challengeCount"]);
+                var cover = FirstNonEmptyStr(Str(contract["kvImage"]), Str(contract["headerImage"]));
+                snapshot.Activities.Add(new ProgressStat
+                {
+                    Label = string.IsNullOrWhiteSpace(contractName) ? "危机合约" : $"危机合约 · {contractName}",
+                    Current = progressCurrent, Max = progressTotal,
+                    Period = "活动", Kind = progressTotal > 0 ? ProgressKind.Cleared : ProgressKind.Status,
+                    Completed = progressTotal > 0 && progressCurrent >= progressTotal,
+                    Detail = $"最高 {highest} · 已挑战 {challengeCount}",
+                    StartTimestamp = start, EndTimestamp = end,
+                    IconUrl = InfoText.NormalizeImageUrl(cover),
+                });
+            }
+        }
+
         snapshot.State = InfoState.Ok;
         snapshot.Error = string.Empty;
     }

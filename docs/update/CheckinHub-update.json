@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.07",
-  "tag": "v3.7.07",
-  "versionCode": 56,
-  "title": "CheckinHub v3.7.07 · 抽卡进度定位与 UP／常驻说明",
-  "notes": "小改／修订 +0.01：v3.7.06 → v3.7.07，versionCode 55→56。点击抽卡读取后自动滚动到进度显示区；原神常驻五星按稳定角色 ID 核对（含梦见月瑞希）；终末地角色池显示当期 UP 六星名字；方舟卡池显示档期内官方六星 UP 候选。273 项离线回归通过，Release 0 errors／140 条既有警告；未用真实账号逐抽对照，捕获明光不伪造逐抽触发标记。",
-  "apk": "CheckinHub-3.7.07.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.07/CheckinHub-3.7.07.apk",
-  "size": 31526322,
-  "sha256": "00691c2ab6c6fc0b9d14eda89156f267df444bdeef95b74eb104978d183b916e",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.07/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.07"
+  "version": "3.7.08",
+  "tag": "v3.7.08",
+  "versionCode": 57,
+  "title": "CheckinHub v3.7.08 · 启动聚焦签到、歪判定与活动战绩补充",
+  "notes": "小改／修订 +0.01：v3.7.07 → v3.7.08，versionCode 56→57。启动默认仅展开今日日签与签到结果，可在设置关闭；非 UP 五星统一显示歪了并补充原神／鸣潮已核验常驻回退；新增原神幻想真境剧诗第二战绩与终末地危机合约活动解析；未判定抽卡写入去重诊断。273 项离线回归通过、Release 0 errors、140 条既有警告。风控自动领取、捕获明光、方舟多池等仍未解决，详见发布说明。",
+  "apk": "CheckinHub-3.7.08.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.08/CheckinHub-3.7.08.apk",
+  "size": 31534514,
+  "sha256": "f5d85fbc2bff3855dddbfa9869706d5fffecf2084e58a6b0bba68007e1a8a934",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.08/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.08"
 }

@@ -76,7 +76,7 @@ public static class GachaAnalyzer
                         Pity = pity,
                         IntervalComplete = intervalComplete,
                         IsFeatured = featured,
-                        IsVerifiedPermanentStandard = featured == false && GachaPermanentStandardCatalog.IsVerifiedPermanentStandard(gameKey, record.ResourceId),
+                        IsVerifiedPermanentStandard = featured == false && (GachaPermanentStandardCatalog.IsVerifiedPermanentStandard(gameKey, record.ResourceId) || GachaPermanentStandardCatalog.IsVerifiedPermanentStandardByName(gameKey, hitName)),
                     });
                     if (intervalComplete)
                     {

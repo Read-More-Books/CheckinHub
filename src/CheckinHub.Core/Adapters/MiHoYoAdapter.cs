@@ -1726,6 +1726,46 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
         snapshot.Modes.Add(mode);
         snapshot.State = InfoState.Ok;
+        await FillGenshinTheaterAsync(role, snapshot, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>幻想真境剧诗是与深境螺旋并行的第二项官方终局战绩，使用独立 role_combat 接口；无本期数据时仍保留卡片说明。</summary>
+    private async Task FillGenshinTheaterAsync(
+        RoleInfo role, BattleRecordSnapshot snapshot, string cookie, string deviceId, string deviceFp, CancellationToken ct)
+    {
+        await Task.Delay(180, ct).ConfigureAwait(false);
+        var query = SortedQuery(
+            ("lang", "zh-cn"), ("role_id", role.Uid), ("schedule_type", "1"), ("server", role.Region));
+        var response = await RecordGetAsync("/game_record/app/genshin/api/role_combat", query, cookie, deviceId, deviceFp, ct).ConfigureAwait(false);
+        var mode = new EndgameMode { Key = "imaginarium_theater", Name = "幻想真境剧诗" };
+        if (response.RetCode != 0)
+        {
+            var (_, error) = DescribeBattleFailure("幻想真境剧诗", response);
+            mode.HasData = false;
+            mode.EmptyText = error;
+            snapshot.Modes.Add(mode);
+            return;
+        }
+        var data = response.Json?["data"];
+        var hasData = data != null && (data["has_data"] == null || ReadBool(data["has_data"]));
+        if (!hasData)
+        {
+            mode.HasData = false;
+            mode.EmptyText = "本期暂无幻想真境剧诗记录";
+            snapshot.Modes.Add(mode);
+            return;
+        }
+        var medals = ReadInt(data?["medal_num"]);
+        var scheduleId = ReadInt(data?["schedule_id"]);
+        var maxRound = ReadInt(data?[ "stat"]?["max_round_id"]);
+        mode.HasData = true;
+        mode.PeriodName = scheduleId > 0 ? $"第 {scheduleId} 期" : "本期";
+        mode.Stars = medals;
+        mode.MaxStars = 12;
+        mode.Detail = maxRound > 0 ? $"演出进度 {maxRound} 层 · 勋章 {medals}" : $"获得勋章 {medals}";
+        mode.StartTimestamp = ParseMiHoYoTime(data?["start_time"]);
+        mode.EndTimestamp = ParseMiHoYoTime(data?["end_time"]);
+        snapshot.Modes.Add(mode);
     }
 
     private async Task FillStarRailBattleAsync(

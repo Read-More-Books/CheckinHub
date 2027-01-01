@@ -403,7 +403,7 @@ public static class GachaOfficialVerdictCatalog
         if (string.IsNullOrWhiteSpace(time) || string.IsNullOrWhiteSpace(name)) return null;
         var hit = (name ?? string.Empty).Trim();
         var active = MhyWindows.Where(w => w.Game == gameKey && string.CompareOrdinal(w.Start, time) <= 0 && string.CompareOrdinal(time, w.End) <= 0).ToList();
-        if (active.Count == 0) return null;
+        if (active.Count == 0) return GachaPermanentStandardCatalog.IsVerifiedPermanentStandardByName(gameKey, hit) ? false : null;
         return active.Any(w => w.Up.Contains(hit, StringComparer.Ordinal));
     }
     public const string EndfieldSnapshotDate = "2026-12-16";
@@ -509,7 +509,7 @@ public static class GachaOfficialVerdictCatalog
         if ((poolType ?? string.Empty).Trim() != "1" || string.IsNullOrWhiteSpace(time) || string.IsNullOrWhiteSpace(resourceId)) return null;
         var day = time!.Trim(); if (day.Length < 10) return null; day = day[..10]; var rid = resourceId!.Trim();
         var active = WuwaWindows.Where(x => string.CompareOrdinal(x.Start, day) <= 0 && string.CompareOrdinal(day, x.End) <= 0).ToList();
-        return active.Count == 0 ? null : active.Any(x => x.Ids.Contains(rid, StringComparer.Ordinal));
+        return active.Count == 0 ? (GachaPermanentStandardCatalog.IsVerifiedPermanentStandard("wuwa", rid) ? false : null) : active.Any(x => x.Ids.Contains(rid, StringComparer.Ordinal));
     }
     public static int WuwaVerifiedPhases => WuwaWindows.Length;
     // 明日方舟：PRTS 汇总的国服限时/常驻/联合等寻访日期窗与六星 UP 名称；仅命中已收录档期才判定。

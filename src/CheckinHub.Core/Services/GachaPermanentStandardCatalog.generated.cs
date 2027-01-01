@@ -10,6 +10,8 @@ public static class GachaPermanentStandardCatalog
     public const string SnapshotDate = "2026-12-27";
     // 原神官方常驻角色稳定 ID（含5.4加入常驻的梦见月瑞希）；不是当前UP时标为歪到常驻。
     private static readonly IReadOnlySet<string> Genshin = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "10000016", "10000003", "10000041", "10000042", "10000035", "10000069", "10000079", "10000109" };
+    // 仅官方中文名与上述稳定 ID 一一对应的原神常驻角色；用于 resourceId 缺失时的保守回退。
+    private static readonly IReadOnlyDictionary<string, string> GenshinByName = new Dictionary<string, string>(StringComparer.Ordinal) { ["迪卢克"]="10000016", ["琴"]="10000003", ["莫娜"]="10000041", ["刻晴"]="10000042", ["七七"]="10000035", ["提纳里"]="10000069", ["迪希雅"]="10000079", ["梦见月瑞希"]="10000109" };
     private static readonly IReadOnlySet<string> Wuwa = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "1104", "1203", "1301", "1405", "1503" };
     private static readonly IReadOnlySet<string> Endfield = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {  };
     public static bool IsVerifiedPermanentStandard(string gameKey, string? resourceId)
@@ -18,6 +20,8 @@ public static class GachaPermanentStandardCatalog
         var id = resourceId.Trim();
         return gameKey == "genshin" ? Genshin.Contains(id) : gameKey == "wuwa" ? Wuwa.Contains(id) : gameKey == "endfield" ? Endfield.Contains(id) : false;
     }
+    public static bool IsVerifiedPermanentStandardByName(string gameKey, string? name)
+        => gameKey == "genshin" && !string.IsNullOrWhiteSpace(name) && GenshinByName.TryGetValue(name!.Trim(), out var id) && Genshin.Contains(id);
     public static int GenshinCount => Genshin.Count;
     public static int WuwaCount => Wuwa.Count;
     public static int EndfieldCount => Endfield.Count;

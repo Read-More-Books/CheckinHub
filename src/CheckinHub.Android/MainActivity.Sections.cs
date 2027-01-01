@@ -55,6 +55,16 @@ public partial class MainActivity
     private bool IsSectionCollapsed(string key)
         => _prefs.GetBoolean(SectionCollapsedPrefix + key, false);
 
+    /// <summary>冷启动聚焦每日签到：仅保留今日日签与本次签到结果，其余概览板块默认折叠；不删除用户设置里的手动折叠记录。</summary>
+    private void ApplyLaunchSectionVisibility()
+    {
+        if (!_launchCollapseSecondarySections) return;
+        var edit = _prefs.Edit()!;
+        foreach (var key in OverviewSectionOrder)
+            edit.PutBoolean(SectionCollapsedPrefix + key, key is not ("pulse" or "results"));
+        edit.Apply();
+    }
+
     private void SetSectionCollapsed(string key, bool collapsed)
         => _prefs.Edit()!.PutBoolean(SectionCollapsedPrefix + key, collapsed)!.Apply();
 

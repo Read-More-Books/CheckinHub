@@ -84,6 +84,8 @@ public partial class MainActivity : Activity
 
     private bool _motionEnabled = true;
     private bool _completionNotice = true;
+    // 每次冷启动默认只展开「今日日签」与「签到结果」，其余概览板块折叠；用户可在设置关闭。
+    private bool _launchCollapseSecondarySections = true;
     private bool _showUnopenedActivities = ProgressVisibility.DefaultShowUnopened;
     private AppPage _page = AppPage.Overview;
     private string _dataDirectory = string.Empty;
@@ -167,6 +169,8 @@ public partial class MainActivity : Activity
         _motionEnabled = _prefs.GetBoolean("motion", true);
         _hapticsEnabled = _prefs.GetBoolean("haptics", true);
         _completionNotice = _prefs.GetBoolean("completion_notice", true);
+        _launchCollapseSecondarySections = _prefs.GetBoolean("launch_collapse_secondary_sections", true);
+        ApplyLaunchSectionVisibility();
         _showUnopenedActivities = _prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
         // 1.0.22 及更早版本默认开启且每次保存都会把 true 写回。schema<2 时执行一次迁移，
         // 尊重用户本次升级后的主动选择：之后只在用户自己打开设置开关时启用。
@@ -956,6 +960,7 @@ public partial class MainActivity : Activity
             .PutBoolean("motion", _motionEnabled)
             .PutBoolean("haptics", _hapticsEnabled)
             .PutBoolean("completion_notice", _completionNotice)!
+            .PutBoolean("launch_collapse_secondary_sections", _launchCollapseSecondarySections)!
             .PutBoolean(ProgressVisibility.PreferenceKey, _showUnopenedActivities)!
             .PutBoolean("auto_update", _autoUpdateEnabled)!
             .PutInt("pref_schema", PrefSchemaCurrent)!

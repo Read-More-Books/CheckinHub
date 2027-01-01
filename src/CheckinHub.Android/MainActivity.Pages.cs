@@ -1168,6 +1168,17 @@ public partial class MainActivity
             RenderPage();
         };
         AddSettingRow(signGroup, "显示未开放活动", "在概览、社区与即将结束列表中显示尚未开始的活动。", unopenedSwitch);
+        var launchFocusSwitch = new ToggleSwitch(this);
+        launchFocusSwitch.SetMotion(_motionEnabled);
+        launchFocusSwitch.SetOn(_launchCollapseSecondarySections);
+        launchFocusSwitch.Toggled += (_, _) =>
+        {
+            _launchCollapseSecondarySections = launchFocusSwitch.IsOn;
+            PersistPrefs();
+            SetStatus(_launchCollapseSecondarySections ? "启动时已设为仅展开今日日签与签到结果" : "启动时保留各板块上次折叠状态");
+            UpdateStatusBar();
+        };
+        AddSettingRow(signGroup, "启动时聚焦签到", "开启后每次打开仅展开今日日签与本次签到结果，其他板块折叠；可在首页手动展开，关闭后沿用各板块上次状态。", launchFocusSwitch);
         AddWithTopMargin(content, signGroup, 12);
 
         // 刷新与提醒
