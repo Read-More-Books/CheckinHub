@@ -4469,7 +4469,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         return EnsureDeviceFp(account);
     }
 
-    private async Task EnsureCookieAsync(AccountRecord account, CancellationToken cancellationToken)
+    private async Task EnsureCookieAsync(AccountRecord account, CancellationToken cancellationToken, bool force = false)
     {
         var cookie = account.Secret("cookie");
         var deviceId = EnsureDeviceId(account);
@@ -4480,7 +4480,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         var cookieToken = Pick(dict, "cookie_token_v2", "cookie_token");
         var ltoken = Pick(dict, "ltoken_v2", "ltoken");
         var stoken = Pick(dict, "stoken_v2", "stoken");
-        if (string.IsNullOrEmpty(stoken) || (!string.IsNullOrEmpty(cookieToken) && !string.IsNullOrEmpty(ltoken)))
+        if (string.IsNullOrEmpty(stoken) || (!force && !string.IsNullOrEmpty(cookieToken) && !string.IsNullOrEmpty(ltoken)))
             return;
 
         var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
@@ -4521,6 +4521,26 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             account.Secrets["stoken"] = stoken;
         if (!string.IsNullOrEmpty(derived.uid))
             account.Secrets["uid"] = derived.uid;
+    }
+
+    /// <summary>星铁官方跃迁统计：只复用/补齐现有登录态，不发起账号登录；返回 Cookie 只在内存使用。</summary>
+    public async Task<string> EnsureHsrWarpCookieAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        await EnsureCookieAsync(account, cancellationToken).ConfigureAwait(false);
+        return account.Secret("cookie");
+    }
+
+    /// <summary>
+    /// 星铁官方跃迁统计：仅当统计授权明确返回登录失效时调用，用已保存 stoken 续期一次 Cookie（不是重新登录账号）。
+    /// 没有 stoken 或续期未产生新 Cookie 时返回空串，由调用方停止并请用户之后手动登录一次。
+    /// </summary>
+    public async Task<string> RefreshHsrWarpCookieAsync(AccountRecord account, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(account.Secret("stoken"))) return string.Empty;
+        var before = account.Secret("cookie");
+        await EnsureCookieAsync(account, cancellationToken, force: true).ConfigureAwait(false);
+        var after = account.Secret("cookie");
+        return after.Length > 0 && after != before ? after : string.Empty;
     }
 
     private async Task<(bool ok, string cookieToken, string ltoken, string uid, string error)> DeriveCookieByStokenAsync(

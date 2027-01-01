@@ -767,46 +767,18 @@ public partial class MainActivity
         title.SetPadding(0, UiKit.Dp(12), 0, 0);
         panel.AddView(title);
 
-        string desc;
-        (string Label, int Icon, ButtonKind Kind, Action OnClick)[] methods;
-        switch (community)
+        // 所有登录入口复用账号页的同一套登录中心：完整方法列表、完整会话保存、统一拉取角色。
+        var desc = community switch
         {
-            case Community.MiHoYo:
-                desc = "手机号登录，也支持 Token 或扫码。";
-                methods = new[]
-                {
-                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
-                    ("导入 Token", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
-                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
-                };
-                break;
-            case Community.Kuro:
-                desc = "手机号验证码登录。";
-                methods = new[]
-                {
-                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
-                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
-                };
-                break;
-            case Community.Skland:
-                desc = "手机号验证码登录。";
-                methods = new[]
-                {
-                    ("手机号登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
-                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
-                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
-                };
-                break;
-            default:
-                desc = "手机号或邮箱登录，也支持导入凭据或扫码。";
-                methods = new[]
-                {
-                    ("手机号 / 邮箱登录", Resource.Drawable.ic_phone, ButtonKind.Primary, (Action)(() => ShowPhoneLoginDialog(community, null))),
-                    ("手动导入凭据", Resource.Drawable.ic_key, ButtonKind.Secondary, (Action)(() => ShowManualImportDialog(community, null))),
-                    ("扫码登录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, (Action)(() => ShowQrLoginDialog(community, null))),
-                };
-                break;
-        }
+            Community.MiHoYo => "账号密码、手机号、导入 Token 或扫码登录，成功后保存完整账号。",
+            Community.Skland => "手机号、导入凭据或扫码登录，成功后保存完整账号。",
+            Community.Netease => "手机号 / 邮箱、导入凭据或扫码登录，成功后保存完整账号。",
+            _ => "手机号、导入凭据或扫码等可用方式，成功后保存完整账号。",
+        };
+        (string Label, int Icon, ButtonKind Kind, Action OnClick)[] methods = new[]
+        {
+            ("登录 / 添加账号", Resource.Drawable.ic_log_in, ButtonKind.Primary, (Action)(() => ShowAddMethodDialog(community, null))),
+        };
 
         var descView = UiKit.Text(this, desc, 11.5f, Palette.Text2);
         descView.Gravity = GravityFlags.CenterHorizontal;

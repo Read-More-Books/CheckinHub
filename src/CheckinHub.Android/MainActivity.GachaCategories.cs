@@ -8,7 +8,7 @@ using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
 
-// v3.7.01：森空岛两游戏先按官方寻访分类分区，再在分类内显示官方 poolName 的统计卡，不把分类名当作卡池标题。
+// 森空岛两游戏按分类分区，再在分类内显示具体卡池的统计卡，不把分类名当作卡池标题。
 public partial class MainActivity
 {
     private void AppendSklandOfficialCategories(LinearLayout content, GachaSummary summary)
@@ -20,7 +20,7 @@ public partial class MainActivity
             {
                 Index = index,
                 Pools = group.ToList(),
-                Name = group.Select(pool => pool.CategoryName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? "其他寻访（旧记录待刷新）",
+                Name = group.Select(pool => pool.CategoryName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? "其他寻访",
                 Order = group.Where(pool => pool.CategoryOrder > 0).Select(pool => pool.CategoryOrder).DefaultIfEmpty(int.MaxValue).Min(),
             })
             .OrderBy(group => group.Order)
@@ -29,7 +29,7 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(4), UiKit.Dp(18), UiKit.Dp(4), UiKit.Dp(6));
-        head.AddView(UiKit.Text(this, "官方分类", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        head.AddView(UiKit.Text(this, "卡池分类", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         head.AddView(UiKit.Text(this, $"{grouped.Count} 个分类 · {summary.Pools.Count} 个卡池", 10.5f, Palette.Text3));
         content.AddView(head);
         foreach (var category in grouped)
@@ -45,7 +45,7 @@ public partial class MainActivity
             header.SetPadding(UiKit.Dp(13), UiKit.Dp(11), UiKit.Dp(13), UiKit.Dp(10));
             header.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.10f), 16, Palette.Alpha(tone, 0.30f), 1);
             header.Clickable = true; header.Focusable = true;
-            header.ContentDescription = $"官方分类 {category.Name}，{total} 抽，六星 {top}，五星 {four}，{(collapsed ? "已折叠，点按展开" : "已展开，点按折叠")}";
+            header.ContentDescription = $"卡池分类 {category.Name}，{total} 抽，六星 {top}，五星 {four}，{(collapsed ? "已折叠，点按展开" : "已展开，点按折叠")}";
             header.Click += (_, _) => { if (!_gachaCollapsedCategories.Add(categoryKey)) _gachaCollapsedCategories.Remove(categoryKey); RenderPage(); };
             var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             titleRow.SetGravity(GravityFlags.CenterVertical);
@@ -57,7 +57,7 @@ public partial class MainActivity
             header.AddView(titleRow);
             var detail = summary.GameKey == "endfield" && free > 0
                 ? $"六星 {top} · 五星 {four} · 免费 {free} 抽（含六星 {freeTop} 次）"
-                : $"六星 {top} · 五星 {four} · 低星仅计入总抽数";
+                : $"六星 {top} · 五星 {four}";
             var sub = UiKit.Text(this, detail, 10.5f, Palette.Text2);
             sub.SetPadding(UiKit.Dp(12), UiKit.Dp(5), 0, 0);
             header.AddView(sub);

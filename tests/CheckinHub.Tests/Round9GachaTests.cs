@@ -75,7 +75,7 @@ internal static class Round9GachaTests
             Equal(90, GachaGameCatalog.HardPity("zzz", "2001"), "ZZZ exclusive");
             Equal(80, GachaGameCatalog.HardPity("zzz", "3001"), "ZZZ W-engine");
             Equal(0, GachaGameCatalog.HardPity("genshin", "999"), "unknown pool not guessed");
-            Equal("卡池 999", GachaGameCatalog.PoolLabel("genshin", "999"), "unknown pool labelled with source id");
+            Equal("未收录卡池", GachaGameCatalog.PoolLabel("genshin", "999"), "unknown pool uses clean fallback label without raw internal id");
             Equal("音擎", BannerCatalog.TypeLabel(BannerPoolType.WEngine), "ZZZ W-engine explicit label");
             Equal("2001", GachaGameCatalog.NormalizePoolType("zzz", "2"), "ZZZ legacy exclusive alias maps to official id");
             Equal("12001", GachaGameCatalog.NormalizePoolType("zzz", "102"), "ZZZ legacy exclusive rerun alias maps to official id");

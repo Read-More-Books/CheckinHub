@@ -173,14 +173,14 @@ internal static class Round34OfficialCategoriesTests
             Has(gacha, "if (sklandSummary && summary.Pools.Any(pool => !string.IsNullOrWhiteSpace(pool.CategoryName)))", "only Skland with stored official metadata enters grouped mode");
             Has(gacha, "AppendSklandOfficialCategories(content, summary);", "results invoke official category projection");
             Has(gacha, "UiKit.Text(this, sklandSummary ? \"卡池统计\" : \"卡池进度\"", "legacy flat headings preserved for old four and unclassified history");
-            Has(categories, "head.AddView(UiKit.Text(this, \"官方分类\"", "official category section heading");
+            Has(categories, "head.AddView(UiKit.Text(this, \"卡池分类\"", "category section heading");
             Has(categories, "$\"{grouped.Count} 个分类 · {summary.Pools.Count} 个卡池\"", "classification and banner counts shown separately");
             Has(categories, ".GroupBy(pool => string.IsNullOrWhiteSpace(pool.CategoryName) ? string.Empty : (string.IsNullOrWhiteSpace(pool.Category) ? pool.PoolType : pool.Category))", "groups by official category not by pool title");
             Has(categories, "category.Pools.Sum(pool => pool.Total)", "category total aggregates its official pools");
             Has(categories, "BuildGachaPoolCard(pool, \"6★\", summary.GameKey)", "official banner detail cards remain six/five star");
             Has(categories, "var header = new LinearLayout(this)", "distinct category header from pool cards");
-            Has(categories, "官方分类 {category.Name}，{total} 抽，六星 {top}，五星 {four}", "category header accessible description");
-            Has(categories, "\"其他寻访（旧记录待刷新）\"", "unclassified old history honest fallback");
+            Has(categories, "卡池分类 {category.Name}，{total} 抽，六星 {top}，五星 {four}", "category header accessible description");
+            Has(categories, "\"其他寻访\"", "unclassified old history uses clean fallback");
         });
     }
 }

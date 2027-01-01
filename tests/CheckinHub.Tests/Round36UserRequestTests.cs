@@ -62,7 +62,7 @@ internal static class Round36UserRequestTests
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Has(gacha, "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);", "found path returns immediately with fallback icon/tone");
             Has(gacha, "TryGachaOfficialArt(gameKey, headerName, headerResourceId, 36, GachaKindIcon(kind), tone)", "pool header async art");
-            Has(gacha, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), tone)", "all detail rows async art");
+            Has(gacha, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone)", "all detail rows async art");
             Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 40, GachaKindIcon(kind), tone)", "UP strip uses real character/weapon art");
         });
 
@@ -192,9 +192,9 @@ internal static class Round36UserRequestTests
             Has(client, "for (var probe = 14; probe <= 20; probe++)", "new pool types probed");
             Has(client, "if (!target.Known) break;", "optional probe never fails the whole sync");
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "新增／未收录唤取类型（官方 cardPoolType={pool.PoolType}）", "unknown new Wuwa pool is visibly reported as read but unmodeled");
+            Has(gacha, "新增或尚未收录的唤取类型：记录已读取并展示，UP／歪与保底规则确认后再计算。", "unknown new Wuwa pool is visibly reported as read but unmodeled");
             Has(gacha, "角色常驻唤取：常驻池没有活动 UP／歪", "Wuwa standard pool explanation");
-            Has(gacha, "只有官方常驻五星可确定为歪", "Wuwa reverb/pool 1 off-banner scope explained");
+            Has(gacha, "只有常驻五星可确定为歪", "Wuwa reverb/pool 1 off-banner scope explained");
         });
 
         run("R58 all-game detailed records: analyzer keeps low ranks, UI exposes all pulls paginated and Arknights five-star stars are gold", () =>
@@ -218,15 +218,15 @@ internal static class Round36UserRequestTests
             Equal("五星角色,四星武器,三星武器", string.Join(",", ws.Pools.Single().Records.Select(r => r.Name)), "all Wuwa pull records kept in chronological order");
 
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "if (pool.Records.Count > 0) AppendGachaAllRecords(card, pool, gameKey);", "all six games wire the detailed record list");
-            Has(gacha, "var ordered = pool.Records.AsEnumerable().Reverse().ToList();", "details show every rank newest first");
+            Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(card, pool, gameKey, displaySettings);", "all six games wire the detailed record list with per-game settings");
+            Has(gacha, "var ordered = allNewest.Where(record => displaySettings.IsRankVisible(record.Rank)).ToList();", "details filter newest-first records by selected ranks");
             Has(gacha, "全部抽卡记录 {ordered.Count} 条", "details header states all pulls");
             Has(gacha, "再显示 {Math.Min(GachaRecordPageSize, ordered.Count - visible.Count)} 条", "large histories are paged");
             Has(gacha, "private const int GachaRecordPageSize = 60;", "detail page size 60");
             Has(gacha, "gameKey == \"arknights\" && record.Rank >= 5", "Arknights six and five star rows highlighted");
-            Has(gacha, "record.Rank >= 5 ? Palette.Amber : record.Rank >= secondRank ? Palette.Violet : Palette.Text3", "Arknights five-star stars use gold Amber");
+            Has(gacha, "var rankTone = GachaRankTone(gameKey, record.Rank);", "detail stars use shared rank tone"); var rankUi = Source("src/CheckinHub.Android/MainActivity.GachaDisplay.cs"); Has(rankUi, "if (gameKey == \"arknights\" && rank >= 5) return Palette.Amber;", "Arknights five-star stars use gold Amber");
             Has(gacha, "GachaRankCopy(gameKey, record.Rank)", "rank label has real star count per game");
-            Has(gacha, "var sequence = gameKey is \"arknights\" or \"endfield\" ? $\" · 官方顺序 {record.Position}\" : string.Empty;", "official sequence only where available");
+            HasNot(gacha, "官方顺序", "internal sequence removed from visible rows"); Has(gacha, "GachaDetailTime(record.Time)", "detail time uses clean minute precision");
             HasNot(gacha, "pool.Records.Where(r => r.Rank is 5 or 4", "no old filter dropping low ranks from details");
         });
 

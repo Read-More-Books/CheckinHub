@@ -128,7 +128,7 @@ public partial class MainActivity
                     if (closed) return;
                     closed = true;
                     CloseModal();
-                    await SaveNewAccountAsync(account);
+                    await SaveNewAccountAsync(account, target);
                 }
                 catch (System.OperationCanceledException)
                 {

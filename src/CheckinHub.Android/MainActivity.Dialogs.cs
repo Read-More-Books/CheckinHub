@@ -326,7 +326,7 @@ public partial class MainActivity
 
                     closed = true;
                     CloseModal();
-                    await SaveNewAccountAsync(account);
+                    await SaveNewAccountAsync(account, target);
                 }
                 catch (System.OperationCanceledException) when (cts.IsCancellationRequested)
                 {
@@ -351,7 +351,7 @@ public partial class MainActivity
         });
     }
 
-    private async Task SaveNewAccountAsync(AccountRecord account)
+    private async Task SaveNewAccountAsync(AccountRecord account, AccountRecord? replaceTarget = null)
     {
         var existing = _profile.Accounts.FirstOrDefault(a =>
             a.Community == account.Community &&
@@ -366,12 +366,26 @@ public partial class MainActivity
                     a.Roles.Any(old => old.Uid == role.Uid)));
         }
 
+        // 从已有账号的「重新登录」进入时，把新会话写回用户指定的账号槽。
+        // 若完整登录返回的是另一个已有/新的身份，仍按身份或角色 UID 归并，不覆盖原账号。
+        if (existing == null && replaceTarget != null &&
+            replaceTarget.Community == account.Community && _profile.Accounts.Contains(replaceTarget) &&
+            (string.IsNullOrWhiteSpace(account.Identity) || string.IsNullOrWhiteSpace(replaceTarget.Identity) ||
+             account.Identity == replaceTarget.Identity))
+        {
+            existing = replaceTarget;
+        }
+
         if (existing != null)
         {
             existing.Secrets = account.Secrets;
             existing.DisplayName = account.DisplayName;
             existing.Meta = account.Meta;
             existing.LastCheckinSummary = "凭据已更新";
+            if (string.IsNullOrWhiteSpace(existing.Identity) && !string.IsNullOrWhiteSpace(account.Identity))
+                existing.Identity = account.Identity;
+            if (ReferenceEquals(existing, replaceTarget) && existing.Roles.Count == 0 && account.Roles.Count > 0)
+                existing.Roles = account.Roles;
         }
         else
         {
@@ -502,7 +516,7 @@ public partial class MainActivity
 
             try
             {
-                await PollQrAsync(adapter, session, token, qrView, status, hint, refresh, () => closed);
+                await PollQrAsync(adapter, session, token, qrView, status, hint, refresh, () => closed, target);
             }
             catch (System.OperationCanceledException)
             {
@@ -561,7 +575,8 @@ public partial class MainActivity
 
     private async Task PollQrAsync(
         ICommunityAdapter adapter, QrLoginSession session, CancellationToken token,
-        QrCodeView qrView, TextView status, TextView hint, AuroraButton refresh, Func<bool> isClosed)
+        QrCodeView qrView, TextView status, TextView hint, AuroraButton refresh, Func<bool> isClosed,
+        AccountRecord? target)
     {
         var deadline = DateTimeOffset.Now.AddMinutes(3);
         while (!token.IsCancellationRequested && DateTimeOffset.Now < deadline)
@@ -641,7 +656,7 @@ public partial class MainActivity
                     await Task.Delay(_motionEnabled ? 560 : 120);
                     if (!isClosed())
                         CloseModal();
-                    await SaveNewAccountAsync(account);
+                    await SaveNewAccountAsync(account, target);
                     return;
             }
         }
@@ -1135,7 +1150,7 @@ public partial class MainActivity
                         return;
                     closed = true;
                     CloseModal();
-                    await SaveNewAccountAsync(account);
+                    await SaveNewAccountAsync(account, target);
                 }
                 catch (System.OperationCanceledException)
                 {
@@ -1381,7 +1396,7 @@ public partial class MainActivity
                 SetStatus("正在保存账号…", Palette.Text2);
                 closed = true;
                 CloseModal();
-                await SaveNewAccountAsync(account);
+                await SaveNewAccountAsync(account, target);
                 Log.Info("CHNeteaseUrs", $"login saved elapsed={sw.ElapsedMilliseconds}ms");
                 return true;
             }

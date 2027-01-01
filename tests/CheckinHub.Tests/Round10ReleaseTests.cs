@@ -315,22 +315,25 @@ internal static class Round10ReleaseTests
             Contains(Source("src/CheckinHub.Android/MainActivity.Pages.cs"), "移动网络下先确认；可去连 Wi-Fi，或仅本次用流量。", "setting row explains new recovery in plain language");
         });
 
-        run("R16 wiring: direct login reuses official App QR + stoken issuance only for supported games; tokens in memory, manual paths untouched", () =>
+        run("R16 wiring: gacha direct login reuses saved full accounts and missing login opens the same persisted full login chooser as account page", () =>
         {
             var ui = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
             Contains(ui, "FindStoredLogins(_profile, rule.GameKey)", "reuses already-saved encrypted MiHoYo login");
             Contains(ui, "if (candidates.Count > 0)", "QR button changes primary label when session exists");
             Contains(ui, "ShowGachaStoredLoginChooser", "multi-account choice entry");
-            Contains(ui, "ShowGachaQrLoginDialog", "fallback official QR login entry");
-            Contains(ui, "adapter.BeginQrLoginAsync(token)", "reuses existing official QR protocol");
-            Contains(ui, "adapter.AuthorizeGachaFromQrAsync(session, result, gameKey, token)", "transiently resolves roles and issues gacha-only key");
-            Contains(ui, "FetchGachaFromIssuedAsync(gameKey, issued)", "success hands issued key to existing gacha fetch");
-            Contains(ui, "com.mihoyo.hyperion", "opens official MiHoYo app after saving same-device QR");
+            Contains(ui, "ShowAddMethodDialog(Community.MiHoYo, null)", "no stored session opens the same full login chooser as account page");
+            Contains(ui, "ShowAddMethodDialog(Community.MiHoYo, candidates.Count == 1 ? candidates[0].Account : null)", "relogin uses the same chooser and targets the existing account");
+            Contains(ui, "保存完整账号", "gacha page explains full persisted login");
+            NotContains(ui, "ShowGachaQrLoginDialog", "obsolete transient QR-only dialog removed");
+            NotContains(ui, "AuthorizeGachaFromQrAsync", "gacha page no longer mints an unsaved gacha-only authorization");
+            NotContains(ui, "com.mihoyo.hyperion", "no separate gallery QR flow remains");
             NotContains(ui, "星铁暂不支持登录直读", "HSR limitation is no longer a tiny caption beside the main buttons");
             var hsrGuide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
             NotContains(hsrGuide, "云游戏自动读取", "removed HSR cloud guide no longer reaches users");
             NotContains(hsrGuide, "云·星穹铁道", "no cloud queue recommendation remains in guidance");
-            Check(!ui.Contains("PutString", StringComparison.Ordinal) && !ui.Contains("SaveNewAccountAsync", StringComparison.Ordinal), "gacha login neither persists token in prefs nor adds a checkin account");
+            Check(!ui.Contains("PutString", StringComparison.Ordinal), "UI never writes credentials directly into preferences");
+            var dialogs = Source("src/CheckinHub.Android/MainActivity.Dialogs.cs");
+            Contains(dialogs, "await SaveNewAccountAsync(account, target);", "shared login saves through the encrypted account store with relogin target");
             var gana = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Contains(gana, "RunGachaFetchAsync(gameKey,", "manual link shares same fetch runner");
             Contains(gana, "clearLinkInputOnSuccess: true", "manual link still cleared from memory after success");

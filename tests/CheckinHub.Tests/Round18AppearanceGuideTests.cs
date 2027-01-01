@@ -166,7 +166,7 @@ internal static class Round18AppearanceGuideTests
         run("R25 gacha guidance: HSR and WuWa get visible numbered detailed steps and truthful expiry/manual refresh boundaries, other games unaffected", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs"); var guide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
-            Has(gacha, "if (rule.GameKey == \"wuwa\")", "only Wuwa retains cloud guidance"); Has(gacha, "BuildGachaImportGuide(rule)", "guide wired in page"); Has(gacha, "链接有效期由库洛官方控制", "WuWa does not claim fixed 24h");
+            Has(gacha, "if (rule.GameKey == \"wuwa\")", "only Wuwa retains cloud guidance"); Has(gacha, "BuildGachaImportGuide(rule)", "guide wired in page"); Has(gacha, "链接有效期以库洛页面为准", "WuWa does not claim fixed 24h");
             foreach (var token in new[] { "云游戏自动读取", "云·星穹铁道", "星铁云游戏", "自动关闭云窗" }) HasNot(guide, token, "removed HSR cloud guidance: " + token);
             foreach (var token in new[] { "鸣潮云工具页 · 自动获取步骤", "点「云工具页自动获取」", "不需要进入云游戏本体", "应用会自动点开「唤取记录」并读取全部卡池", "请手动点击页面中的「唤取记录」卡片一次", "改用粘贴链接", "新增 N 条、跳过重复 M 条", "只追加新增记录", "取消、断网、授权过期或接口异常都不会删除已有记录", "默认不保留网页登录状态", "清除保留的网页登录状态", "临时链接不会写进日志", "手动兜底链接的有效期和是否失效由库洛官方控制", "旧记录永久保留" }) Has(guide, token, "WuWa guidance detail");
             Has(guide, "if (rule.GameKey != \"wuwa\") return new View(this);", "guide is game-specific only"); Has(guide, "读不到时先看这里", "troubleshooting included"); HasNot(guide, "保证自动更新", "no promise of perpetual renewal"); HasNot(gacha, "链接约 24 小时后过期。", "old generic fixed expiry line removed");

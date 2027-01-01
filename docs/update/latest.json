@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.9",
-  "tag": "v3.9",
-  "versionCode": 61,
-  "title": "CheckinHub v3.9 · 抽卡美术即时加载、六游戏逐抽明细与两游戏保底进度条",
-  "notes": "中改／功能迭代 +0.1：v3.8 → v3.9，versionCode 60→61。① 抽卡图标即时类别占位+后台解码（LRU 192、最多4并发），修复森空岛名称回退与 .webp.webp 使方舟/终末地角色武器真实美术显示；卡池头图/UP 栏用官方 UP 角色武器实际图。② 六游戏每池可展开全部逐抽记录（含低星，最新在前，分 60 条分页），方舟五星五颗星改金色。③ 方舟标准/中坚共享 99 抽、限定等独立 99 抽；终末地特许/重构共享 80、联合独立 80、基础 80、启程 40，仅付费抽计数，进度条与规则说明；武器申领未按批次建模不显示。④ 鸣潮 POST 查询串+body 同字段与官方页面同构（修复首轮缺查询串易 403）；顺序探测 14–20 新池并展示未收录类型；歪仅认已审计 UP 或官方常驻五星，忆旅常驻可判歪其余未判定；常驻池说明无 UP/歪。⑤ 任意页返回首页，首页首次返回提示、2 秒内再按退出；总览更名为首页。290 项离线回归通过，Release 0 errors/140 既有警告，签名 APK 已核对。未用真实账号验证鸣潮 403 彻底消失/常驻角色换取类型码/保底游戏内一致性；其余未闭环见发布说明。 Android15模拟器以最终签名包验证：首页/底部导航改名、抽卡页返回回首页、首页第一次返回留前台第二次退出、原神与方舟全部逐抽记录可展开含低星（旧合成池ID按设计显示未收录，不冒充官方池）。",
-  "apk": "CheckinHub-3.9.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.9/CheckinHub-3.9.apk",
-  "size": 31649202,
-  "sha256": "005d0cdcd01277fbfef52e4dadb27e12725f9a4b22f7b33996e51c532101165e",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.9/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.9"
+  "version": "3.11",
+  "tag": "v3.11",
+  "versionCode": 64,
+  "title": "CheckinHub v3.11 · 抽卡记录显示设置、星级筛选与清爽文案",
+  "notes": "中改／功能迭代 +0.1：v3.10.01 → v3.11，versionCode 63→64。①六游戏抽卡记录各自保存显示设置：可选六星（仅方舟/终末地）、五星、四星、三星等（绝区零为 S/A/B）；默认显示四星及以上，低星可开启。②新增独立「显示完整记录」主开关，关闭后只留概览、出金与卡池统计；星级同时控制明细与最近高星列表，不改变总抽与概率统计。③展开后列表底部新增「收起完整记录 ▲」，明细四星/最高星分色、时间精简到分钟、保留最新在前与 60 条分页。④星铁「五星统计」页签同样可设置并尊重五星/完整记录开关。⑤清理结果页、卡池分类与星铁统计中的「官方」前缀、UP物品、ItemType、is_up、retcode、gacha_count 等内部术语，改为玩家语言。304 项离线回归通过，Release 0 errors，v2/v3 签名通过。已在独立离线模拟器上用合成档案验收；未在真实账号重新读取，未覆盖用户 MuMu 中的旧版本。",
+  "apk": "CheckinHub-3.11.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.11/CheckinHub-3.11.apk",
+  "size": 31747506,
+  "sha256": "07e0b7586329e1cbb51a2378822a38da9e30c1ad59d90bbfee250aa78bbd9a53",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.11/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.11"
 }

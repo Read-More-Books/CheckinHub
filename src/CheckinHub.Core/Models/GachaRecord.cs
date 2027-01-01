@@ -101,7 +101,7 @@ public static class GachaGameCatalog
             GameKey = "hsr",
             DisplayName = "崩坏：星穹铁道",
             AuthKind = "mihoyo",
-            AuthHint = "游戏内「跃迁」→「查看详情 / 历史记录」→ 复制官方记录链接（含 authkey）；也可从云·星穹铁道记录页取得",
+            AuthHint = "用手机在本机星铁打开「跃迁」→「查看详情 / 历史记录」，由 Ascent / HoYoGet-Next 等开源工具读取本机日志并复制含 authkey 的完整链接，再粘贴到这里；无需电脑或云游戏",
             Pools = new GachaPoolRule[]
             {
                 new("11", "角色活动跃迁", 90) { IsCharacterEvent = true },
@@ -217,7 +217,7 @@ public static class GachaGameCatalog
     {
         var rule = Get(gameKey);
         return rule?.Pools.FirstOrDefault(p => p.PoolType == poolType)?.Label
-               ?? (gameKey == "wuwa" ? $"未收录唤取（官方类型 {poolType}）" : $"卡池 {poolType}");
+               ?? (gameKey == "wuwa" ? "未收录唤取" : "未收录卡池");
     }
 
     public static int HardPity(string gameKey, string poolType)

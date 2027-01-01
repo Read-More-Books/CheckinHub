@@ -652,25 +652,26 @@ internal static class Round33SklandGachaTests
             Has(skland, "点按上方按钮手动读取，不会自动联网。", "manual-only behavior explained in panel");
             Has(skland, "_ = FetchGachaFromSklandAsync(fresh[0]);", "single candidate reads with one tap/manual retry");
             Has(skland, "ShowSklandGachaLoginChooser(fresh);", "multiple game roles remain user selectable");
-            Has(skland, "SelectPage(AppPage.Skland);", "no login directs to existing Skland page rather than asking for secrets here");
+            Has(skland, "ShowAddMethodDialog(Community.Skland, null);", "no login opens the full shared Skland login chooser in place");
+            HasNot(skland, "SelectPage(AppPage.Skland);", "login no longer leaves the gacha page or shows a reduced method list");
             HasNot(skland, "EditText", "no manual UID/token/link input for Skland gacha");
             HasNot(skland, "hgToken", "UI never handles raw login token itself");
             Has(gacha, "var sklandGacha = rule.AuthKind == \"skland\";", "new games identified for read panel");
             Has(gacha, "if (!sklandGacha && (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport))", "link input never shown for Skland games");
             Has(gacha, "if (rule.AuthKind != \"wuwa\" && rule.GameKey != \"hsr\" && !sklandGacha)", "link toggle never shown for Skland games");
-            Has(gacha, "派生读取凭据只驻留内存，不写入本机", "read panel states derived credentials memory-only");
+            Has(gacha, "本次读取凭据只驻留内存，不写入本机", "read panel states derived credentials memory-only");
             Has(gacha, "可恢复本应用导出的长期档案（含明日方舟与终末地）", "long-term restore advertised to new games");
             Has(gacha, "\"六星总数\"", "overview six-star total");
-            Has(gacha, "六星含官方标记的免费抽；免费抽计入总抽与六星，但不推进也不重置付费垫抽。", "overview explains free draw semantics");
-            Has(gacha, "sklandRanking ? \"最近六星\" : \"最近出金\"", "history title uses six stars for new games");
+            Has(gacha, "免费抽也计入总抽与六星，但不推进、不重置付费垫抽。", "overview explains free draw semantics");
+            Has(gacha, "? $\"最近 {topName}\" : $\"最近{topName}\"", "history title uses the real top rank name");
             Has(gacha, "? (hit.IsFree ? \"免费抽\" : hit.IntervalComplete", "free six hit labelled explicitly");
             Has(gacha, "summary.GameKey == \"endfield\" ? $\"付费间隔 {hit.Pity} 抽\" : $\"本池间隔 {hit.Pity} 抽\"", "paid vs observed pool intervals accurately named");
-            Has(gacha, "StatPill($\"六星 × {pool.TopCount}\"", "pool card reports only six-star top count");
-            Has(gacha, "StatPill($\"五星 × {pool.FourCount}\"", "pool card reports five-star count");
-            Has(gacha, "StatPill($\"六星率 {pool.TopRate:0.00}%\"", "pool card six-star rate");
-            Has(gacha, "该池型（武器申领或未收录池型）的保底按「申领次数」计算", "Endfield weapon/unmodeled pool explains why no single-item pity gauge is shown");
-            Has(gacha, "该卡池的保底规则未收录或记录不足，不计算已垫抽数与还差几抽", "Arknights uncatalogued pool refuses unsupported hard-pity claim");
-            Has(gacha, "该池可见记录中暂无六星", "empty six state not invented gold");
+            Has(gacha, "StatPill($\"{topName} × {pool.TopCount}\"", "pool card reports only top-rank count using game-appropriate name");
+            Has(gacha, "StatPill($\"{secondName} × {pool.FourCount}\"", "pool card reports second-rank count using game-appropriate name");
+            Has(gacha, "StatPill($\"{topName}率 {pool.TopRate:0.00}%\"", "pool card top-rank rate");
+            Has(gacha, "武器申领的保底按申领次数计算，和抽数不同，因此这里不显示抽数进度。", "Endfield weapon/unmodeled pool explains why no single-item pity gauge is shown");
+            Has(gacha, "该卡池的保底规则尚未收录或记录不足，暂不显示垫抽进度", "Arknights uncatalogued pool refuses unsupported hard-pity claim");
+            Has(gacha, "该池可见记录中暂无{topName}", "empty top-rank state uses real rank name and is not invented");
         });
     }
 

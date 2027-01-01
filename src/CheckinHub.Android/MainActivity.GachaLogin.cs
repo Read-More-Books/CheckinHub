@@ -1,39 +1,34 @@
-using Android.Content;
-using Android.Graphics;
-using Android.OS;
 using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Ui;
-using CheckinHub.Core.Adapters;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Services;
 using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
 
-// 抽卡记录的低门槛授权：已有米游社登录态直接签发；没有则只读专用官方扫码，不创建签到账号。
+// 抽卡记录使用与账号页完全相同的登录中心：任何一处登录都提供全部方式、保存完整凭据并复用。
 public partial class MainActivity
 {
     private void AppendGachaLoginMethods(LinearLayout panel, GachaGameRule rule)
     {
-        // v3.7：方舟 / 终末地沿用森空岛登录本身，直接走只读派生；不显示米游社扫码，也不混用链接导入。
+        // 方舟 / 终末地沿用森空岛完整账号登录，读取时再按角色取官方记录。
         if (rule.AuthKind == "skland")
         {
             AppendSklandGachaLogin(panel, rule);
             return;
         }
+
         var block = new LinearLayout(this) { Orientation = Orientation.Vertical };
         block.SetPadding(0, UiKit.Dp(12), 0, 0);
         if (GachaLoginService.SupportsDirectLogin(rule.GameKey))
         {
             var candidates = GachaLoginService.FindStoredLogins(_profile, rule.GameKey);
-            // 登录直读本身就是与备份导入并列的一种读取方式：用整行主按钮承载名称，
-            // 不再把它缩成按钮上方的一行小标题。原神与绝区零共用这一实现，文案/尺寸完全一致。
             var loginButton = new AuroraButton(this, "登录直读", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true);
             loginButton.Enabled = !_gachaFetching;
             loginButton.ContentDescription = candidates.Count switch
             {
-                0 => "登录直读，使用米游社扫码授权后读取",
+                0 => "登录直读，打开米游社完整登录：账号密码、手机号、导入 Token 或扫码",
                 1 => "登录直读，一键读取已登录账号",
                 _ => $"登录直读，选择已登录账号（{candidates.Count} 个）",
             };
@@ -46,13 +41,13 @@ public partial class MainActivity
                 else if (fresh.Count > 1)
                     ShowGachaStoredLoginChooser(fresh);
                 else
-                    ShowGachaQrLoginDialog(rule.GameKey);
+                    ShowAddMethodDialog(Community.MiHoYo, null);
             };
             block.AddView(loginButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
 
             var statusCopy = candidates.Count switch
             {
-                0 => "首次使用会用米游社扫码确认，只读取本次抽卡记录，不保存新登录。",
+                0 => "首次使用会打开与账号页相同的完整米游社登录，可选账号密码、手机号、导入 Token 或扫码。登录成功会加密保存完整账号并拉取角色，之后「登录直读」直接复用，不再重复登录。",
                 1 => $"已登录 · {candidates[0].Account.DisplayName} · UID {candidates[0].Role.Uid} · 点按直接读取",
                 _ => $"已登录 {candidates.Count} 个账号 · 点按选择要读取的账号",
             };
@@ -62,9 +57,14 @@ public partial class MainActivity
             block.AddView(summary);
             if (candidates.Count > 0)
             {
-                var relogin = new AuroraButton(this, "切换账号 / 重新授权", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, small: true);
+                var relogin = new AuroraButton(this, "切换账号 / 重新授权", Resource.Drawable.ic_log_in, ButtonKind.Secondary, small: true);
                 relogin.Enabled = !_gachaFetching;
-                relogin.Click += (_, _) => { if (!_gachaFetching) ShowGachaQrLoginDialog(rule.GameKey); };
+                relogin.Click += (_, _) =>
+                {
+                    if (_gachaFetching) return;
+                    // 单个账号时作为重新授权目标；登录成其他账号会按身份新增，不会覆盖原账号。
+                    ShowAddMethodDialog(Community.MiHoYo, candidates.Count == 1 ? candidates[0].Account : null);
+                };
                 block.AddView(relogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40)) { TopMargin = UiKit.Dp(6) });
             }
         }
@@ -91,281 +91,5 @@ public partial class MainActivity
             cancel.Click += (_, _) => CloseModal();
             card.AddView(BuildModalFooter(cancel));
         });
-    }
-
-    private void ShowGachaQrLoginDialog(string gameKey)
-    {
-        if (_registry.Get(Community.MiHoYo) is not MiHoYoAdapter adapter)
-        {
-            ShowToast("这里暂不支持扫码读取，请用其他方式");
-            return;
-        }
-        var rule = GachaGameCatalog.Get(gameKey);
-        if (rule == null) return;
-        var cts = new CancellationTokenSource();
-        var closed = false;
-        QrCodeView? qrView = null;
-        TextView? status = null;
-        TextView? hint = null;
-        AuroraButton? refresh = null;
-        AuroraButton? save = null;
-        Bitmap? qrBitmap = null;
-        string? savedQrUri = null;
-
-        async Task StartAsync()
-        {
-            if (closed) return;
-            cts.Cancel();
-            cts.Dispose();
-            cts = new CancellationTokenSource();
-            var token = cts.Token;
-            if (qrView == null || status == null || hint == null || refresh == null || save == null) return;
-            qrBitmap = null;
-            refresh.Enabled = false;
-            save.Enabled = false;
-            qrView.SetLoading();
-            status.SetTextColor(Palette.Text2);
-            status.Text = "正在生成登录二维码…";
-            hint.Text = string.Empty;
-            QrLoginSession session;
-            try
-            {
-                session = await adapter.BeginQrLoginAsync(token);
-            }
-            catch (System.OperationCanceledException)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                if (!closed)
-                {
-                    qrView.SetState(QrVisualState.Error);
-                    status.SetTextColor(Palette.Danger);
-                    status.Text = "二维码创建失败";
-                    hint.Text = ex.Message;
-                    refresh.Enabled = true;
-                }
-                return;
-            }
-            if (closed || token.IsCancellationRequested) return;
-            Bitmap? bitmap = null;
-            if (session.ImageBytes is { Length: > 0 } bytes)
-                bitmap = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);
-            else if (!string.IsNullOrEmpty(session.QrContent))
-                bitmap = RenderQrBitmap(session.QrContent);
-            if (bitmap == null)
-            {
-                qrView.SetState(QrVisualState.Error);
-                status.SetTextColor(Palette.Danger);
-                status.Text = "二维码创建失败";
-                hint.Text = "二维码内容为空，请刷新重试";
-                refresh.Enabled = true;
-                return;
-            }
-            qrBitmap = bitmap;
-            qrView.SetImage(bitmap, QrVisualState.Waiting);
-            hint.Text = "另一台设备：用米游社扫一扫并确认\n同一台手机：保存后到米游社相册识别";
-            status.SetTextColor(Palette.Text2);
-            status.Text = "等待扫码…";
-            refresh.Enabled = true;
-            save.Enabled = true;
-            try
-            {
-                await PollGachaQrAsync(adapter, gameKey, session, token, qrView, status, hint, refresh, save, () => closed);
-            }
-            catch (System.OperationCanceledException)
-            {
-                // 用户刷新或关闭了对话框
-            }
-            catch (Exception ex)
-            {
-                if (!closed)
-                {
-                    qrView.SetState(QrVisualState.Error);
-                    status.SetTextColor(Palette.Danger);
-                    status.Text = "登录过程出错";
-                    hint.Text = ex.Message;
-                    refresh.Enabled = true;
-                }
-            }
-        }
-
-        OpenModal(card =>
-        {
-            card.AddView(BuildModalHeader("米游社扫码登录",
-                $"{rule.DisplayName} · 仅读取抽卡记录，不保存新登录", iconRes: Resource.Drawable.ic_qr_code, iconColor: Palette.Violet));
-            qrView = new QrCodeView(this) { MotionEnabled = _motionEnabled };
-            card.AddView(qrView, new LinearLayout.LayoutParams(UiKit.Dp(264), UiKit.Dp(264))
-            {
-                Gravity = GravityFlags.CenterHorizontal,
-                TopMargin = UiKit.Dp(4),
-            });
-            status = UiKit.Text(this, "正在生成登录二维码…", 12f, Palette.Text2, bold: true);
-            status.Gravity = GravityFlags.CenterHorizontal;
-            status.SetPadding(0, UiKit.Dp(12), 0, 0);
-            card.AddView(status);
-            hint = UiKit.Text(this, string.Empty, 10.5f, Palette.Text3);
-            hint.Gravity = GravityFlags.CenterHorizontal;
-            hint.SetLineSpacing(0f, 1.4f);
-            hint.SetPadding(UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4), 0);
-            card.AddView(hint);
-
-            save = new AuroraButton(this, "保存二维码并打开米游社", Resource.Drawable.ic_download, ButtonKind.Secondary, small: true);
-            save.Enabled = false;
-            save.Click += (_, _) =>
-            {
-                if (closed || qrBitmap == null) return;
-                if (!TrySaveGachaQrToGallery(qrBitmap, out var uri))
-                {
-                    ShowToast("二维码保存失败，请用另一台设备扫描本机屏幕");
-                    return;
-                }
-                savedQrUri = uri;
-                bool opened = false;
-                try
-                {
-                    var launch = PackageManager?.GetLaunchIntentForPackage("com.mihoyo.hyperion");
-                    if (launch != null)
-                    {
-                        launch.AddFlags(ActivityFlags.NewTask);
-                        StartActivity(launch);
-                        opened = true;
-                    }
-                }
-                catch
-                {
-                    opened = false;
-                }
-                ShowToast(opened
-                    ? "已存入相册并打开米游社，请从扫一扫右上角识别"
-                    : "已存入相册，请到米游社扫一扫右上角从相册识别");
-            };
-            card.AddView(save, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
-            refresh = new AuroraButton(this, "刷新二维码", Resource.Drawable.ic_refresh, ButtonKind.Secondary);
-            refresh.Click += async (_, _) => await StartAsync();
-            var cancel = BuildCancelButton();
-            cancel.Click += (_, _) => CloseModal();
-            card.AddView(BuildModalFooter(refresh, cancel));
-
-            qrView.Post(async () => await StartAsync());
-        }, () =>
-        {
-            closed = true;
-            cts.Cancel();
-            // 登录码是短期凭据，流程结束就尝试清掉刚写入相册的临时副本；失败不影响导入。
-            if (!string.IsNullOrEmpty(savedQrUri))
-            {
-                try
-                {
-                    var mediaUri = global::Android.Net.Uri.Parse(savedQrUri!);
-                    if (mediaUri != null) ContentResolver?.Delete(mediaUri, null, null);
-                }
-                catch { }
-                savedQrUri = null;
-            }
-        });
-    }
-
-    private bool TrySaveGachaQrToGallery(Bitmap bitmap, out string? savedUri)
-    {
-        savedUri = null;
-        if (Build.VERSION.SdkInt < BuildVersionCodes.Q) return false; // 旧系统不额外申请存储权限
-        try
-        {
-#pragma warning disable CA1422
-            var uri = global::Android.Provider.MediaStore.Images.Media.InsertImage(
-                ContentResolver, bitmap, "CheckinHub临时登录码", "仅用于米游社扫码登录抽卡记录；完成或取消后由 CheckinHub 清理");
-#pragma warning restore CA1422
-            if (string.IsNullOrWhiteSpace(uri)) return false;
-            savedUri = uri;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private async Task PollGachaQrAsync(
-        MiHoYoAdapter adapter, string gameKey, QrLoginSession session, CancellationToken token,
-        QrCodeView qrView, TextView status, TextView hint, AuroraButton refresh, AuroraButton save, Func<bool> isClosed)
-    {
-        var deadline = DateTimeOffset.Now.AddMinutes(3);
-        while (!token.IsCancellationRequested && DateTimeOffset.Now < deadline)
-        {
-            await Task.Delay(1500, token);
-            var result = await adapter.PollQrLoginAsync(session, token);
-            if (token.IsCancellationRequested || isClosed()) return;
-            switch (result.State)
-            {
-                case QrPollState.Pending:
-                    status.SetTextColor(Palette.Text2);
-                    status.Text = string.IsNullOrWhiteSpace(result.Message) ? "等待扫码…" : result.Message;
-                    break;
-                case QrPollState.Scanned:
-                    qrView.SetState(QrVisualState.Scanned);
-                    status.SetTextColor(Palette.Info);
-                    status.Text = "已扫码，请在手机上确认";
-                    break;
-                case QrPollState.Expired:
-                case QrPollState.Cancelled:
-                    qrView.SetState(QrVisualState.Expired);
-                    status.SetTextColor(Palette.Danger);
-                    status.Text = result.State == QrPollState.Cancelled ? "已取消登录" : "二维码已过期";
-                    hint.Text = "请刷新二维码";
-                    refresh.Enabled = true;
-                    save.Enabled = false;
-                    return;
-                case QrPollState.Failed:
-                    qrView.SetState(QrVisualState.Error);
-                    status.SetTextColor(Palette.Danger);
-                    status.Text = "登录失败";
-                    hint.Text = result.Message;
-                    refresh.Enabled = true;
-                    save.Enabled = false;
-                    return;
-                case QrPollState.Confirmed:
-                    status.SetTextColor(Palette.Success);
-                    status.Text = "登录成功，正在授权…";
-                    qrView.SetState(QrVisualState.Done);
-                    refresh.Enabled = false;
-                    save.Enabled = false;
-                    GachaIssuedAuthorization issued;
-                    try
-                    {
-                        issued = await adapter.AuthorizeGachaFromQrAsync(session, result, gameKey, token);
-                    }
-                    catch (System.OperationCanceledException)
-                    {
-                        return;
-                    }
-                    if (token.IsCancellationRequested || isClosed()) return;
-                    if (!issued.Ok)
-                    {
-                        qrView.SetState(QrVisualState.Error);
-                        status.SetTextColor(Palette.Danger);
-                        status.Text = "已登录，签发未完成";
-                        hint.Text = issued.Error + "\n可改用备份导入或分享链接。";
-                        refresh.Enabled = true;
-                        return;
-                    }
-                    status.Text = "授权成功，正在读取…";
-                    await Task.Delay(_motionEnabled ? 360 : 80);
-                    if (isClosed()) return;
-                    CloseModal();
-                    await FetchGachaFromIssuedAsync(gameKey, issued);
-                    return;
-            }
-        }
-        if (!token.IsCancellationRequested && !isClosed())
-        {
-            qrView.SetState(QrVisualState.Expired);
-            status.SetTextColor(Palette.Danger);
-            status.Text = "二维码已过期";
-            hint.Text = "请刷新二维码";
-            refresh.Enabled = true;
-            save.Enabled = false;
-        }
     }
 }

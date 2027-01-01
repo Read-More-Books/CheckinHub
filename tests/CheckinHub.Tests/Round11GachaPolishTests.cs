@@ -208,7 +208,8 @@ internal static class Round11GachaPolishTests
             Contains(ui, "\"登录直读\"", "direct login is the headline method");
             Contains(ui, "new AuroraButton(this, \"登录直读\", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true)", "peer-sized primary button itself is named 登录直读 for both Genshin and ZZZ");
             Contains(ui, "1 => \"登录直读，一键读取已登录账号\"", "existing session is one tap with accessible action");
-            Contains(ui, "0 => \"登录直读，使用米游社扫码授权后读取\"", "QR only when needed, under same method name");
+            Contains(ui, "0 => \"登录直读，打开米游社完整登录：账号密码、手机号、导入 Token 或扫码\"", "missing login opens full methods under same primary action");
+            Contains(ui, "ShowAddMethodDialog(Community.MiHoYo, null)", "gacha login delegates to the shared account login chooser");
             Contains(ui, "\"切换账号 / 重新授权\"", "stale or other account can refresh authorization without long copy");
             NotContains(ui, "星铁暂不支持登录直读", "HSR not given a dead or tiny login caption");
             var hsrGuide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
@@ -282,7 +283,7 @@ internal static class Round11GachaPolishTests
             NotContains(gacha, "scopeNote", "old recent-gold footnote block removed");
             NotContains(gacha, "该卡池未登记硬保底规则", "old pity disclaimer removed");
             NotContains(gacha, "UP/歪按已知常驻名单保守归类", "old long gold footnote removed");
-            Contains(gacha, "UP／歪按对应档期已审计的官方 UP 名单判定；未收录档期不标注", "official roster provenance shown when verdicts are present");
+            Contains(gacha, "「歪」表示本次最高品级不是当期 UP；名单尚未收录的卡池暂不标注", "verdict legend explains meaning in plain language");
             Contains(file, "读取文件失败，本机记录未改动：", "file errors concise and preserve data");
             NotContains(file, "备份只代表文件所含内容", "old backup disclaimer removed");
             NotContains(file, "本次联网读取时仍会向官方全量核对补齐", "old backup comparison removed");

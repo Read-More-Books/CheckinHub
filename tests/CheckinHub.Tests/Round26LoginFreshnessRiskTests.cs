@@ -63,7 +63,7 @@ internal static class Round26LoginFreshnessRiskTests
             Has(ui, "await adapter.LoginByPasswordAsync(accountName, password, cts.Token)", "real login call wired");
             Has(ui, "passwordInput.Text = string.Empty;", "password cleared from view after failure");
             Has(ui, "cts.Cancel();", "closing dialog cancels in-flight login");
-            Has(ui, "SaveNewAccountAsync(account)", "successful login saves returned account");
+            Has(ui, "SaveNewAccountAsync(account, target)", "successful login saves returned account and honors relogin target");
             HasNot(ui, "PutString", "password not written to preferences");
             HasNot(ui, "passwordInput.Text = password", "password never echoed into status or controls");
         });

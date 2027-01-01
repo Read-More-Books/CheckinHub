@@ -140,7 +140,7 @@ internal static class Round20GachaArtAndTabsTests
         run("R28 pagination wiring: four-game selector owns exactly two primary tabs; reading controls and analysis panels are mutually exclusive", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "private enum GachaInfoTab { Read, Results }", "explicit two-tab state");
+            Has(gacha, "private enum GachaInfoTab { Read, Official, Results }", "explicit read/official/results state");
             Has(gacha, "private GachaInfoTab _gachaInfoTab = GachaInfoTab.Read;", "first launch starts on reading");
             var builder = Slice(gacha, "private View BuildGachaInfoTabs", "private void BuildGachaPage");
             Has(builder, "AddTab(GachaInfoTab.Read, \"读取记录\", Resource.Drawable.ic_refresh, true);", "read tab label");
@@ -159,7 +159,7 @@ internal static class Round20GachaArtAndTabsTests
             var readBody = page[read..results];
             foreach (var onlyRead in new[] { "var importPanel = UiKit.GlassPanel(this);", "AppendGachaLoginMethods(importPanel, rule);", "StartWuwaCloudImport()", "OpenGachaImportFilePicker()", "StartGachaArchiveExport()", "StartWuwaCsvExport()", "if (_gachaFetching)", "BuildGachaImportGuide(rule)" })
                 Has(readBody, onlyRead, "reading control lives only on read tab");
-            foreach (var onlyResults in new[] { "AddWithTopMargin(content, BuildGachaOverview(summary, rule), 12);", "BuildGachaMonths(summary)", "BuildGachaGoldLog(summary)", "BuildGachaPoolCard(pool,", "var goRead = new AuroraButton(this, \"去读取记录\"" })
+            foreach (var onlyResults in new[] { "AddWithTopMargin(content, BuildGachaOverview(summary, rule), 10);", "BuildGachaMonths(summary)", "BuildGachaGoldLog(summary)", "BuildGachaPoolCard(pool,", "var goRead = new AuroraButton(this, \"去读取记录\"" })
             {
                 Check(!readBody.Contains(onlyResults, StringComparison.Ordinal), "result-only view removed from reading branch: " + onlyResults);
                 Has(page[results..], onlyResults, "results branch owns: " + onlyResults);

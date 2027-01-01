@@ -107,6 +107,30 @@ public static class GachaLoginService
     }
 
     /// <summary>
+    /// 星铁官方官方跃迁统计（路线 A）：复用已加密保存的米游社登录态与星铁角色，不重新扫码/登录。
+    /// 只找有 cookie 或 stoken 的米游社账号；不发起网络请求，不改写账号。
+    /// </summary>
+    public static IReadOnlyList<GachaStoredLogin> FindHsrOfficialStatsLogins(AppProfile? profile)
+    {
+        if (profile == null) return Array.Empty<GachaStoredLogin>();
+        var result = new List<GachaStoredLogin>();
+        foreach (var account in profile.Accounts)
+        {
+            if (account.Community != Community.MiHoYo) continue;
+            if (string.IsNullOrWhiteSpace(account.Secret("cookie")) && string.IsNullOrWhiteSpace(account.Secret("stoken"))) continue;
+            foreach (var role in account.Roles)
+            {
+                var isHsr = GachaGameCatalog.GameKeyFromBiz(role.GameKey) == "hsr"
+                    || string.Equals(role.GameKey, "hsr", StringComparison.OrdinalIgnoreCase)
+                    || (string.IsNullOrEmpty(role.GameKey) && role.Game.Contains("星穹铁道", StringComparison.Ordinal));
+                if (!isHsr || string.IsNullOrWhiteSpace(role.Uid)) continue;
+                result.Add(new GachaStoredLogin { Account = account, Role = role, GameKey = "hsr" });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
     /// v3.7：找出可免额外操作读取抽卡的森空岛账号与角色。只读已解锁的内存资料，不改账号、不联网、不索取新密码或 token。
     /// 登录原始 hgToken 是森空岛签到已在使用的同一份；派生读取凭据不会回写账号。
     /// </summary>

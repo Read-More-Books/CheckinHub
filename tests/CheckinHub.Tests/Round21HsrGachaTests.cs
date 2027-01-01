@@ -400,13 +400,14 @@ internal static class Round21HsrGachaTests
             NotContains(loginUi, "星铁暂不支持登录直读", "no stray small HSR limitation header");
             Contains(loginUi, "if (GachaLoginService.SupportsDirectLogin(rule.GameKey))", "generic shared implementation covers Genshin and ZZZ identically");
             Contains(loginUi, "已登录 · {candidates[0].Account.DisplayName} · UID {candidates[0].Role.Uid} · 点按直接读取", "saved session status secondary to main method");
-            Contains(loginUi, "首次使用会用米游社扫码确认", "no-session helper explains QR without competing as heading");
-            Contains(loginUi, "adapter.AuthorizeGachaFromQrAsync(session, result, gameKey, token)", "authorization path preserved");
-            Check(!loginUi.Contains("SaveNewAccountAsync", StringComparison.Ordinal) && !loginUi.Contains("PutString", StringComparison.Ordinal), "still no persisted new account/token");
+            Contains(loginUi, "首次使用会打开与账号页相同的完整米游社登录", "no-session helper explains shared full login without competing as heading");
+            Contains(loginUi, "ShowAddMethodDialog(Community.MiHoYo, null)", "missing login opens full shared chooser");
+            Contains(loginUi, "登录成功会加密保存完整账号并拉取角色", "gacha login persists full credentials and refreshes roles");
+            Check(!loginUi.Contains("AuthorizeGachaFromQrAsync", StringComparison.Ordinal) && !loginUi.Contains("PutString", StringComparison.Ordinal), "removed transient gacha-only authorization; UI never writes prefs directly");
 
             NotContains(gachaUi, "云游戏自动读取", "HSR cloud auto-read entry removed");
             NotContains(gachaUi, "StartHsrCloudImport", "HSR cloud session is not reachable from product UI");
-            Contains(gachaUi, "目前暂不支持通过米游社登录状态直接同步星铁抽卡记录，可以导入 UIGF/SRGF 文件进行记录管理和抽卡分析。", "HSR page states honest limitation");
+            Contains(gachaUi, "AppendHsrOfficialReadMethods(importPanel, rule);", "HSR page offers official warp stats reusing saved login");
             Contains(gachaUi, "OpenHsrOfficialMiniProgramQuery()", "HSR page offers only explicit WeChat query handoff");
             var protocol = Source("src/CheckinHub.Core/Services/HsrGachaProtocol.cs");
             var client = Source("src/CheckinHub.Core/Services/GachaClient.cs");

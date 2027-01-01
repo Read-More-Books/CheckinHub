@@ -467,10 +467,10 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             var gachaUi = Src("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Has(gachaUi, "GachaArknightsPoolCatalog.Find(pool.PoolType)", "Arknights UP note bound to pool id catalog");
             Has(gachaUi, "GachaEndfieldPoolCatalog.Find(pool.PoolType)", "Endfield UP note bound to official pool catalog");
-            Has(gachaUi, "该档期 UP 未收录", "missing Endfield/Arknights mapping is shown explicitly");
+            Has(gachaUi, "本期六星名单尚未收录", "missing Endfield/Arknights mapping is shown explicitly");
             HasNot(gachaUi, "ArknightsUpNames(", "old date-based Arknights UP candidate label removed");
             HasNot(gachaUi, "按最近六星时间", "old date-based Arknights UP wording removed");
-            Has(gachaUi, "捕获明光触发状态官方记录未提供", "capture radiance status explicitly not provided");
+            Has(gachaUi, "捕获明光触发明细未随记录提供，不作逐抽标注", "capture radiance status explicitly not provided");
             Has(gachaUi, "branch={hit.VerdictBranch}", "unknown verdict log carries branch");
             var verdictFile = Src("src/CheckinHub.Core/Services/GachaOfficialVerdictCatalog.generated.cs");
             HasNot(verdictFile, "ArkWindows", "old Arknights date-window heuristic removed from catalog");
