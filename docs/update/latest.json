@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.08",
-  "tag": "v3.7.08",
-  "versionCode": 57,
-  "title": "CheckinHub v3.7.08 · 启动聚焦签到、歪判定与活动战绩补充",
-  "notes": "小改／修订 +0.01：v3.7.07 → v3.7.08，versionCode 56→57。启动默认仅展开今日日签与签到结果，可在设置关闭；非 UP 五星统一显示歪了并补充原神／鸣潮已核验常驻回退；新增原神幻想真境剧诗第二战绩与终末地危机合约活动解析；未判定抽卡写入去重诊断。273 项离线回归通过、Release 0 errors、140 条既有警告。风控自动领取、捕获明光、方舟多池等仍未解决，详见发布说明。",
-  "apk": "CheckinHub-3.7.08.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.08/CheckinHub-3.7.08.apk",
+  "version": "3.7.09",
+  "tag": "v3.7.09",
+  "versionCode": 58,
+  "title": "CheckinHub v3.7.09 · 方舟抽卡明细改为五星／四星",
+  "notes": "小改／修订 +0.01：v3.7.08 → v3.7.09，versionCode 57→58。明日方舟抽卡明细改为五星／四星（六星仍在上方最近六星及统计中）；终末地保持五星／六星。273 项离线回归通过，Release 0 errors／140 条既有警告；本版未修复图标缺失、捕获明光、逐池垫抽及多池根因。",
+  "apk": "CheckinHub-3.7.09.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.09/CheckinHub-3.7.09.apk",
   "size": 31534514,
-  "sha256": "f5d85fbc2bff3855dddbfa9869706d5fffecf2084e58a6b0bba68007e1a8a934",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.08/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.08"
+  "sha256": "b428f2bde7af1e8d4b8b11b2d924dfe80558b9395fa07316ffc7afecaafbdfe3",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.09/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.09"
 }

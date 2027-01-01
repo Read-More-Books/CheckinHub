@@ -998,7 +998,8 @@ public partial class MainActivity
     private void AppendGachaAllRecords(LinearLayout card, GachaPoolStats pool, string gameKey)
     {
         // v3.7.03：只展示官方五六星逐抽；低星仅计入统计。每条使用稳定 resourceId 对应的随包官方美术。
-        var ordered = pool.Records.Where(r => r.Rank is 5 or 6).OrderByDescending(r => r.OccurredAtMs).ThenByDescending(r => r.Position).ThenByDescending(r => r.Id, StringComparer.Ordinal).ToList();
+        var detailLabel = gameKey == "arknights" ? "五星 / 四星" : "五星 / 六星";
+        var ordered = pool.Records.Where(r => gameKey == "arknights" ? r.Rank is 5 or 4 : r.Rank is 5 or 6).OrderByDescending(r => r.OccurredAtMs).ThenByDescending(r => r.Position).ThenByDescending(r => r.Id, StringComparer.Ordinal).ToList();
         if (ordered.Count == 0) return;
         var stateKey = gameKey + "|" + pool.PoolType;
         var expanded = _gachaExpandedRecords.Contains(stateKey);
@@ -1007,9 +1008,9 @@ public partial class MainActivity
         head.SetPadding(UiKit.Dp(8), UiKit.Dp(8), UiKit.Dp(8), UiKit.Dp(8));
         head.Background = UiKit.Ripple(UiKit.RoundRect(Palette.InkAlpha(6), 12, Palette.LineTint(22), 1), Palette.InkAlpha(18), 12);
         head.Clickable = true; head.Focusable = true;
-        head.ContentDescription = (expanded ? "收起" : "展开") + $" {pool.Label} 的五星六星抽卡记录，共 {ordered.Count} 条";
+        head.ContentDescription = (expanded ? "收起" : "展开") + $" {pool.Label} 的{detailLabel}抽卡记录，共 {ordered.Count} 条";
         head.AddView(UiKit.Icon(this, Resource.Drawable.ic_history, 14, Palette.Amber), new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(6) });
-        head.AddView(UiKit.Text(this, $"五星 / 六星记录 {ordered.Count} 条", 11.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        head.AddView(UiKit.Text(this, $"{detailLabel}记录 {ordered.Count} 条", 11.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         head.AddView(UiKit.Text(this, expanded ? "收起 ▲" : "展开 ▼", 10.5f, Palette.Violet, bold: true));
         head.Click += (_, _) =>
         {
