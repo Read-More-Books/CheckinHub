@@ -15,6 +15,9 @@ public partial class MainActivity
             return states;
 
         var today = DateTime.Today;
+        // 今天与卡面计数共用同一份完成台账判定。旧历史可能还留着应用升级前的失败运行，
+        // 或缺少升级当天已确认的签到；重新签到拿到「已签到」后才补进历史，不能作为唯一依据。
+        var todayState = EvaluateTodaySignState(ComputePulseStats());
         // 七格按自然周排列（周一第 1 格 … 周日第 7 格），“今天”落在实际星期位置。
         var todayIndex = ((int)today.DayOfWeek + 6) % 7;
         var start = today.AddDays(-todayIndex);
@@ -38,10 +41,53 @@ public partial class MainActivity
             var day = start.AddDays(i);
             states[i] = day > today
                 ? DaySignState.Empty
-                : EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
+                : day == today
+                    ? todayState
+                    : EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
         }
 
         return states;
+    }
+
+    private static DaySignState EvaluateTodaySignState(PulseStats stats)
+    {
+        if (stats.Total <= 0)
+            return DaySignState.Empty;
+        if (stats.Settled >= stats.Total)
+            return DaySignState.Complete;
+        // 有失败/未确认或已有部分账号落定时是未完成；全部尚未签到时保留「待签到」。
+        return stats.Failed > 0 || stats.Settled > 0 ? DaySignState.Incomplete : DaySignState.Empty;
+    }
+
+    private readonly record struct HistoryAccountDayState(bool Success, bool AllAlreadySigned);
+
+    /// <summary>没有当天台账时，从结构化历史取该账号最后一次有结果的运行；无法确认的状态不作为完成。</summary>
+    private HistoryAccountDayState? GetLatestTodayHistoryAccountState(string accountId)
+    {
+        if (_history == null)
+            return null;
+        var today = DateTime.Today;
+        HistoryAccountDayState? latest = null;
+        foreach (var run in _history.Runs
+                     .Where(r => r.StartedAt.LocalDateTime.Date == today)
+                     .OrderBy(r => r.StartedAt))
+        {
+            var outcomes = run.Outcomes.Where(o => o.AccountId == accountId).ToList();
+            if (outcomes.Count == 0)
+            {
+                if (run.Stopped)
+                    latest = new HistoryAccountDayState(false, false);
+                continue;
+            }
+            if (run.Stopped)
+            {
+                latest = new HistoryAccountDayState(false, false);
+                continue;
+            }
+            var allSuccess = outcomes.All(o => o.Success);
+            latest = new HistoryAccountDayState(allSuccess, allSuccess && outcomes.All(o => o.AlreadySigned));
+        }
+        return latest;
     }
 
     private static DaySignState EvaluateDayRuns(List<CheckinRun>? runs)

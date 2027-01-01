@@ -70,6 +70,12 @@ public sealed class ActiveCheckinLease
     public DateTimeOffset ExpiresAt { get; set; }
 }
 
+/// <summary>当天完成台账中单个账号的事实摘要；只读展示，不凭摘要推断未完成项已成功。</summary>
+public readonly record struct TodayAccountStatus(bool HasEvidence, bool IsComplete, bool AllAlreadySigned, bool HasFailure, bool HasProgress)
+{
+    public static readonly TodayAccountStatus NoEvidence = new(false, false, false, false, false);
+}
+
 public sealed class AccountRunLease : IDisposable
 {
     private readonly SemaphoreSlim _gate;
@@ -344,6 +350,48 @@ public sealed class TodayCheckinStore
         }
 
         return completedCount == totalCount;
+    }
+
+    /// <summary>
+    /// 汇总账号当天的本地完成台账，供首页日签与七格周视图复用同一事实来源。
+    /// 台账由每次签到结果原子提交，旧签到历史缺失或仍保留先前失败时，不能覆盖这里已确认的今日完成。
+    /// 未确认/失败项保持未完成；手动完成标记只用于当天判定，不改写服务端确认条目。
+    /// </summary>
+    public static TodayAccountStatus GetTodayStatus(AccountRecord account, TodayAccountRecord? record)
+    {
+        if (account == null || record == null || record.LocalDate != LocalDateKey())
+            return TodayAccountStatus.NoEvidence;
+
+        NormalizeRecord(record);
+        var manual = record.ManuallyCompletedAt.HasValue
+            && LocalDateKey(record.ManuallyCompletedAt) == record.LocalDate;
+        var confirmed = new List<TodayCompletionItem>();
+        if (account.Community == Community.Netease)
+        {
+            foreach (var key in record.Expected.Keys)
+            {
+                if (record.Completed.TryGetValue(key, out var item) && !record.Unconfirmed.ContainsKey(key))
+                    confirmed.Add(item);
+            }
+        }
+        else
+        {
+            foreach (var target in BuildRequiredTargets(account))
+            {
+                var key = ItemKey(account.Id, target.Step, target.Game, target.Role);
+                if (record.Completed.TryGetValue(key, out var item) && !record.Unconfirmed.ContainsKey(key))
+                    confirmed.Add(item);
+            }
+        }
+
+        var hasFailure = record.Unconfirmed.Count > 0;
+        var hasEvidence = manual || record.Expected.Count > 0 || record.Completed.Count > 0 || hasFailure;
+        if (!hasEvidence)
+            return TodayAccountStatus.NoEvidence;
+
+        var complete = IsAccountCompleteToday(account, record, out _, out _);
+        var allAlready = confirmed.Count > 0 ? confirmed.All(i => i.AlreadySigned) : manual;
+        return new TodayAccountStatus(true, complete, complete && allAlready, hasFailure, confirmed.Count > 0);
     }
 
     private static List<(string Step, string Game, string Role)> BuildRequiredTargets(AccountRecord account)

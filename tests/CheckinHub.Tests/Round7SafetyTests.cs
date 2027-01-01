@@ -170,22 +170,22 @@ internal static class Round7SafetyTests
             Equal(null, Read(JsonValue.Create("unexpected")), "unrecognized marker is unknown");
         });
 
-        run("R14 wiring: auto-start switches default off for new and existing profiles until user opts in", () =>
+        run("R14 wiring: check-in auto-start stays opt-in; update checks migrate to default on so cold launch can prompt", () =>
         {
             var root = SourceRoot();
             var main = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.cs"));
-            Check(!main.Contains("GetBoolean(\"auto_update\", true)", StringComparison.Ordinal), "update check no longer defaults true");
-            Contains(main, "GetBoolean(\"auto_update\", false)", "update check default false after schema exists");
-            Contains(main, "if (prefSchema < PrefSchemaCurrent)", "old stored true migrated once");
-            Contains(main, "_autoUpdateEnabled = false;", "migration sets update checks off");
-            Contains(main, "PutBoolean(\"auto_update\", false)", "migration writes false to old shared preference");
+            Check(!main.Contains("GetBoolean(\"auto_update\", false)", StringComparison.Ordinal), "update check no longer stays opt-in after login-prompt regression");
+            Contains(main, "GetBoolean(\"auto_update\", true)", "update check default on after schema migration");
+            Contains(main, "if (prefSchema < PrefSchemaCurrent)", "old preference migrated once more");
+            Contains(main, "_autoUpdateEnabled = true;", "migration restores launch update checks");
+            Contains(main, "PutBoolean(\"auto_update\", true)", "migration persists on for legacy false written by old default");
             Contains(main, "PutInt(\"pref_schema\", PrefSchemaCurrent)", "migration schema persisted");
             var shell = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Shell.cs"));
             Contains(shell, "if (!_profile.Settings.AutoStartDefaultsMigrated)", "profile migration is one-time");
             Contains(shell, "_profile.Settings.AutoCheckinOnStartup = false;\n            _profile.Settings.AutoStartDefaultsMigrated = true;", "old auto check-in turned off and marker saved");
             var pages = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "MainActivity.Pages.cs"));
             Contains(pages, "AddSettingRow(signGroup, \"启动时自动签到\", \"每次打开应用时自动签到已选角色。\", autoSwitch);", "auto check-in row explains what the switch does");
-            Contains(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"启动或回到前台时检查；开启后立即检查一次。\", updateSwitch);", "update row explains when automatic checks run, including the immediate first check after opting in");
+            Contains(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"每次打开应用时检查新版本并直接提示；关闭后不再自动检查。\", updateSwitch);", "update row explains that opening the app checks and prompts directly");
         });
 
         run("R14 dispatch regression: expanded children are populated before first click; note verification is visible beside calendar fallback", () =>

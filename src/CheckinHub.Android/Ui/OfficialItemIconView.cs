@@ -28,10 +28,25 @@ public sealed class OfficialItemIconView : View
     private readonly Color _fallbackTint;
     private readonly global::Android.Graphics.Path _clip = new();
     private readonly RectF _rect = new();
+    private readonly Paint _zoomPlate = new(PaintFlags.AntiAlias) { Color = Color.Argb(178, 20, 25, 34) };
+    private readonly Paint _zoomStroke = new(PaintFlags.AntiAlias) { Color = Color.Argb(245, 255, 255, 255), StrokeWidth = UiKit.Dpf(1.35f) };
     private volatile Bitmap? _bitmap;
+    private bool _zoomAffordance;
 
     /// <summary>当前是否已有可绘制的官方位图（缓存命中或后台解码完成）。</summary>
     public bool HasBitmap => _bitmap != null;
+
+    /// <summary>高星抽卡美术右下角绘制放大镜提示，表示点按可查看立绘大图。</summary>
+    public bool ZoomAffordance
+    {
+        get => _zoomAffordance;
+        set
+        {
+            if (_zoomAffordance == value) return;
+            _zoomAffordance = value;
+            Invalidate();
+        }
+    }
 
     public OfficialItemIconView(Context context, string assetPath, float sizeDp, int fallbackIconRes = 0, Color? fallbackTint = null) : base(context)
     {
@@ -210,6 +225,7 @@ public sealed class OfficialItemIconView : View
                 _fallbackIcon.Draw(canvas);
             }
             canvas.DrawRoundRect(_rect, radius, radius, _fallbackBorder);
+            DrawZoomAffordance(canvas, size);
             return;
         }
         _clip.Reset();
@@ -219,5 +235,23 @@ public sealed class OfficialItemIconView : View
         canvas.DrawBitmap(bitmap, null, _rect, _paint);
         canvas.Restore();
         canvas.DrawRoundRect(_rect, radius, radius, _border);
+        DrawZoomAffordance(canvas, size);
+    }
+
+    private void DrawZoomAffordance(Canvas canvas, float size)
+    {
+        if (!_zoomAffordance || size < UiKit.Dpf(18)) return;
+        var radius = Math.Max(UiKit.Dpf(6.5f), size * 0.135f);
+        var cx = _rect.Right - radius * 0.72f;
+        var cy = _rect.Bottom - radius * 0.72f;
+        canvas.DrawCircle(cx, cy, radius, _zoomPlate);
+        // 不用字体或外部位图绘制：圆环加手柄的放大镜在任意 DPI 下都清晰。
+        _zoomStroke.StrokeWidth = Math.Max(UiKit.Dpf(1.1f), radius * 0.13f);
+        var lensR = radius * 0.34f;
+        var lx = cx - radius * 0.10f;
+        var ly = cy - radius * 0.10f;
+        canvas.DrawCircle(lx, ly, lensR, _zoomStroke);
+        var ux = 0.7071f;
+        canvas.DrawLine(lx + lensR * ux, ly + lensR * ux, cx + radius * 0.44f, cy + radius * 0.44f, _zoomStroke);
     }
 }

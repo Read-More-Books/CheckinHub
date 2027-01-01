@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.11",
-  "tag": "v3.11",
-  "versionCode": 64,
-  "title": "CheckinHub v3.11 · 抽卡记录显示设置、星级筛选与清爽文案",
-  "notes": "中改／功能迭代 +0.1：v3.10.01 → v3.11，versionCode 63→64。①六游戏抽卡记录各自保存显示设置：可选六星（仅方舟/终末地）、五星、四星、三星等（绝区零为 S/A/B）；默认显示四星及以上，低星可开启。②新增独立「显示完整记录」主开关，关闭后只留概览、出金与卡池统计；星级同时控制明细与最近高星列表，不改变总抽与概率统计。③展开后列表底部新增「收起完整记录 ▲」，明细四星/最高星分色、时间精简到分钟、保留最新在前与 60 条分页。④星铁「五星统计」页签同样可设置并尊重五星/完整记录开关。⑤清理结果页、卡池分类与星铁统计中的「官方」前缀、UP物品、ItemType、is_up、retcode、gacha_count 等内部术语，改为玩家语言。304 项离线回归通过，Release 0 errors，v2/v3 签名通过。已在独立离线模拟器上用合成档案验收；未在真实账号重新读取，未覆盖用户 MuMu 中的旧版本。",
-  "apk": "CheckinHub-3.11.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.11/CheckinHub-3.11.apk",
-  "size": 31747506,
-  "sha256": "07e0b7586329e1cbb51a2378822a38da9e30c1ad59d90bbfee250aa78bbd9a53",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.11/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.11"
+  "version": "3.14",
+  "tag": "v3.14",
+  "versionCode": 65,
+  "title": "CheckinHub v3.14 · 完整角色立绘与抽卡记录大图改版",
+  "notes": "中改／功能迭代，versionCode 64→65。①卡池最近出金／最近五星的 UP、歪（非UP）徽标固定在右上角，名称、出金抽数与时间不再被挤占；六游戏列表人像放大到 64dp（星铁统计摘要 48dp、明细 64dp）。②点击高星角色图直接离线展示整幅角色插画，暖纸浅色画台保留透明区域、原比例与全身构图；已核验 682 张整幅角色插画，覆盖六游戏全部旧有可点击人物及新增鸣潮角色，武器／光锥／音擎与露希尔半身预告诚实标作图鉴美术。③聚合此前并入的抽卡页未选游戏折叠、卡池卡片全宽重排、星铁五星统计并入记录页并可折叠、低星图鉴美术补全、首页今日日签完成口径与自动更新调度修正。323 项离线回归通过；Debug、Release 0 errors，APK v2/v3 签名与 ZIP 完整性通过。已在独立离线 Android 15 AVD 实拍原神最近出金与整幅立绘/武器图鉴回退；真实账号实体手机测试由用户完成。APK 约131.62MiB，主要在随包角色整绘。",
+  "apk": "CheckinHub-3.14.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.14/CheckinHub-3.14.apk",
+  "size": 138010915,
+  "sha256": "ebbc1ca8569aaac985f6dea068a3e20bd39bdf656e9fcd9839770d356ea9a409",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.14/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.14"
 }

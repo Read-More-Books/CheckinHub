@@ -23,7 +23,7 @@ internal static class Round39GachaDisplaySettingsTests
         run("R62 display rank catalog: six stars only for games with six-star rarity; ZZZ uses S/A/B; lower observed ranks become selectable", () =>
         {
             Equal("6,5,4,3", string.Join(",", GachaDisplayRules.AvailableRanks("arknights")), "Arknights has six/five/four/three");
-            Equal("6,5,4,3", string.Join(",", GachaDisplayRules.AvailableRanks("endfield")), "Endfield has six/five/four/three");
+            Equal("6,5,4", string.Join(",", GachaDisplayRules.AvailableRanks("endfield")), "Endfield has six/five/four and no three-star wish rarity");
             Equal("5,4,3", string.Join(",", GachaDisplayRules.AvailableRanks("genshin")), "Genshin has no six-star option");
             Equal("5,4,3", string.Join(",", GachaDisplayRules.AvailableRanks("hsr")), "HSR has no six-star option");
             Equal("5,4,3", string.Join(",", GachaDisplayRules.AvailableRanks("wuwa")), "Wuwa has no six-star option");
@@ -103,11 +103,11 @@ internal static class Round39GachaDisplaySettingsTests
             var display = Source("src/CheckinHub.Android/MainActivity.GachaDisplay.cs");
             var gachaCode = CodeOnly(gacha);
             var displayCode = CodeOnly(display);
-            Has(gacha, "var displaySettings = GachaDisplay(summary.GameKey);", "results load settings for every game");
-            Has(gacha, "AddWithTopMargin(content, BuildGachaDisplayBar(rule, summary), 10);", "results toolbar sits above overview for all six games");
+            Has(gacha, "var displaySettings = GachaDisplay(hasFullSummary ? summary!.GameKey : \"hsr\");", "results and official-only HSR load per-game settings");
+            Has(gacha, "AddWithTopMargin(content, BuildGachaDisplayBar(rule, hasFullSummary ? summary : null), 10);", "results toolbar sits above overview for all six games including HSR");
             Has(gacha, "var hasGold = summary.RecentFiveStars.Count > 0 && displaySettings.IsRankVisible(summary.TopRank);", "recent gold list respects top-rank visibility");
             Has(gacha, "if (pool.FiveStars.Count > 0 && showTopRecords)", "pool recent top records respect top-rank visibility");
-            Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(card, pool, gameKey, displaySettings);", "complete-record switch hides entire detail section");
+            Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", "complete-record switch hides entire detail section");
             Has(gacha, "var ordered = allNewest.Where(record => displaySettings.IsRankVisible(record.Rank)).ToList();", "detail list uses selected ranks");
             Has(gacha, "var hiddenCount = allNewest.Count - ordered.Count;", "hidden count kept for transparent summary");
             Has(gacha, "已隐藏 {hiddenCount} 条未选星级", "header tells how many pulls are hidden by filter");
@@ -155,7 +155,7 @@ internal static class Round39GachaDisplaySettingsTests
         {
             var stats = Source("src/CheckinHub.Android/MainActivity.GachaHsrStats.cs");
             var code = CodeOnly(stats);
-            foreach (var token in new[] { "读取五星统计 · 免进游戏", "这里只读取五星记录", "不含四星/三星逐抽", "记录总抽数", "五星总数", "命中 UP", "歪（非 UP）",
+            foreach (var token in new[] { "读取五星统计 · 免进游戏", "这里只读取五星记录", "不含四星/三星逐抽", "记录总抽数", "五星总数", "命中 UP", "歪（非UP）",
                 "最近五星", "本期五星", "第 {hit.GachaCount} 抽出金", "按时间倒序", "暂未返回当前垫抽，因此不计算进度" })
                 Has(stats, token, "HSR stats clean copy");
             foreach (var banned in new[] { "官方", "UP 物品", "is_up", "retcode", "gacha_count", "e_hkrpg_token" })
@@ -165,7 +165,8 @@ internal static class Round39GachaDisplaySettingsTests
             Has(code, "歪（非 UP）", "HSR stats keeps explicit non-UP verdict");
             Has(code, "UP", "HSR stats keeps explicit UP verdict");
             Has(stats, "未标注", "HSR stats keeps unknown UP state instead of guessing");
-            Has(stats, "AddWithTopMargin(content, BuildGachaDisplayBar(hsrRule, null), 10);", "HSR stats tab exposes same display settings control");
+            Has(stats, "private void AppendHsrOfficialStatsSections(LinearLayout content, GachaDisplaySettings displaySettings)", "HSR stats sections are appended inside unified results with the page display settings");
+            HasNot(stats, "GachaInfoTab.Official", "no standalone HSR official tab remains");
             Has(stats, "var showFiveDetails = displaySettings.ShowFullRecords && displaySettings.IsRankVisible(5);", "HSR stats five-star details respect five-star and complete-record switches");
             Has(stats, "if (type.FiveStars.Count > 0 && showFiveDetails)", "HSR per-pool five-star list respects display settings");
             Has(stats, "if (snapshot.BriefItems.Count > 0 && displaySettings.IsRankVisible(5))", "HSR recent five-star summary respects five-star switch");

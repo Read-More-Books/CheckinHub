@@ -1069,6 +1069,10 @@ public partial class MainActivity
         var already = 0;
         var failed = 0;
         var none = 0;
+        // 当天完成台账按账号原子提交。升级后旧历史可能缺失或仍停在先前的失败运行；
+        // 账号摘要也可能被登录校验错误覆盖。首页先读这份最接近真实签到结果的本地事实，
+        // 没有台账证据的旧安装才回退到当天结构化历史与旧摘要。
+        var todayLedger = _todayCheckins.LoadToday();
         foreach (var account in _profile.Accounts)
         {
             var outcomes = _currentOutcomes.Where(o => o.AccountId == account.Id).ToList();
@@ -1083,14 +1087,49 @@ public partial class MainActivity
                 continue;
             }
 
+            TodayAccountRecord? stored = todayLedger.TryGetValue(account.Id, out var record) ? record : null;
+            var ledger = TodayCheckinStore.GetTodayStatus(account, stored);
+            if (ledger.HasEvidence)
+            {
+                if (ledger.IsComplete)
+                {
+                    if (ledger.AllAlreadySigned)
+                        already++;
+                    else
+                        success++;
+                }
+                else if (ledger.HasFailure || ledger.HasProgress)
+                {
+                    // 未确认、失败或只完成了一部分都还没有落定，不能因为先前曾成功过就显示完成。
+                    failed++;
+                }
+                else
+                {
+                    none++;
+                }
+                continue;
+            }
+
+            var history = GetLatestTodayHistoryAccountState(account.Id);
+            if (history.HasValue)
+            {
+                if (!history.Value.Success)
+                    failed++;
+                else if (history.Value.AllAlreadySigned)
+                    already++;
+                else
+                    success++;
+                continue;
+            }
+
             if (account.LastCheckinAt.HasValue && account.LastCheckinAt.Value.LocalDateTime.Date == DateTime.Today)
             {
-                var summary = account.LastCheckinSummary;
-                if (summary.Contains("项已签到", StringComparison.Ordinal))
+                var persisted = CheckinDayStatus.ClassifyPersistedSummary(account.LastCheckinSummary);
+                if (persisted == PersistedCheckinState.AlreadySigned)
                     already++;
-                else if (summary.Contains("项成功", StringComparison.Ordinal))
+                else if (persisted == PersistedCheckinState.Success)
                     success++;
-                else if (summary.Contains("成功 /", StringComparison.Ordinal) && summary.Contains("失败", StringComparison.Ordinal))
+                else if (persisted == PersistedCheckinState.Failed)
                     failed++;
                 else
                     none++;

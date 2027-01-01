@@ -92,6 +92,10 @@ internal static class Program
         Round37HsrWarpStatsTests.Run(Run);
         Round38UnifiedLoginTests.Run(Run);
         Round39GachaDisplaySettingsTests.Run(Run);
+Round40GachaUnifiedUiTests.Run(Run);
+        Round41ArtworkViewerAndCardLayoutTests.Run(Run);
+        Round40LaunchUpdatePromptTests.Run(Run);
+        Round41SignedTodayPulseTests.Run(Run);
         Console.WriteLine();
         Console.WriteLine($"RESULT passed={_passed} failed={Failures.Count}");
         foreach (var failure in Failures) Console.WriteLine("  FAILED " + failure);

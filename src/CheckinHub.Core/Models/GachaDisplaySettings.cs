@@ -23,18 +23,23 @@ public static class GachaDisplayRules
         var ranks = new HashSet<int>();
         if (rule != null)
         {
-            if (rule.TopRank >= 6)
+            switch (gameKey)
             {
-                ranks.Add(6); ranks.Add(5); ranks.Add(4); ranks.Add(3);
-            }
-            else if (rule.TopRank == 4)
-            {
-                // 绝区零的接口稀有度为 S=4、A=3、B=2，没有五星/六星称号。
-                ranks.Add(4); ranks.Add(3); ranks.Add(2);
-            }
-            else
-            {
-                ranks.Add(5); ranks.Add(4); ranks.Add(3);
+                case "arknights":
+                    // 方舟寻访最低三星；公开招募限定的一星、二星不冒充寻访档位。
+                    ranks.Add(6); ranks.Add(5); ranks.Add(4); ranks.Add(3);
+                    break;
+                case "endfield":
+                    // 终末地寻访只有六/五/四星，没有三星；不能把方舟的档位套过来。
+                    ranks.Add(6); ranks.Add(5); ranks.Add(4);
+                    break;
+                case "zzz":
+                    // 绝区零以 S=4、A=3、B=2 分级，没有五星/六星称号。
+                    ranks.Add(4); ranks.Add(3); ranks.Add(2);
+                    break;
+                default:
+                    ranks.Add(5); ranks.Add(4); ranks.Add(3);
+                    break;
             }
         }
         if (summary != null)
@@ -57,8 +62,29 @@ public static class GachaDisplayRules
         return mask;
     }
 
+    /// <summary>把本机旧设置限制到本游戏实际可选档位；若旧记录出现新档位或全被清掉则回退到本游戏默认。</summary>
+    public static int SanitizeMask(string gameKey, int mask, GachaSummary? summary = null)
+    {
+        var allowed = 0;
+        foreach (var rank in AvailableRanks(gameKey, summary)) allowed |= 1 << rank;
+        var clean = mask & allowed;
+        return clean != 0 ? clean : DefaultRankMask(gameKey);
+    }
+
     public static GachaDisplaySettings Defaults(string gameKey)
         => new() { ShowFullRecords = true, RankMask = DefaultRankMask(gameKey) };
+
+    /// <summary>
+    /// 可点开查看高清美术的高星范围：含六星的游戏只开放五星、六星；
+    /// 原神/星铁/鸣潮开放四星、五星；绝区零按同层级开放 A、S。三星及以下不弹大图。
+    /// </summary>
+    public static bool CanOpenLargeArtwork(string gameKey, int rank)
+    {
+        var rule = GachaGameCatalog.Get(gameKey);
+        if (rule == null) return false;
+        if (rule.TopRank >= 6) return rank >= 5;
+        return rule.TopRank == 4 ? rank >= 3 : rank >= 4;
+    }
 
     /// <summary>四星及以上属于高星档；绝区零以 A 级(3)及以上为高星档。</summary>
     public static bool IsNotableRank(string gameKey, int rank)

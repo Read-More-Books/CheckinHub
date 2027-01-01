@@ -61,7 +61,7 @@ internal static class Round36UserRequestTests
             HasNot(view, "return view.HasBitmap ? view : null;", "helper must not discard views waiting on background decode");
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Has(gacha, "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);", "found path returns immediately with fallback icon/tone");
-            Has(gacha, "TryGachaOfficialArt(gameKey, headerName, headerResourceId, 36, GachaKindIcon(kind), tone)", "pool header async art");
+            Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone)", "pool header async art");
             Has(gacha, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone)", "all detail rows async art");
             Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 40, GachaKindIcon(kind), tone)", "UP strip uses real character/weapon art");
         });
@@ -218,7 +218,7 @@ internal static class Round36UserRequestTests
             Equal("五星角色,四星武器,三星武器", string.Join(",", ws.Pools.Single().Records.Select(r => r.Name)), "all Wuwa pull records kept in chronological order");
 
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(card, pool, gameKey, displaySettings);", "all six games wire the detailed record list with per-game settings");
+            Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", "all six games wire the detailed record list with per-game settings");
             Has(gacha, "var ordered = allNewest.Where(record => displaySettings.IsRankVisible(record.Rank)).ToList();", "details filter newest-first records by selected ranks");
             Has(gacha, "全部抽卡记录 {ordered.Count} 条", "details header states all pulls");
             Has(gacha, "再显示 {Math.Min(GachaRecordPageSize, ordered.Count - visible.Count)} 条", "large histories are paged");

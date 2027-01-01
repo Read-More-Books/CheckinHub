@@ -36,10 +36,16 @@ internal static class Round14OfficialGachaTests
             Equal(GachaOfficialIconCatalog.Find("hsr", "阮•梅"), GachaOfficialIconCatalog.Find("hsr", "阮·梅"), "official bullet forms share one icon");
             Equal(GachaOfficialIconCatalog.Find("zzz", "浮波 柚叶"), GachaOfficialIconCatalog.Find("zzz", "浮波柚叶"), "wiki spacing variants share one icon");
             Equal(GachaOfficialIconCatalog.Find("zzz", "「席德」"), GachaOfficialIconCatalog.Find("zzz", "席德"), "official wiki alias resolves without substring guessing");
-            foreach (var (game, name) in new[] { ("genshin", "班尼特"), ("genshin", "西风剑"), ("hsr", "三月七"), ("wuwa", "白芷"), ("genshin", "花火"), ("wuwa", "不存在的五星"), ("hsr", ""), ("hsr", "花") })
-                Check(GachaOfficialIconCatalog.Find(game, name) == null, "four-star, cross-game or partial name has no official five-star art: " + game + " / " + name);
+            // v3.12：低星也有真实美术；但跨游戏、未知身份、空名和部分匹配仍必须拒绝猜图。
+            foreach (var (game, name) in new[] { ("genshin", "花火"), ("wuwa", "不存在的五星"), ("hsr", ""), ("hsr", "花"), ("genshin", "完全不存在") })
+                Check(GachaOfficialIconCatalog.Find(game, name) == null, "cross-game, unknown, empty or partial name never guesses art: " + game + " / " + name);
+            foreach (var (game, name, resourceId) in new[] { ("genshin", "班尼特", ""), ("genshin", "西风剑", ""), ("genshin", "白铁大剑", ""), ("hsr", "米沙", ""), ("hsr", "锋镝", ""), ("zzz", "狛野真斗", ""), ("zzz", "「残响」-III型", ""), ("wuwa", "白芷", "1103"), ("wuwa", "远行者长刃·辟路", "21010043") })
+            {
+                var low = GachaOfficialIconCatalog.Find(game, name, resourceId);
+                Check(low != null && File.Exists(Path.Combine(Root(), "src", "CheckinHub.Android", "Assets", "gacha-items", low + ".webp")), "low-rarity official art bundled: " + game + " / " + name);
+            }
             var dir = Path.Combine(Root(), "src", "CheckinHub.Android", "Assets", "gacha-items");
-            Equal(1066, Directory.GetFiles(dir, "*.webp").Length, "523 prior audited entries plus 539 complete Skland official artwork entries are packaged");
+            Equal(1558, Directory.GetFiles(dir, "*.webp").Length, "all-rarity expansion: 1066 prior entries plus 408 miHoYo low-rarity assets and 84 WuWa four/three-star entries");
             Check(Directory.GetFiles(dir).All(p => p.EndsWith(".webp", StringComparison.Ordinal)), "no stray files in the asset directory");
             foreach (var file in Directory.GetFiles(dir, "*.webp"))
             {
@@ -54,8 +60,8 @@ internal static class Round14OfficialGachaTests
             var view = Source("src/CheckinHub.Android/Ui/OfficialItemIconView.cs");
             foreach (var fragment in new[]
             {
-                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44,",
-                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24,",
+                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 64,",
+                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, recentArtDp,",
                 "var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName, resourceId);",
                 "if (path == null) return null;",
                 "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);",

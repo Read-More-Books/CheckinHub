@@ -51,27 +51,32 @@ internal static class Round29UpdateScheduleAndBattleIconTests
             Check(UpdateSchedule.IsDue(now, now - 24 * hour, now + 7200, 0, 3), "a future attempt alone is discarded while old success stays expired");
         });
 
-        run("R40 auto update wiring: opt-in checks immediately and startup/resume use the scheduler; manual stays exempt; no never-checked trap or hidden first-run write", () =>
+        run("R40 auto update wiring: cold launch forces one check, enabling checks immediately, warm resume uses the scheduler; manual stays exempt", () =>
         {
             var update = Source("src/CheckinHub.Android/MainActivity.Update.cs");
             var pages = Source("src/CheckinHub.Android/MainActivity.Pages.cs");
             var main = Source("src/CheckinHub.Android/MainActivity.cs");
             Has(update, "return UpdateSchedule.IsDue(now,\n                _prefs.GetLong(PrefUpdateLastSuccess, 0),", "Android asks Core scheduler with persisted timestamps");
-            Has(update, "_prefs.GetLong(PrefUpdateRateLimitUntil, 0),\n                _prefs.GetInt(PrefUpdateFailCount, 0));", "scheduler receives rate limit and failure count");
+            Has(update, "var rateLimitUntil = _prefs.GetLong(PrefUpdateRateLimitUntil, 0);\n            if (launch)\n                return UpdateSchedule.IsLaunchCheckDue(now, rateLimitUntil);", "launch uses the persisted rate limit with the forced-check rule");
+            Has(update, "rateLimitUntil,\n                _prefs.GetInt(PrefUpdateFailCount, 0));", "warm scheduler receives rate limit and failure count");
             HasNot(update, "lastSuccess <= 0 && lastAttempt <= 0", "first-run both-zero early return removed");
-            var check = Between(update, "private async Task CheckForUpdatesAsync(bool manual)", "private bool IsAutoUpdateCheckDue()");
-            Check(check.Contains("if (!manual && !IsAutoUpdateCheckDue())\n            return;", StringComparison.Ordinal), "only automatic mode is throttled before network");
-            Check(check.IndexOf("IsAutoUpdateCheckDue()", StringComparison.Ordinal) < check.IndexOf("AutoUpdater.CheckAsync", StringComparison.Ordinal), "throttle check precedes the only update network call");
+            var check = Between(update, "private async Task CheckForUpdatesAsync(bool manual, bool launch = false)", "private bool IsAutoUpdateCheckDue(bool launch = false)");
+            Check(check.Contains("if (!manual && !IsAutoUpdateCheckDue(launch))\n            return;", StringComparison.Ordinal), "automatic mode forwards launch policy to the throttle helper");
+            Check(check.IndexOf("IsAutoUpdateCheckDue(launch)", StringComparison.Ordinal) < check.IndexOf("AutoUpdater.CheckAsync", StringComparison.Ordinal), "throttle check precedes the only update network call");
             Has(update, "RecordUpdateSuccess();", "a successful check still records its timestamp");
             Has(update, "RecordUpdateFailure(result);", "a failed check records backoff/rate-limit timestamp");
             var toggle = Between(pages, "updateSwitch.Toggled += (_, _) =>", "AddSettingRow(updateGroup, \"自动检查更新\"");
-            Check(toggle.IndexOf("_autoUpdateEnabled = updateSwitch.IsOn;", StringComparison.Ordinal) < toggle.IndexOf("_ = CheckForUpdatesAsync(manual: false);", StringComparison.Ordinal), "enable path checks immediately after assigning the user's choice");
+            Check(toggle.IndexOf("_autoUpdateEnabled = updateSwitch.IsOn;", StringComparison.Ordinal) < toggle.IndexOf("_ = CheckForUpdatesAsync(manual: false, launch: true);", StringComparison.Ordinal), "enable path checks immediately after assigning the user's choice");
             Has(toggle, "PersistPrefs();", "choice is persisted before the immediate check");
-            Has(toggle, "if (_autoUpdateEnabled)\n                _ = CheckForUpdatesAsync(manual: false);", "only enabling triggers immediate check; disabling does not");
-            Has(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"启动或回到前台时检查；开启后立即检查一次。\", updateSwitch);", "UI explains startup/foreground checks and immediate opt-in check");
-            Has(main, "if (_autoUpdateEnabled)\n            _ = CheckForUpdatesAsync(manual: false);", "startup/resume still only auto check when user opted in");
-            Has(main, "_autoUpdateEnabled = _prefs.GetBoolean(\"auto_update\", false);", "default remains off; enabling is explicit user authorization");
-            Has(update, "// 手动检查永远放行；冷却与退避只约束启动/回前台的自动检查。", "manual checks remain unconditional");
+            Has(toggle, "if (_autoUpdateEnabled)\n                _ = CheckForUpdatesAsync(manual: false, launch: true);", "enabling explicitly forces an immediate check; disabling does not");
+            Has(pages, "AddSettingRow(updateGroup, \"自动检查更新\", \"每次打开应用时检查新版本并直接提示；关闭后不再自动检查。\", updateSwitch);", "UI explains launch checks prompt directly and can be turned off");
+            var resume = Between(main, "protected override void OnResume()", "protected override void OnPause()");
+            Has(resume, "if (_autoUpdateEnabled && _startupUpdateCheckScheduled)\n            _ = CheckForUpdatesAsync(manual: false);", "warm foreground checks wait until startup owns the first launch and stay preference-gated");
+            var startup = Between(main, "private async Task OnStartupAsync()", "if (_profile.Accounts.Count == 0)");
+            Has(startup, "_startupUpdateCheckScheduled = true;\n        if (_autoUpdateEnabled)\n            _ = CheckForUpdatesAsync(manual: false, launch: true);", "first launch always runs one forced automatic check after startup");
+            Has(main, "_autoUpdateEnabled = _prefs.GetBoolean(\"auto_update\", true);", "current schema defaults on while preserving an explicit opt-out");
+            Has(main, "var prefSchema = _prefs.GetInt(\"pref_schema\", 0);", "legacy auto-update preference is migrated");
+            Has(update, "// 手动检查永远放行；冷启动必查一次；抑制只作用于同一进程内回前台的自动检查。", "manual checks and cold launch remain unconditional");
         });
 
         run("R40 battle identity card layout: flush avatar on the left, all basic info/time stacked to its right, endgame details below the identity row", () =>

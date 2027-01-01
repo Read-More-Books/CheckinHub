@@ -519,12 +519,13 @@ internal static class Round37HsrWarpStatsTests
             Contains(statsUi, "不用反复登录", "no repeated login explanation");
             Contains(statsUi, "不含四星/三星逐抽", "official scope explicitly disclosed");
             Contains(statsUi, "hit.IsUp == true ? \"UP\"", "UP tag");
-            Contains(statsUi, "歪（非 UP）", "non-UP tag");
+            Contains(statsUi, "歪（非UP）", "non-UP tag");
             Contains(statsUi, "$\"已垫 {pity} 抽\"", "pity label");
             Contains(statsUi, "gacha_count", "pity source comment tied to official field");
             Contains(statsUi, "暂未返回当前垫抽，因此不计算进度", "missing pity is unknown");
-            Contains(gachaUi, "GachaInfoTab.Official", "official tab wired");
-            Contains(gachaUi, "BuildHsrOfficialStatsPage(content)", "official page branch wired");
+            NotContains(gachaUi, "GachaInfoTab.Official", "standalone official tab removed in v3.12");
+            Contains(gachaUi, "AppendHsrOfficialStatsSections(content, displaySettings)", "official HSR sections embedded in unified results");
+            Contains(gachaUi, "(rule.GameKey == \"hsr\" && _hsrStatsSnapshot != null)", "results branch accepts official-only HSR snapshot");
             NotContains(gachaUi, "目前暂不支持通过米游社登录状态直接同步星铁抽卡记录", "old unsupported copy removed");
             Contains(guideUi, "BuildHsrFullHistoryGuide", "HSR full history guide wired");
             Contains(guideUi, "Ascent", "phone-only local capture recommendation");

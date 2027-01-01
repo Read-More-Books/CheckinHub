@@ -136,7 +136,7 @@ public partial class MainActivity : Activity
     private string _roleLayout = "a";
     private bool _hapticsEnabled = true;
     private bool _autoUpdateEnabled;
-    private const int PrefSchemaCurrent = 2;
+    private const int PrefSchemaCurrent = 3;
     private bool _entranceAnimate;
     private bool _lowRamDevice;
     private bool _memoryPressure;
@@ -173,17 +173,18 @@ public partial class MainActivity : Activity
         _launchCollapseSecondarySections = _prefs.GetBoolean("launch_collapse_secondary_sections", true);
         ApplyLaunchSectionVisibility();
         _showUnopenedActivities = _prefs.GetBoolean(ProgressVisibility.PreferenceKey, ProgressVisibility.DefaultShowUnopened);
-        // 1.0.22 及更早版本默认开启且每次保存都会把 true 写回。schema<2 时执行一次迁移，
-        // 尊重用户本次升级后的主动选择：之后只在用户自己打开设置开关时启用。
+        // v1.0.23 的 schema<2 迁移曾把自动检查更新强制写成 false，之后新安装也默认 false，
+        // 导致用户打开 App 时看不到刚发布的新版本。schema<3 一次性恢复默认开启并持久化；
+        // 升级后用户仍可在设置里主动关闭，关闭状态在 schema 3 之后会被保留。
         var prefSchema = _prefs.GetInt("pref_schema", 0);
         if (prefSchema < PrefSchemaCurrent)
         {
-            _autoUpdateEnabled = false;
-            _prefs.Edit()!.PutBoolean("auto_update", false)!.PutInt("pref_schema", PrefSchemaCurrent)!.Apply();
+            _autoUpdateEnabled = true;
+            _prefs.Edit()!.PutBoolean("auto_update", true)!.PutInt("pref_schema", PrefSchemaCurrent)!.Apply();
         }
         else
         {
-            _autoUpdateEnabled = _prefs.GetBoolean("auto_update", false);
+            _autoUpdateEnabled = _prefs.GetBoolean("auto_update", true);
         }
         RefreshMotionPolicy();
         UiKit.HapticsEnabled = _hapticsEnabled;
@@ -307,7 +308,7 @@ public partial class MainActivity : Activity
         ResumePendingInstall();
         // 回前台不刷新资源/活动/战绩；只做提醒调度、通知跳转与权限状态同步。
         OnAppForegroundForReminders();
-        if (_autoUpdateEnabled)
+        if (_autoUpdateEnabled && _startupUpdateCheckScheduled)
             _ = CheckForUpdatesAsync(manual: false);
     }
 
@@ -373,8 +374,11 @@ public partial class MainActivity : Activity
     private async Task OnStartupAsync()
     {
         await Task.Delay(80);
+        // 冷启动是用户最可能期待更新提示的时刻：到期的成功缓存和普通失败退避不应压掉这一次核对。
+        // 先记下首启流程已接管，避免首轮 OnResume 在极快返回时与这里重复弹同一个更新。
+        _startupUpdateCheckScheduled = true;
         if (_autoUpdateEnabled)
-            _ = CheckForUpdatesAsync(manual: false);
+            _ = CheckForUpdatesAsync(manual: false, launch: true);
         if (_profile.Accounts.Count == 0)
         {
             SetStatus("就绪 · 还没有账号，可在社区页添加");

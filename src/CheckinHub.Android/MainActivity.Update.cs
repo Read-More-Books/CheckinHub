@@ -16,6 +16,8 @@ namespace CheckinHub.Android;
 public partial class MainActivity
 {
     private bool _checkingUpdate;
+    // 本轮冷启动的首次自动检查是否已由 OnStartupAsync 接管；首轮 OnResume 不抢先发起或重复弹窗。
+    private bool _startupUpdateCheckScheduled;
     private AuroraButton? _manualUpdateButton;
     private TextView? _manualUpdateFeedback;
     private string _manualUpdateNotice = string.Empty;
@@ -49,7 +51,8 @@ public partial class MainActivity
         return _versionNameCache;
     }
 
-    private async Task CheckForUpdatesAsync(bool manual)
+    /// <param name="launch">冷启动或用户刚开启自动检查：绕开上一进程的成功缓存/普通失败退避，只遵守服务端限流窗口。</param>
+    private async Task CheckForUpdatesAsync(bool manual, bool launch = false)
     {
         if (_checkingUpdate)
         {
@@ -61,8 +64,8 @@ public partial class MainActivity
             return;
         }
 
-        // 手动检查永远放行；冷却与退避只约束启动/回前台的自动检查。
-        if (!manual && !IsAutoUpdateCheckDue())
+        // 手动检查永远放行；冷启动必查一次；抑制只作用于同一进程内回前台的自动检查。
+        if (!manual && !IsAutoUpdateCheckDue(launch))
             return;
 
         _checkingUpdate = true;
@@ -74,7 +77,7 @@ public partial class MainActivity
         }
         else
         {
-            // 启动/回前台的到期检查也要让用户看得见：先提示正在核对，再明确显示当前是否最新。
+            // 冷启动必查与回前台到期检查都要让用户看得见：先提示正在核对，发现新版立即弹窗，保持最新则轻提示。
             SetStatus("正在检查更新…");
             ShowToast("正在检查更新…");
         }
@@ -163,17 +166,20 @@ public partial class MainActivity
         view.Visibility = string.IsNullOrWhiteSpace(message) ? ViewStates.Gone : ViewStates.Visible;
     }
 
-    private bool IsAutoUpdateCheckDue()
+    private bool IsAutoUpdateCheckDue(bool launch = false)
     {
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // 只有显式开启自动检查才会走到这里。新开启/清数据后没有任何时间戳时应当到期；
             // 旧实现以「两个时间戳都为 0」判断首次启动并直接跳过，却从不写入基线，导致新开启的用户永远不自动检查。
+            var rateLimitUntil = _prefs.GetLong(PrefUpdateRateLimitUntil, 0);
+            if (launch)
+                return UpdateSchedule.IsLaunchCheckDue(now, rateLimitUntil);
             return UpdateSchedule.IsDue(now,
                 _prefs.GetLong(PrefUpdateLastSuccess, 0),
                 _prefs.GetLong(PrefUpdateLastAttempt, 0),
-                _prefs.GetLong(PrefUpdateRateLimitUntil, 0),
+                rateLimitUntil,
                 _prefs.GetInt(PrefUpdateFailCount, 0));
         }
         catch

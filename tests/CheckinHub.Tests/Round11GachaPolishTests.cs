@@ -155,7 +155,7 @@ internal static class Round11GachaPolishTests
             var selectorCall = gacha.IndexOf("AddWithTopMargin(content, BuildGachaGameSelector(), 2);", StringComparison.Ordinal);
             var login = gacha.IndexOf("AppendGachaLoginMethods(importPanel, rule);", StringComparison.Ordinal);
             Check(selectorCall > 0 && login > selectorCall, "game selector is rendered above the active game's '读取官方抽卡记录' panel");
-            Contains(gacha, "var keys = GachaGameCatalog.GameKeys;", "same six canonical games drive tabs");
+            Contains(gacha, "var keys = GachaVisibleGameKeys();", "canonical game order filtered by selected roles drives tabs");
             Contains(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };", "six pastel bookmarks use an outer vertical two-row container");
             Contains(gacha, "if (index % 3 == 0)", "three bookmarks per row keeps the two new games readable");
             Contains(gacha, "for (var index = 0; index < keys.Count; index++)", "one bookmark per canonical game, still data-driven");
@@ -255,9 +255,9 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "var nameTone = isUnknown ? Palette.Text : tone;", "recent gold names are colored semantically");
             Contains(gacha, "UiKit.Icon(this, Resource.Drawable.ic_character, 16, Palette.Violet)", "UP rate explains its character-pool scope with character pictogram");
             Contains(gacha, "isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind)", "role silhouette / weapon sword glyphs");
-            Contains(gacha, "var label = UiKit.Text(this, pool.Label, 15.5f, GachaKindTone(kind), bold: true);", "per-pool title colored role blue or weapon gold");
-            Contains(gacha, "UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 14", "per-pool recent gold uses item-kind pictogram");
-            Contains(gacha, ", 12f, hitTone, bold: true);", "per-pool recent gold names colored by kind");
+            Contains(gacha, "var label = UiKit.Text(this, pool.Label, 15.8f, GachaKindTone(kind), bold: true);", "per-pool title colored role blue or weapon gold");
+            Contains(gacha, "UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 32", "per-pool recent gold uses item-kind pictogram");
+            Contains(gacha, ", 13.8f, hitTone, bold: true);", "per-pool recent gold names colored by kind");
             Contains(banners, "var title = UiKit.Text(this, stat.Label, 16.5f, GachaKindTone(stat.BannerType), bold: true);", "single-art banner title colored by pool category");
             Contains(banners, "var nameTone = itemKind == BannerPoolType.Unspecified ? Palette.Text2 : GachaKindTone(itemKind);", "multi-UP item names colored by explicit item kind");
             Contains(banners, "var titleTone = GachaKindTone(stat.BannerType);", "multi-art weapon pool title uses weapon tone");

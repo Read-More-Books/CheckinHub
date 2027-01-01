@@ -36,9 +36,11 @@ public partial class MainActivity
     private bool _gachaShowAllGold;
     private bool _gachaShowAllMonths;
     // v3.4：抽卡信息架构只分读取与结果两页；结果页不再重复堆叠读取控件。
-    private enum GachaInfoTab { Read, Official, Results }
+    private enum GachaInfoTab { Read, Results }
     private GachaInfoTab _gachaInfoTab = GachaInfoTab.Read;
     private bool _gachaScrollToTop;
+    // v3.12：抽卡页默认只列首页“选择显示游戏”已勾选的游戏；其余游戏收在顶部入口里按需展开。
+    private bool _gachaShowUnselectedGames;
 
     private void EnsureGachaService()
     {
@@ -55,6 +57,44 @@ public partial class MainActivity
         "endfield" => "终末地",
         _ => key,
     };
+
+    /// <summary>首页“选择显示游戏”按角色勾选；这里映射到有抽卡记录页的游戏。没有角色勾选时不会凭空显示任何游戏。</summary>
+    private List<string> GachaSelectedGameKeys()
+    {
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var role in _profile.Accounts.SelectMany(account => account.Roles))
+        {
+            if (!role.Selected) continue;
+            var key = GameCatalog.IconKeyFor(role.Game, role.GameKey);
+            if (GachaGameCatalog.GameKeys.Contains(key)) selected.Add(key);
+        }
+        return GachaGameCatalog.GameKeys.Where(selected.Contains).ToList();
+    }
+
+    private List<string> GachaVisibleGameKeys()
+    {
+        var selected = GachaSelectedGameKeys();
+        if (_gachaShowUnselectedGames) return GachaGameCatalog.GameKeys.ToList();
+        return selected;
+    }
+
+    /// <summary>当前游戏被取消勾选后回到第一个仍勾选的游戏；仅在展开未勾选列表时允许保留临时查看的未选游戏。</summary>
+    private void EnsureGachaSelectedGame()
+    {
+        var selected = GachaSelectedGameKeys();
+        if (selected.Count == 0) return;
+        var currentKnown = GachaGameCatalog.GameKeys.Contains(_gachaGame);
+        if (currentKnown && selected.Contains(_gachaGame)) return;
+        if (currentKnown && _gachaShowUnselectedGames) return;
+        _gachaGame = selected[0];
+        _gachaLinkInput = string.Empty;
+        _gachaShowLinkImport = false;
+        _gachaMessage = string.Empty;
+        _gachaMessageError = false;
+        _gachaShowAllGold = false;
+        _gachaShowAllMonths = false;
+        _gachaInfoTab = GachaDefaultInfoTab(_gachaGame);
+    }
 
     private Color GachaGameTone(string key) => key switch
     {
@@ -109,7 +149,33 @@ public partial class MainActivity
     private View BuildGachaGameSelector()
     {
         var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        var keys = GachaGameCatalog.GameKeys;
+        var selectedKeys = GachaSelectedGameKeys();
+        var keys = GachaVisibleGameKeys();
+        var hiddenKeys = GachaGameCatalog.GameKeys.Where(key => !selectedKeys.Contains(key)).ToList();
+        if (hiddenKeys.Count > 0)
+        {
+            var disclosure = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            disclosure.SetGravity(GravityFlags.CenterVertical);
+            disclosure.SetPadding(UiKit.Dp(4), UiKit.Dp(2), UiKit.Dp(4), UiKit.Dp(8));
+            disclosure.Clickable = true; disclosure.Focusable = true;
+            disclosure.Background = UiKit.Ripple(null, Palette.InkAlpha(14), 12);
+            var disclosureCopy = selectedKeys.Count == 0
+                ? (_gachaShowUnselectedGames ? "收起全部游戏 ▲" : $"尚未勾选游戏 · 显示全部 {hiddenKeys.Count} 个游戏 ▼")
+                : (_gachaShowUnselectedGames ? $"收起未勾选的 {hiddenKeys.Count} 个游戏 ▲" : $"已隐藏 {hiddenKeys.Count} 个未勾选游戏 · 点此显示 ▼");
+            var disclosureText = UiKit.Text(this, disclosureCopy, 11f, Palette.Violet, bold: true);
+            disclosure.AddView(disclosureText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            disclosure.ContentDescription = disclosureCopy + "；可点按展开或收起";
+            disclosure.Click += (_, _) =>
+            {
+                if (_gachaFetching) return;
+                UiKit.Haptic(disclosure);
+                _gachaShowUnselectedGames = !_gachaShowUnselectedGames;
+                EnsureGachaSelectedGame();
+                _gachaScrollToTop = true;
+                RenderPage();
+            };
+            wrap.AddView(disclosure, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
         LinearLayout? row = null;
         for (var index = 0; index < keys.Count; index++)
         {
@@ -172,6 +238,12 @@ public partial class MainActivity
             if (index % 3 > 0) lp.LeftMargin = UiKit.Dp(6);
             row!.AddView(tile, lp);
         }
+        // 不足三个时补透明占位，单游戏/双游戏仍保持原书签宽度，不被拉成整行巨型卡片。
+        if (row != null && keys.Count % 3 != 0)
+        {
+            for (var pad = keys.Count % 3; pad < 3; pad++)
+                row.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f) { LeftMargin = UiKit.Dp(6) });
+        }
         return wrap;
     }
 
@@ -180,10 +252,11 @@ public partial class MainActivity
     private GachaInfoTab GachaDefaultInfoTab(string gameKey)
     {
         EnsureGachaService();
+        // v3.12：星铁五星统计并入「记录与分析」，不再单独占一个页签；有已保存的统计或完整记录都直接进入结果页。
         if (gameKey == "hsr")
         {
             EnsureHsrStatsStore();
-            if (_hsrStatsSnapshot != null) return GachaInfoTab.Official;
+            if (_hsrStatsSnapshot != null) return GachaInfoTab.Results;
         }
         var summary = _gachaService!.LoadLatestSummary(gameKey);
         return summary != null && summary.TotalPulls > 0 ? GachaInfoTab.Results : GachaInfoTab.Read;
@@ -221,7 +294,6 @@ public partial class MainActivity
             bar.AddView(button, lp);
         }
         AddTab(GachaInfoTab.Read, "读取记录", Resource.Drawable.ic_refresh, true);
-        if (rule.GameKey == "hsr") AddTab(GachaInfoTab.Official, "五星统计", Resource.Drawable.ic_star_filled, false);
         AddTab(GachaInfoTab.Results, "记录与分析", Resource.Drawable.ic_history, false);
         return bar;
     }
@@ -230,6 +302,7 @@ public partial class MainActivity
     {
         EnsureGachaService();
         EnsureHsrStatsStore();
+        EnsureGachaSelectedGame();
         var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
         var tone = GachaGameTone(rule.GameKey);
         var pageHeader = BuildPageHeader("抽卡记录", "选择游戏，查看本机抽卡分析", null);
@@ -241,6 +314,21 @@ public partial class MainActivity
 
         // 游戏切换放在所有操作之前：先选游戏，再进入该游戏专属的读取区与详情。
         AddWithTopMargin(content, BuildGachaGameSelector(), 2);
+        if (!GachaVisibleGameKeys().Contains(_gachaGame))
+        {
+            var guide = UiKit.GlassPanel(this);
+            guide.SetPadding(UiKit.Dp(18), UiKit.Dp(24), UiKit.Dp(18), UiKit.Dp(22));
+            var guideTitle = UiKit.Text(this, "抽卡记录只显示已勾选的游戏", 15.5f, Palette.Text, bold: true);
+            guideTitle.Gravity = GravityFlags.CenterHorizontal;
+            guide.AddView(guideTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            var guideDesc = UiKit.Text(this, "你还没有勾选任何游戏。请到首页「选择显示游戏」勾选；需要临时查看其他游戏时，可点上方「显示全部游戏」。", 11.5f, Palette.Text2);
+            guideDesc.SetLineSpacing(0f, 1.42f);
+            guideDesc.Gravity = GravityFlags.CenterHorizontal;
+            guideDesc.SetPadding(0, UiKit.Dp(7), 0, 0);
+            guide.AddView(guideDesc);
+            AddWithTopMargin(content, guide, 12);
+            return;
+        }
 
         var summary = _gachaService!.LoadLatestSummary(_gachaGame);
         AddWithTopMargin(content, BuildGachaInfoTabs(rule), 10);
@@ -400,36 +488,38 @@ public partial class MainActivity
         if (rule.GameKey == "wuwa" || rule.GameKey == "hsr")
             AddWithTopMargin(content, BuildGachaImportGuide(rule), 10);
         }
-        else if (_gachaInfoTab == GachaInfoTab.Official && rule.GameKey == "hsr")
+        else if ((summary != null && summary.Pools.Count > 0) || (rule.GameKey == "hsr" && _hsrStatsSnapshot != null))
         {
-            BuildHsrOfficialStatsPage(content);
-        }
-        else if (summary != null && summary.Pools.Count > 0)
-        {
-            // 结果页只保留显示设置、概览、月度、出金与卡池进度；读取/导入控件不在这里重复出现。
-            var displaySettings = GachaDisplay(summary.GameKey);
-            AddWithTopMargin(content, BuildGachaDisplayBar(rule, summary), 10);
-            AddWithTopMargin(content, BuildGachaOverview(summary, rule), 10);
-            var hasMonths = summary.Months.Count > 0;
-            var hasGold = summary.RecentFiveStars.Count > 0 && displaySettings.IsRankVisible(summary.TopRank);
-            if (hasMonths) AddWithTopMargin(content, BuildGachaMonths(summary), 10);
-            if (hasGold) AddWithTopMargin(content, BuildGachaGoldLog(summary), 10);
-            var sklandSummary = rule.AuthKind == "skland";
-            if (sklandSummary && summary.Pools.Any(pool => !string.IsNullOrWhiteSpace(pool.CategoryName)))
+            // v3.12：星铁五星统计并入本页；所有游戏统一先显示本游戏的记录显示设置。
+            var hasFullSummary = summary != null && summary.Pools.Count > 0;
+            var displaySettings = GachaDisplay(hasFullSummary ? summary!.GameKey : "hsr");
+            AddWithTopMargin(content, BuildGachaDisplayBar(rule, hasFullSummary ? summary : null), 10);
+            if (rule.GameKey == "hsr" && _hsrStatsSnapshot != null) AppendHsrOfficialStatsSections(content, displaySettings);
+            if (hasFullSummary)
             {
-                // v3.7.01：森空岛两游戏按官网分类分区（方舟取官网分类目录，终末地取官方 pool_type），分区内保留官方卡池名明细。
-                AppendSklandOfficialCategories(content, summary);
-            }
-            else
-            {
-                var poolHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-                poolHead.SetGravity(GravityFlags.CenterVertical);
-                poolHead.SetPadding(UiKit.Dp(4), UiKit.Dp(18), UiKit.Dp(4), UiKit.Dp(6));
-                poolHead.AddView(UiKit.Text(this, sklandSummary ? "卡池统计" : "卡池进度", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-                poolHead.AddView(UiKit.Text(this, sklandSummary ? $"{summary.Pools.Count} 个有记录卡池" : $"{summary.Pools.Count} 个活跃卡池", 10.5f, Palette.Text3));
-                content.AddView(poolHead);
-                foreach (var pool in summary.Pools)
-                    AddWithTopMargin(content, BuildGachaPoolCard(pool, summary.TopRank == 4 ? "S" : summary.TopRank == 6 ? "6★" : "5★", summary.GameKey), 8);
+                summary = summary!;
+                AddWithTopMargin(content, BuildGachaOverview(summary, rule), 10);
+                var hasMonths = summary.Months.Count > 0;
+                var hasGold = summary.RecentFiveStars.Count > 0 && displaySettings.IsRankVisible(summary.TopRank);
+                if (hasMonths) AddWithTopMargin(content, BuildGachaMonths(summary), 10);
+                if (hasGold) AddWithTopMargin(content, BuildGachaGoldLog(summary), 10);
+                var sklandSummary = rule.AuthKind == "skland";
+                if (sklandSummary && summary.Pools.Any(pool => !string.IsNullOrWhiteSpace(pool.CategoryName)))
+                {
+                    // 森空岛两游戏按官网分类分区，分区内保留该期具体卡池名、UP 美术与逐抽明细。
+                    AppendSklandOfficialCategories(content, summary);
+                }
+                else
+                {
+                    var poolHead = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+                    poolHead.SetGravity(GravityFlags.CenterVertical);
+                    poolHead.SetPadding(UiKit.Dp(4), UiKit.Dp(18), UiKit.Dp(4), UiKit.Dp(6));
+                    poolHead.AddView(UiKit.Text(this, sklandSummary ? "卡池统计" : "卡池进度", 15.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                    poolHead.AddView(UiKit.Text(this, sklandSummary ? $"{summary.Pools.Count} 个有记录卡池" : $"{summary.Pools.Count} 个活跃卡池", 10.5f, Palette.Text3));
+                    content.AddView(poolHead);
+                    foreach (var pool in summary.Pools)
+                        AddWithTopMargin(content, BuildGachaPoolCard(pool, summary.TopRank == 4 ? "S" : summary.TopRank == 6 ? "6★" : "5★", summary.GameKey), 8);
+                }
             }
         }
         else
@@ -617,7 +707,7 @@ public partial class MainActivity
                 winMeter.SetValue(summary.UpCount, judged);
                 upBox.AddView(winMeter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(8)) { TopMargin = UiKit.Dp(9) });
             }
-            var upDetail = UiKit.Text(this, $"命中 UP {summary.UpCount} 次 · 歪 {summary.OffBannerCount} 次" + (summary.VerdictUnknownCount > 0 ? $" · 暂未判断 {summary.VerdictUnknownCount} 次" : string.Empty), 10f, Palette.Text2);
+            var upDetail = UiKit.Text(this, $"命中 UP {summary.UpCount} 次 · 歪（非UP） {summary.OffBannerCount} 次" + (summary.VerdictUnknownCount > 0 ? $" · 未判定 {summary.VerdictUnknownCount} 次" : string.Empty), 10.6f, Palette.Text2);
             upDetail.SetPadding(0, UiKit.Dp(6), 0, 0);
             upBox.AddView(upDetail);
             if (judged == 0)
@@ -714,19 +804,20 @@ public partial class MainActivity
             // 每条出金是有边界的暖纸小卡，而不是长白面板里的一排裸文字；官方角色/武器图仍是视觉主体。
             row.SetPadding(UiKit.Dp(9), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(9));
             row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);
-            var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44,
+            var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 64,
                 isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind), tone);
             if (officialArt != null)
             {
-                row.AddView(officialArt, new LinearLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { RightMargin = UiKit.Dp(10) });
+                EnableGachaArtworkPreview(officialArt, summary.GameKey, hit.Name, hit.ResourceId, GachaGameCatalog.Get(summary.GameKey)?.TopRank ?? 5);
+                row.AddView(officialArt, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(64)) { RightMargin = UiKit.Dp(10) });
             }
             else
             {
                 var badge = new FrameLayout(this);
                 badge.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.13f), 12, Palette.Alpha(tone, 0.27f), 1);
-                badge.AddView(UiKit.Icon(this, isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind), 21, tone),
-                    new FrameLayout.LayoutParams(UiKit.Dp(21), UiKit.Dp(21)) { Gravity = GravityFlags.Center });
-                row.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(42), UiKit.Dp(42)) { RightMargin = UiKit.Dp(10) });
+                badge.AddView(UiKit.Icon(this, isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind), 30, tone),
+                    new FrameLayout.LayoutParams(UiKit.Dp(30), UiKit.Dp(30)) { Gravity = GravityFlags.Center });
+                row.AddView(badge, new LinearLayout.LayoutParams(UiKit.Dp(64), UiKit.Dp(64)) { RightMargin = UiKit.Dp(10) });
             }
             var mid = new LinearLayout(this) { Orientation = Orientation.Vertical };
             var name = UiKit.Text(this, string.IsNullOrWhiteSpace(hit.Name) ? "未命名物品" : hit.Name, 13.5f, nameTone, bold: true);
@@ -756,7 +847,7 @@ public partial class MainActivity
                 hasVerdict = true;
                 var off = hit.IsFeatured == false;
                 var verdictTone = off ? Palette.Danger : Palette.Success;
-                var verdictText = !off ? "UP 命中" : hit.IsVerifiedPermanentStandard ? "歪了 · 常驻" : "歪了";
+                var verdictText = !off ? "UP" : "歪（非UP）";
                 var verdict = UiKit.Text(this, verdictText, 9.5f, verdictTone, bold: true);
                 verdict.SetPadding(UiKit.Dp(7), UiKit.Dp(3), UiKit.Dp(7), UiKit.Dp(3));
                 verdict.Background = UiKit.RoundRect(Palette.Alpha(verdictTone, 0.10f), 999, Palette.Alpha(verdictTone, 0.24f), 1);
@@ -811,11 +902,9 @@ public partial class MainActivity
         var kind = GachaPoolKind(gameKey, pool.PoolType);
         var neutral = kind == BannerPoolType.Unspecified;
         var tone = neutral ? Palette.Accent : GachaKindTone(kind);
-        var card = UiKit.GlassPanel(this);
-        card.SetPadding(UiKit.Dp(15), UiKit.Dp(14), UiKit.Dp(15), UiKit.Dp(15));
-        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        head.SetGravity(GravityFlags.CenterVertical);
-        // 卡池头图优先用该池官方 UP 角色的游戏内美术（标明这是哪期 UP 池）；没有 UP 名单时才用最高星记录图，仍无精确身份时回退类别符号。
+        var outer = UiKit.GlassPanel(this);
+        outer.SetPadding(UiKit.Dp(11), UiKit.Dp(11), UiKit.Dp(11), UiKit.Dp(13));
+        // 左边是放大的实际 UP 美术展示框，右边是该池的统计与逐行记录；展开完整逐抽后仍在整张卡片下方全宽显示。
         var upIds = new List<string>();
         var upNames = new List<string>();
         if (gameKey == "arknights")
@@ -836,33 +925,80 @@ public partial class MainActivity
                 upNames.Add(efInfo.UpSixName);
             }
         }
-        var representative = gameKey is "arknights" or "endfield"
-            ? pool.Records.Where(r => r.Rank is 5 or 6).OrderByDescending(r => r.Rank).ThenByDescending(r => r.OccurredAtMs).ThenByDescending(r => r.Position).FirstOrDefault()
-            : null;
-        var headerName = upIds.Count > 0 ? upNames[0] : representative?.Name;
-        var headerResourceId = upIds.Count > 0 ? upIds[0] : representative?.ResourceId;
-        var headerArt = string.IsNullOrWhiteSpace(headerName) && string.IsNullOrWhiteSpace(headerResourceId)
-            ? null
-            : TryGachaOfficialArt(gameKey, headerName, headerResourceId, 36, GachaKindIcon(kind), tone);
-        if (headerArt != null)
+        var catalogHero = upIds.Count > 0;
+        string heroName = catalogHero ? upNames[0] : string.Empty;
+        string heroResourceId = catalogHero ? upIds[0] : string.Empty;
+        string heroTag = catalogHero ? "本期 UP" : string.Empty;
+        var heroRank = topRank;
+        if (!catalogHero)
         {
-            head.AddView(headerArt, new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)) { RightMargin = UiKit.Dp(8) });
+            // 其余游戏接口只给池型，没有具体期次 ID；优先取本池最近确实命中的 UP，绝不把歪到的常驻冒充 UP。
+            var featuredHit = pool.FiveStars.Where(hit => hit.IsFeatured == true).OrderByDescending(hit => hit.Time, StringComparer.Ordinal).FirstOrDefault();
+            if (featuredHit != null)
+            {
+                heroName = featuredHit.Name; heroResourceId = featuredHit.ResourceId; heroTag = "最近命中的 UP";
+            }
+            else
+            {
+                var latestTop = pool.FiveStars.OrderByDescending(hit => hit.Time, StringComparer.Ordinal).FirstOrDefault();
+                if (latestTop != null)
+                {
+                    heroName = latestTop.Name; heroResourceId = latestTop.ResourceId; heroTag = $"最近{topName}";
+                }
+                else
+                {
+                    var bestVisible = pool.Records.OrderByDescending(record => record.Rank).ThenByDescending(record => record.OccurredAtMs).FirstOrDefault();
+                    if (bestVisible != null)
+                    {
+                        heroName = bestVisible.Name; heroResourceId = bestVisible.ResourceId; heroTag = "最近最高星记录";
+                        heroRank = bestVisible.Rank;
+                    }
+                }
+            }
+        }
+        var heroArt = string.IsNullOrWhiteSpace(heroName) && string.IsNullOrWhiteSpace(heroResourceId)
+            ? null
+            : TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone);
+        if (heroArt != null) EnableGachaArtworkPreview(heroArt, gameKey, heroName, heroResourceId, heroRank);
+        var leftHero = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        leftHero.SetGravity(GravityFlags.CenterHorizontal);
+        var heroFrame = new FrameLayout(this);
+        heroFrame.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.11f), 16, Palette.Alpha(tone, 0.27f), 1);
+        if (heroArt != null)
+        {
+            heroArt.LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+            heroFrame.AddView(heroArt);
         }
         else
         {
-            var headerBadge = new FrameLayout(this);
-            headerBadge.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.12f), 11, Palette.Alpha(tone, 0.22f), 1);
-            headerBadge.AddView(UiKit.Icon(this, GachaKindIcon(kind), 20, tone),
-                new FrameLayout.LayoutParams(UiKit.Dp(20), UiKit.Dp(20)) { Gravity = GravityFlags.Center });
-            head.AddView(headerBadge, new LinearLayout.LayoutParams(UiKit.Dp(36), UiKit.Dp(36)) { RightMargin = UiKit.Dp(10) });
+            heroFrame.AddView(UiKit.Icon(this, GachaKindIcon(kind), 44, tone), new FrameLayout.LayoutParams(UiKit.Dp(44), UiKit.Dp(44)) { Gravity = GravityFlags.Center });
         }
-        var label = UiKit.Text(this, pool.Label, 15.5f, GachaKindTone(kind), bold: true);
+        leftHero.AddView(heroFrame, new LinearLayout.LayoutParams(UiKit.Dp(108), UiKit.Dp(108)));
+        var heroNameView = UiKit.Text(this, string.IsNullOrWhiteSpace(heroName) ? "UP 美术未收录" : heroName, 13.2f, Palette.Text, bold: true);
+        heroNameView.Gravity = GravityFlags.CenterHorizontal; heroNameView.SetSingleLine(true); heroNameView.Ellipsize = TextUtils.TruncateAt.End;
+        heroNameView.SetPadding(0, UiKit.Dp(6), 0, 0);
+        leftHero.AddView(heroNameView, new LinearLayout.LayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent));
+        var heroTagView = UiKit.Text(this, heroTag, 10.2f, string.IsNullOrEmpty(heroTag) ? Palette.Text3 : Palette.Amber, bold: true);
+        heroTagView.Gravity = GravityFlags.CenterHorizontal; heroTagView.SetSingleLine(true); heroTagView.Ellipsize = TextUtils.TruncateAt.End;
+        heroTagView.SetPadding(0, UiKit.Dp(3), 0, 0);
+        leftHero.AddView(heroTagView, new LinearLayout.LayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent));
+        var body = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        body.SetGravity(GravityFlags.Top);
+        body.AddView(leftHero, new LinearLayout.LayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent) { RightMargin = UiKit.Dp(11) });
+        var right = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        body.AddView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        outer.AddView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var card = right;
+        var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        head.SetGravity(GravityFlags.CenterVertical);
+        head.AddView(UiKit.Icon(this, GachaKindIcon(kind), 18, tone), new LinearLayout.LayoutParams(UiKit.Dp(18), UiKit.Dp(18)) { RightMargin = UiKit.Dp(6) });
+        var label = UiKit.Text(this, pool.Label, 15.8f, GachaKindTone(kind), bold: true);
         label.SetLineSpacing(0f, 1.24f);
         head.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        var total = UiKit.Text(this, $"{pool.Total} 抽", 10.5f, Palette.Text2, bold: true, mono: true);
-        total.SetPadding(UiKit.Dp(8), UiKit.Dp(3), UiKit.Dp(8), UiKit.Dp(3));
+        var total = UiKit.Text(this, $"{pool.Total} 抽", 10.8f, Palette.Text2, bold: true, mono: true);
+        total.SetPadding(UiKit.Dp(7), UiKit.Dp(3), UiKit.Dp(7), UiKit.Dp(3));
         total.Background = UiKit.RoundRect(Palette.InkAlpha(8), 999, Palette.LineTint(24), 1);
-        head.AddView(total);
+        head.AddView(total, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(4) });
         card.AddView(head);
         if (gameKey == "wuwa")
         {
@@ -915,12 +1051,14 @@ public partial class MainActivity
             // 用实际游戏内 UP 角色/武器美术直接展示「UP 池」；逐项精确资源 ID，找不到的项保持文字说明，不拿其它角色顶替。
             var upFlow = new FlowLayout(this);
             upFlow.SetPadding(0, UiKit.Dp(6), 0, 0);
-            for (var ui = 0; ui < upIds.Count; ui++)
+            // 第一位 UP 已放大占满左侧展示框；这里只补同池其余 UP 的小头像，避免重复摆同一张图。
+            for (var ui = 1; ui < upIds.Count; ui++)
             {
                 var upId = upIds[ui];
                 var upName = ui < upNames.Count ? upNames[ui] : string.Empty;
                 var upArt = TryGachaOfficialArt(gameKey, upName, upId, 40, GachaKindIcon(kind), tone);
                 if (upArt == null) continue;
+                EnableGachaArtworkPreview(upArt, gameKey, upName, upId, topRank);
                 var cell = new LinearLayout(this) { Orientation = Orientation.Vertical };
                 cell.SetGravity(GravityFlags.CenterHorizontal);
                 cell.AddView(upArt, new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)));
@@ -1005,6 +1143,12 @@ public partial class MainActivity
             card.AddView(countOnly);
         }
 
+        // v3.13：上方左侧展示大图，右侧只放标题与垫抽核心信息；统计、判定说明和最近出金改为整张卡片全宽继续排列，
+        // 不再挤在左图右侧的窄栏里，也不会在左图下方留下与右栏等高的大片空白。
+        var lowerBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        outer.AddView(lowerBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        card = lowerBody;
+
         // 数字不排成一长行，而是可换行的语义徽标；角色蓝、武器金、概率紫。
         var statsFlow = new FlowLayout(this);
         statsFlow.SetPadding(0, UiKit.Dp(11), 0, 0);
@@ -1046,6 +1190,12 @@ public partial class MainActivity
             StatPill($"{secondName} × {pool.FourCount}", gameKey == "arknights" ? Palette.Amber : Palette.Info, Resource.Drawable.ic_star_filled, true);
             StatPill($"{topName}出货率 {pool.TopRate:0.00}%", Palette.Text2, 0);
         }
+        if (pool.UpWinRate.HasValue || pool.UpCount > 0 || pool.OffBannerCount > 0)
+        {
+            // 与星铁每条五星的判定口径一致：UP 命中与歪（非 UP）分开计数，不把未知算成歪。
+            StatPill($"UP 命中 {pool.UpCount}", Palette.Success, Resource.Drawable.ic_check_circle, true);
+            StatPill($"歪（非UP） {pool.OffBannerCount}", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);
+        }
         card.AddView(statsFlow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         if (sklandRanking && gameKey == "endfield" && pool.FreeCount > 0)
         {
@@ -1060,24 +1210,24 @@ public partial class MainActivity
             var up = UiKit.Text(this, $"不歪率 {pool.UpWinRate.Value:0.0}%", 11.5f, Palette.Violet, bold: true);
             up.SetPadding(0, UiKit.Dp(2), 0, 0);
             card.AddView(up);
-            var upCounts = $"命中 UP {pool.UpCount} 次 · 歪 {pool.OffBannerCount} 次" + (pool.VerdictUnknownCount > 0 ? $" · 暂未判断 {pool.VerdictUnknownCount} 次" : string.Empty);
+            var upCounts = $"UP 命中 {pool.UpCount} 次 · 歪（非UP） {pool.OffBannerCount} 次" + (pool.VerdictUnknownCount > 0 ? $" · 未判定 {pool.VerdictUnknownCount} 次" : string.Empty);
             var upSub = UiKit.Text(this, upCounts, 10f, Palette.Text3);
             upSub.SetPadding(0, UiKit.Dp(3), 0, 0);
             card.AddView(upSub);
-            var upMeaning = UiKit.Text(this, $"「歪」仅表示本次{topName}不是当期 UP，并不代表一定属于常驻；当期名单尚未收录时不标注。", 9.5f, Palette.Text4);
+            var upMeaning = UiKit.Text(this, $"「歪（非UP）」仅表示本次{topName}不是当期 UP，并不代表一定属于常驻；当期名单尚未收录时不标注。", 10f, Palette.Text4);
             upMeaning.SetLineSpacing(0f, 1.32f);
             upMeaning.SetPadding(0, UiKit.Dp(3), 0, 0);
             card.AddView(upMeaning);
         }
         else if (pool.VerdictUnknownCount > 0)
         {
-            var unknownOnly = UiKit.Text(this, $"暂未判断是否歪 · {pool.VerdictUnknownCount} 条{topName}", 10.5f, Palette.Text3);
+            var unknownOnly = UiKit.Text(this, $"暂未判定 UP／歪（非UP） · {pool.VerdictUnknownCount} 条{topName}", 11f, Palette.Text3);
             unknownOnly.SetPadding(0, UiKit.Dp(2), 0, 0);
             card.AddView(unknownOnly);
             var unknownWhyCopy = gameKey == "endfield"
                 ? "联合、标准、启程等卡池没有单一 UP，或当期名单尚未收录，因此暂不标注是否歪。"
                 : "该卡池尚未收录当期名单，或为自选、无固定 UP 的寻访，因此暂不标注是否歪。";
-            var unknownWhy = UiKit.Text(this, unknownWhyCopy, 9.5f, Palette.Text4);
+            var unknownWhy = UiKit.Text(this, unknownWhyCopy, 10f, Palette.Text4);
             unknownWhy.SetLineSpacing(0f, 1.32f);
             unknownWhy.SetPadding(0, UiKit.Dp(3), 0, 0);
             card.AddView(unknownWhy);
@@ -1088,38 +1238,62 @@ public partial class MainActivity
             var recent = pool.FiveStars.Take(3).ToList();
             var recentLabel = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             recentLabel.SetGravity(GravityFlags.CenterVertical);
-            recentLabel.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(2));
-            recentLabel.AddView(UiKit.Icon(this, Resource.Drawable.ic_star_filled, 11, Palette.Amber),
-                new LinearLayout.LayoutParams(UiKit.Dp(11), UiKit.Dp(11)) { RightMargin = UiKit.Dp(5) });
-            recentLabel.AddView(UiKit.Text(this, topName.StartsWith("S", StringComparison.Ordinal) ? $"最近 {topName}" : $"最近{topName}", 10.5f, Palette.Text3, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            recentLabel.SetPadding(0, UiKit.Dp(12), 0, UiKit.Dp(3));
+            recentLabel.AddView(UiKit.Icon(this, Resource.Drawable.ic_star_filled, 14, Palette.Amber),
+                new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(5) });
+            recentLabel.AddView(UiKit.Text(this, topName.StartsWith("S", StringComparison.Ordinal) ? $"最近 {topName}" : $"最近{topName}", 12.2f, Palette.Text3, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             if (pool.FiveStars.Count > recent.Count)
-                recentLabel.AddView(UiKit.Text(this, $"共 {pool.FiveStars.Count} 条", 9.5f, Palette.Text4, mono: true));
+                recentLabel.AddView(UiKit.Text(this, $"共 {pool.FiveStars.Count} 条", 10.2f, Palette.Text4, mono: true));
             card.AddView(recentLabel);
             foreach (var hit in recent)
             {
                 var hitKind = GachaRecordKind(gameKey, hit.PoolType, hit.ItemType);
                 var hitTone = hitKind == BannerPoolType.Unspecified ? Palette.Text : GachaKindTone(hitKind);
+                // 实际美术放大为主体；UP／歪（非UP）徽标固定在行右上角，与名称同行但不挤占出金时间那一行。
+                var goldWrap = new FrameLayout(this);
                 var goldRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 goldRow.SetGravity(GravityFlags.CenterVertical);
-                goldRow.SetPadding(0, UiKit.Dp(4), 0, 0);
-                var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24,
+                goldRow.SetPadding(UiKit.Dp(6), UiKit.Dp(6), UiKit.Dp(7), UiKit.Dp(6));
+                goldRow.Background = UiKit.RoundRect(Palette.InkAlpha(7), 12, Palette.LineTint(24), 1);
+                const int recentArtDp = 64;
+                var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, recentArtDp,
                     hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind),
                     hitKind == BannerPoolType.Unspecified ? Palette.Amber : hitTone);
                 if (hitArt != null)
-                    goldRow.AddView(hitArt, new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(7) });
+                {
+                    EnableGachaArtworkPreview(hitArt, gameKey, hit.Name, hit.ResourceId, topRank);
+                    goldRow.AddView(hitArt, new LinearLayout.LayoutParams(UiKit.Dp(recentArtDp), UiKit.Dp(recentArtDp)) { RightMargin = UiKit.Dp(9) });
+                }
                 else
-                    goldRow.AddView(UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 14, hitKind == BannerPoolType.Unspecified ? Palette.Amber : hitTone),
-                        new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(6) });
-                var hitName = UiKit.Text(this, string.IsNullOrWhiteSpace(hit.Name) ? "未命名物品" : hit.Name, 12f, hitTone, bold: true);
-                hitName.Ellipsize = TextUtils.TruncateAt.End;
-                goldRow.AddView(hitName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { RightMargin = UiKit.Dp(8) });
+                    goldRow.AddView(UiKit.Icon(this, hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind), 32, hitKind == BannerPoolType.Unspecified ? Palette.Amber : hitTone),
+                        new LinearLayout.LayoutParams(UiKit.Dp(recentArtDp), UiKit.Dp(recentArtDp)) { RightMargin = UiKit.Dp(9), Gravity = GravityFlags.Center });
+                var mid = new LinearLayout(this) { Orientation = Orientation.Vertical };
+                var hitName = UiKit.Text(this, string.IsNullOrWhiteSpace(hit.Name) ? "未命名物品" : hit.Name, 13.8f, hitTone, bold: true);
+                hitName.SetSingleLine(true); hitName.Ellipsize = TextUtils.TruncateAt.End;
+                mid.AddView(hitName, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
                 var hitPityCopy = !sklandRanking
                     ? (hit.IntervalComplete ? $"第 {hit.Pity} 抽" : $"可见 {hit.Pity} 抽")
                     : (hit.IsFree ? "免费抽" : hit.IntervalComplete
                         ? (gameKey == "endfield" ? $"付费间隔 {hit.Pity} 抽" : $"本池间隔 {hit.Pity} 抽")
                         : $"可见 {hit.Pity} 抽");
-                goldRow.AddView(UiKit.Text(this, $"{hitPityCopy} · {ShortGachaTime(hit.Time)}", 10f, sklandRanking && hit.IsFree ? Palette.Info : Palette.Text3, bold: sklandRanking && hit.IsFree, mono: false));
-                card.AddView(goldRow);
+                var hitDetail = UiKit.Text(this, $"{hitPityCopy} · {ShortGachaTime(hit.Time)}", 10.6f, sklandRanking && hit.IsFree ? Palette.Info : Palette.Text3, bold: sklandRanking && hit.IsFree);
+                hitDetail.SetPadding(0, UiKit.Dp(3), 0, 0);
+                mid.AddView(hitDetail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                goldRow.AddView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                goldWrap.AddView(goldRow, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                if (hit.IsFeatured == true || hit.IsFeatured == false)
+                {
+                    var off = hit.IsFeatured == false;
+                    var verdictTone = off ? Palette.Danger : Palette.Success;
+                    var verdictCopy = off ? "歪（非UP）" : "UP";
+                    var verdict = UiKit.Text(this, verdictCopy, 10.5f, verdictTone, bold: true);
+                    verdict.SetPadding(UiKit.Dp(6), UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2));
+                    verdict.Background = UiKit.RoundRect(Palette.Alpha(verdictTone, 0.10f), 999, Palette.Alpha(verdictTone, 0.24f), 1);
+                    // 名称为右侧徽标预留空间；出金抽数/时间仍可使用完整宽度。
+                    hitName.SetPadding(0, 0, UiKit.Dp(76), 0);
+                    goldWrap.AddView(verdict, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { Gravity = GravityFlags.End | GravityFlags.Top, RightMargin = UiKit.Dp(8), TopMargin = UiKit.Dp(16) });
+                }
+                card.AddView(goldWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(5) });
             }
         }
         else if (showTopRecords)
@@ -1129,8 +1303,9 @@ public partial class MainActivity
             card.AddView(none);
         }
         // v3.8.01：六款游戏逐池都提供「全部抽卡记录」展开；不再只让森空岛游戏看到高星明细，也不只显示对应出金。
-        if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(card, pool, gameKey, displaySettings);
-        return card;
+        // 逐抽明细在整张卡片下方全宽展开/折叠，不挤在右侧窄栏里。
+        if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(outer, pool, gameKey, displaySettings);
+        return outer;
     }
 
     private static string GachaRankCopy(string gameKey, int rank)
@@ -1209,7 +1384,11 @@ public partial class MainActivity
             row.ContentDescription = $"{recordName}，{GachaRankCopy(gameKey, record.Rank)}，{GachaDetailTime(record.Time)}" + (record.IsFree && gameKey == "endfield" ? "，免费抽" : string.Empty);
             var artSize = goldBand ? 46 : notable ? 44 : 40;
             var art = TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone);
-            if (art != null) row.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(artSize), UiKit.Dp(artSize)) { RightMargin = UiKit.Dp(10), LeftMargin = UiKit.Dp(3) });
+            if (art != null)
+            {
+                EnableGachaArtworkPreview(art, gameKey, record.Name, record.ResourceId, record.Rank);
+                row.AddView(art, new LinearLayout.LayoutParams(UiKit.Dp(artSize), UiKit.Dp(artSize)) { RightMargin = UiKit.Dp(10), LeftMargin = UiKit.Dp(3) });
+            }
             else
             {
                 var fallback = new FrameLayout(this);

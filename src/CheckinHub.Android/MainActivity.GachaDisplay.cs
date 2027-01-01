@@ -21,9 +21,11 @@ public partial class MainActivity
     {
         if (_gachaDisplaySettings.TryGetValue(gameKey, out var cached)) return cached;
         var defaults = GachaDisplayRules.Defaults(gameKey);
-        var mask = _prefs.GetInt(GachaDisplayPrefKey(gameKey, "rank_mask"), defaults.RankMask);
+        var summary = _gachaService?.LoadLatestSummary(gameKey);
+        var savedMask = _prefs.GetInt(GachaDisplayPrefKey(gameKey, "rank_mask"), defaults.RankMask);
+        // 旧版本曾把方舟的“三星”选项错误给终末地；读取时按当前游戏实际档位与已有记录纠偏，不能保留无效位。
+        var mask = GachaDisplayRules.SanitizeMask(gameKey, savedMask, summary);
         var showFull = _prefs.GetBoolean(GachaDisplayPrefKey(gameKey, "show_full"), defaults.ShowFullRecords);
-        if (mask == 0) mask = defaults.RankMask;
         var settings = new GachaDisplaySettings { ShowFullRecords = showFull, RankMask = mask };
         _gachaDisplaySettings[gameKey] = settings;
         return settings;
@@ -154,7 +156,10 @@ public partial class MainActivity
                 var check = new CheckBoxView(this);
                 check.SetMotion(_motionEnabled);
                 check.SetState((mask & bit) != 0);
-                check.ContentDescription = "显示" + GachaDisplayRules.RankName(gameKey, localRank);
+                // 整行是唯一点击目标：自绘方块不拦截触摸，点方块、星级名或计数都会触发同一个切换，避免“点勾选框没反应”。
+                check.Clickable = false;
+                check.Focusable = false;
+                row.ContentDescription = (check.Checked ? "已勾选，" : "未勾选，") + "显示" + GachaDisplayRules.RankName(gameKey, localRank);
                 void Toggle()
                 {
                     var next = !check.Checked;
@@ -166,7 +171,7 @@ public partial class MainActivity
                     check.SetState(next, false, true);
                     mask = next ? (mask | bit) : (mask & ~bit);
                 }
-                row.Click += (_, _) => Toggle();
+                row.Click += (_, _) => { Toggle(); row.ContentDescription = (check.Checked ? "已勾选，" : "未勾选，") + "显示" + GachaDisplayRules.RankName(gameKey, localRank); };
                 row.AddView(check);
                 var label = UiKit.Text(this, GachaRankBadge(gameKey, localRank), 13f, tone, bold: true);
                 row.AddView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { LeftMargin = UiKit.Dp(4) });

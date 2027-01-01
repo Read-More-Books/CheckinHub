@@ -113,12 +113,12 @@ internal static class Round20GachaArtAndTabsTests
                 Check(GachaOfficialIconCatalog.Find("wuwa", hit.Name, hit.ResourceId) != null, "every top hit resolves to audited art: " + hit.Name);
         });
 
-        run("R28 packaged inventory: 111 unique WuWa ID assets all bundled, old misleading names removed, other three games untouched at 412", () =>
+        run("R28 packaged inventory: all-rarity artwork bundled by stable ID and unique official names", () =>
         {
-            Equal(111, GachaOfficialIconCatalog.WuwaCount, "55 five-star roles + 56 highest-rarity weapon-family assets");
-            Equal(103, GachaOfficialIconCatalog.WuwaNameFallbackCount, "only one-to-one names are legacy fallback keys");
+            Equal(195, GachaOfficialIconCatalog.WuwaCount, "verified WuWa snapshot: 55+12 roles and 56+46+26 weapons across fifth/fourth/third rarity");
+            Equal(187, GachaOfficialIconCatalog.WuwaNameFallbackCount, "only one-to-one names are legacy fallback keys; eight Rover-form entries are ambiguous");
             var ids = GachaOfficialIconCatalog.WuwaAssetIds.ToList();
-            Equal(111, ids.Distinct(StringComparer.Ordinal).Count(), "no duplicate packaged logical IDs");
+            Equal(195, ids.Distinct(StringComparer.Ordinal).Count(), "no duplicate packaged logical IDs");
             foreach (var id in ids)
             {
                 Check(id.StartsWith("wuwa_", StringComparison.Ordinal) && id.Length >= 7 && id[5..].All(char.IsAsciiDigit), "ID-derived asset name: " + id);
@@ -128,19 +128,19 @@ internal static class Round20GachaArtAndTabsTests
                 Check(bytes.Length > 1000 && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F' && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P', "real nonempty WebP asset: " + id);
             }
             var files = Directory.GetFiles(AssetDir(), "*.webp").Select(Path.GetFileNameWithoutExtension).ToList();
-            Equal(1066, files.Count, "complete audited inventory including 539 new Skland entries");
-            Equal(111, files.Count(name => name!.StartsWith("wuwa_", StringComparison.Ordinal) && !name.StartsWith("wuwa_c_", StringComparison.Ordinal) && !name.StartsWith("wuwa_w_", StringComparison.Ordinal)), "WuWa only uses new ID names");
+            Equal(1558, files.Count, "complete audited inventory: 1066 prior entries plus 492 low-rarity assets");
+            Equal(195, files.Count(name => name!.StartsWith("wuwa_", StringComparison.Ordinal) && !name.StartsWith("wuwa_c_", StringComparison.Ordinal) && !name.StartsWith("wuwa_w_", StringComparison.Ordinal)), "WuWa only uses new ID names");
             Equal(0, files.Count(name => name!.StartsWith("wuwa_c_", StringComparison.Ordinal) || name.StartsWith("wuwa_w_", StringComparison.Ordinal)), "mislabeled old WuWa artifacts are no longer packaged");
-            Equal(157, files.Count(name => name!.StartsWith("genshin_", StringComparison.Ordinal)), "Genshin audited inventory unchanged");
-            Equal(151, files.Count(name => name!.StartsWith("hsr_", StringComparison.Ordinal)), "HSR audited inventory unchanged");
-            Equal(104, files.Count(name => name!.StartsWith("zzz_", StringComparison.Ordinal)), "ZZZ audited inventory unchanged");
+            Equal(376, files.Count(name => name!.StartsWith("genshin_", StringComparison.Ordinal)), "Genshin includes 4-star characters and 4/3-star weapons");
+            Equal(273, files.Count(name => name!.StartsWith("hsr_", StringComparison.Ordinal)), "HSR includes 4-star characters and 4/3-star light cones");
+            Equal(171, files.Count(name => name!.StartsWith("zzz_", StringComparison.Ordinal)), "ZZZ includes A-rank agents and A/B-rank W-engines");
             Check(ids.All(id => files.Contains(id)), "every catalogued ID is present in packaged files");
         });
 
         run("R28 pagination wiring: four-game selector owns exactly two primary tabs; reading controls and analysis panels are mutually exclusive", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "private enum GachaInfoTab { Read, Official, Results }", "explicit read/official/results state");
+            Has(gacha, "private enum GachaInfoTab { Read, Results }", "explicit read/official/results state");
             Has(gacha, "private GachaInfoTab _gachaInfoTab = GachaInfoTab.Read;", "first launch starts on reading");
             var builder = Slice(gacha, "private View BuildGachaInfoTabs", "private void BuildGachaPage");
             Has(builder, "AddTab(GachaInfoTab.Read, \"读取记录\", Resource.Drawable.ic_refresh, true);", "read tab label");
@@ -154,7 +154,7 @@ internal static class Round20GachaArtAndTabsTests
             var selector = page.IndexOf("BuildGachaGameSelector()", StringComparison.Ordinal);
             var tabs = page.IndexOf("BuildGachaInfoTabs(rule)", StringComparison.Ordinal);
             var read = page.IndexOf("if (_gachaInfoTab == GachaInfoTab.Read)", StringComparison.Ordinal);
-            var results = page.IndexOf("else if (summary != null && summary.Pools.Count > 0)", StringComparison.Ordinal);
+            var results = page.IndexOf("else if ((summary != null && summary.Pools.Count > 0)", StringComparison.Ordinal);
             Check(selector > 0 && tabs > selector && read > tabs && results > read, "game selector -> tab bar -> exclusive read/results branches");
             var readBody = page[read..results];
             foreach (var onlyRead in new[] { "var importPanel = UiKit.GlassPanel(this);", "AppendGachaLoginMethods(importPanel, rule);", "StartWuwaCloudImport()", "OpenGachaImportFilePicker()", "StartGachaArchiveExport()", "StartWuwaCsvExport()", "if (_gachaFetching)", "BuildGachaImportGuide(rule)" })

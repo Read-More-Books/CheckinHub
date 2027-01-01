@@ -15,7 +15,7 @@ internal static class Round34GachaDisplayTests
             var a = Source("src/CheckinHub.Core/Services/GachaAnalyzer.cs");
             Check(!a.Contains("GachaFeaturedCatalog", StringComparison.Ordinal) && !a.Contains("StandardFiveStars", StringComparison.Ordinal), "no old standard-name heuristic remains in production analyzer");
             Has(g, "var allNewest = pool.Records.AsEnumerable().Reverse().ToList();", "detail rows start from every recorded pull rank, newest first");
-            Has(g, "TryGachaOfficialArt(gameKey, headerName, headerResourceId, 36, GachaKindIcon(kind), tone)", "pool header prefers official UP art and otherwise representative/record/category fallback");
+            Has(g, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone)", "pool header prefers official UP art and otherwise representative/record/category fallback");
             Has(g, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone)", "each detailed record uses stable-id official artwork with async fallback");
             Has(g, "_gachaExpandedRecords.Add(stateKey)", "pool detail expand state is wired");
             Has(g, "_gachaExpandedRecords.Remove(stateKey)", "pool detail collapse state is wired");
