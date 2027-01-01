@@ -159,8 +159,8 @@ internal static class Round13IconSystemTests
             foreach (var token in new[] { "1.5 → 2.0", "2.0 → 2.1", "2.0 → 2.0.01", "2.0.01 → 2.0.02", "主版本提升时次版本、修订号清零", "固定 `+1`", "不改写已经发布的版本号和 tag", "只做小修补或纯视觉微调时**不要**用这一档" })
                 Contains(policy, token, "policy records " + token);
             var csproj = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Android", "CheckinHub.Android.csproj"));
-            Contains(csproj, "<ApplicationVersion>58</ApplicationVersion>", "v3.7.06 monotonic code = previous published 54 + 1");
-            Contains(csproj, "<ApplicationDisplayVersion>3.7.09</ApplicationDisplayVersion>", "v3.7.06 revision for complete official Endfield character art");
+            Contains(csproj, "<ApplicationVersion>59</ApplicationVersion>", "v3.7.06 monotonic code = previous published 54 + 1");
+            Contains(csproj, "<ApplicationDisplayVersion>3.7.10</ApplicationDisplayVersion>", "v3.7.06 revision for complete official Endfield character art");
             Contains(policy, "v1.5 → **v2.0（+1）**", "the current release records why it takes the major band");
             Contains(policy, "Android 全部 **47** 枚自绘语义图标", "decision grounded in this delivery's scope");
             Contains(policy, "v2.0.01 → **v3.0（+1）**", "the new major release records why it takes the major band");

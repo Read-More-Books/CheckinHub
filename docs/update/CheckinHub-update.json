@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.7.09",
-  "tag": "v3.7.09",
-  "versionCode": 58,
-  "title": "CheckinHub v3.7.09 · 方舟抽卡明细改为五星／四星",
-  "notes": "小改／修订 +0.01：v3.7.08 → v3.7.09，versionCode 57→58。明日方舟抽卡明细改为五星／四星（六星仍在上方最近六星及统计中）；终末地保持五星／六星。273 项离线回归通过，Release 0 errors／140 条既有警告；本版未修复图标缺失、捕获明光、逐池垫抽及多池根因。",
-  "apk": "CheckinHub-3.7.09.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.09/CheckinHub-3.7.09.apk",
-  "size": 31534514,
-  "sha256": "b428f2bde7af1e8d4b8b11b2d924dfe80558b9395fa07316ffc7afecaafbdfe3",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.09/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.09"
+  "version": "3.7.10",
+  "tag": "v3.7.10",
+  "versionCode": 59,
+  "title": "CheckinHub v3.7.10 · 抽卡图标名称回退与四星显示修复",
+  "notes": "小改／修订 +0.01：v3.7.09 → v3.7.10，versionCode 58→59。修复方舟与终末地抽卡明细图标名称回退：按官方元数据为方舟441个干员名、终末地102个角色／武器名建立唯一别名，稳定ID优先，旧存档缺ID时名称唯一匹配亦可显示随包真实官方图；重名不猜。方舟四星记录标签修正为四星，不再写成五星。273项离线回归通过，Release 0 errors／140条既有警告；未在真机或模拟器实测本版。",
+  "apk": "CheckinHub-3.7.10.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.10/CheckinHub-3.7.10.apk",
+  "size": 31546802,
+  "sha256": "21de121ac88f00453e0e1881af3b5af04f7069372471d11214db7fcbeb8b620d",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.7.10/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.7.10"
 }

@@ -717,7 +717,7 @@ public static class GachaOfficialIconCatalog
     /// <summary>Android 资产相对路径；没有精确图鉴项时返回 null。</summary>
     public static string? AssetPath(string gameKey, string? itemName, string? resourceId = null)
     {
-        var id = Find(gameKey, itemName, resourceId) ?? SklandGachaArtCatalog.Find(gameKey, resourceId);
+        var id = Find(gameKey, itemName, resourceId) ?? SklandGachaArtCatalog.Find(gameKey, resourceId) ?? SklandGachaArtCatalog.Find(gameKey, itemName);
         return id == null ? null : "gacha-items/" + id + ".webp";
     }
 

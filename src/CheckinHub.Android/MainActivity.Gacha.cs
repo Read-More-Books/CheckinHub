@@ -1049,7 +1049,8 @@ public partial class MainActivity
             row.AddView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             var right = new LinearLayout(this) { Orientation = Orientation.Vertical };
             right.SetGravity(GravityFlags.End);
-            var rank = UiKit.Text(this, record.Rank == 6 ? "六星 ★★★★★★" : "五星 ★★★★★", 10.2f, rankTone, bold: true);
+            var rankCopy = record.Rank == 6 ? "六星 ★★★★★★" : record.Rank == 5 ? "五星 ★★★★★" : $"{record.Rank}星 ★★★★";
+            var rank = UiKit.Text(this, rankCopy, 10.2f, rankTone, bold: true);
             rank.Gravity = GravityFlags.End; right.AddView(rank);
             if (record.IsFree && gameKey == "endfield")
             {
