@@ -88,6 +88,7 @@ public partial class MainActivity : Activity
     private bool _launchCollapseSecondarySections = true;
     private bool _showUnopenedActivities = ProgressVisibility.DefaultShowUnopened;
     private AppPage _page = AppPage.Overview;
+    private long _lastHomeBackAt;
     private string _dataDirectory = string.Empty;
 
     private bool _validating;
@@ -199,6 +200,8 @@ public partial class MainActivity : Activity
         _dataDirectory = Path.Combine(FilesDir!.AbsolutePath, "data");
         InitializeLocalBackgroundPath();
         _store = new ProfileStore(_dataDirectory, new AndroidSecretProtector());
+        // 结构化读取诊断：默认关闭；开启后 HttpUtil 的脱敏摘要与抽卡判定分支只写入本机 data/diagnostics。
+        StructuredDiagnosticsHost.Init(_dataDirectory, _prefs.GetBoolean(StructuredDiagnosticsHost.PrefKey, false));
 
         // S0/S1 启动帧：先铺底显示品牌首屏，再在后台读取本地数据（S2 骨架按需出现）。
         // v1.5: 窗口层不接收内容区 inset；业务根 _root 仍按系统栏/输入法加 padding。
@@ -480,6 +483,7 @@ public partial class MainActivity : Activity
         if (page == AppPage.Gacha && _page != AppPage.Gacha)
             _gachaInfoTab = GachaDefaultInfoTab(_gachaGame);
         _page = page;
+        _lastHomeBackAt = 0;
         _resultFilter = ResultFilter.All;
         if (page != AppPage.Gacha)
         {
@@ -951,8 +955,25 @@ public partial class MainActivity : Activity
             return;
         }
 
-        base.OnBackPressed();
+        // 抖音式返回：任意非首页页面先回首页（不退出应用）；首页第一次返回只提示，2 秒内再返回才交给系统退出。
+        if (_page != AppPage.Overview)
+        {
+            _lastHomeBackAt = 0;
+            SelectPage(AppPage.Overview);
+            return;
+        }
+
+        var now = System.Environment.TickCount64;
+        if (now - _lastHomeBackAt is > 0 and <= 2000)
+        {
+            _lastHomeBackAt = 0;
+            base.OnBackPressed();
+            return;
+        }
+        _lastHomeBackAt = now;
+        ShowToast("再按一次返回键退出应用");
     }
+
 
     private void PersistPrefs()
     {

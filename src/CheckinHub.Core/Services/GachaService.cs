@@ -1,3 +1,4 @@
+using CheckinHub.Core.Diagnostics;
 using CheckinHub.Core.Models;
 
 namespace CheckinHub.Core.Services;
@@ -7,15 +8,20 @@ public sealed class GachaService
     private readonly GachaRecordStore _store;
     private readonly GachaClient _client;
     private readonly SklandGachaClient _skland;
+    private readonly StructuredDiagnostics? _diagnostics;
 
-    public GachaService(GachaRecordStore store, GachaClient? client = null, SklandGachaClient? skland = null)
+    public GachaService(GachaRecordStore store, GachaClient? client = null, SklandGachaClient? skland = null, StructuredDiagnostics? diagnostics = null)
     {
         _store = store;
+        _diagnostics = diagnostics ?? StructuredDiagnostics.Current;
         _client = client ?? new GachaClient();
-        _skland = skland ?? new SklandGachaClient();
+        _skland = skland ?? new SklandGachaClient(diagnostics: _diagnostics);
     }
 
     public GachaRecordStore Store => _store;
+
+    /// <summary>本服务写入的结构化诊断（未配置或关闭时为 null/Enabled=false）。</summary>
+    public StructuredDiagnostics? Diagnostics => _diagnostics;
 
     public async Task<GachaFetchResult> FetchAndUpdateAsync(
         string gameKey, string linkInput, CancellationToken cancellationToken, IProgress<string>? progress = null)
@@ -35,6 +41,20 @@ public sealed class GachaService
     /// 登录 token 只在派生短期角色 token 时使用；派生值仅驻留内存。只有所有分类/渠道成功才合并落盘，失败不改动既有档案。
     /// </summary>
     public async Task<GachaFetchResult> FetchSklandAsync(string gameKey, AccountRecord account, RoleInfo role, CancellationToken cancellationToken = default, IProgress<string>? progress = null)
+    {
+        var diagnostics = _diagnostics;
+        diagnostics?.BeginRun(gameKey);
+        try
+        {
+            return await FetchSklandCoreAsync(gameKey, account, role, cancellationToken, progress).ConfigureAwait(false);
+        }
+        finally
+        {
+            diagnostics?.EndRun();
+        }
+    }
+
+    private async Task<GachaFetchResult> FetchSklandCoreAsync(string gameKey, AccountRecord account, RoleInfo role, CancellationToken cancellationToken, IProgress<string>? progress)
     {
         var rule = GachaGameCatalog.Get(gameKey);
         if (rule == null || rule.AuthKind != "skland")
@@ -80,6 +100,7 @@ public sealed class GachaService
         _store.Save(stored);
         var added = Math.Max(0, stored.Records.Count - before);
         var summary = GachaAnalyzer.BuildSummary(gameKey, stored);
+        EmitVerdictDiagnostics(gameKey, stored, summary);
         return new GachaFetchResult
         {
             State = GachaFetchState.Ok,
@@ -99,6 +120,21 @@ public sealed class GachaService
     /// </summary>
     public async Task<GachaFetchResult> FetchWithLinkAsync(
         string gameKey, GachaLinkInfo link, CancellationToken cancellationToken, IProgress<string>? progress = null)
+    {
+        var diagnostics = _diagnostics;
+        diagnostics?.BeginRun(gameKey);
+        try
+        {
+            return await FetchWithLinkCoreAsync(gameKey, link, cancellationToken, progress).ConfigureAwait(false);
+        }
+        finally
+        {
+            diagnostics?.EndRun();
+        }
+    }
+
+    private async Task<GachaFetchResult> FetchWithLinkCoreAsync(
+        string gameKey, GachaLinkInfo link, CancellationToken cancellationToken, IProgress<string>? progress)
     {
         var rule = GachaGameCatalog.Get(gameKey);
         if (rule == null)
@@ -160,6 +196,7 @@ public sealed class GachaService
             {
                 zeroResult.TotalCount = existingLatest.Records.Count;
                 zeroResult.Summary = GachaAnalyzer.BuildSummary(gameKey, existingLatest);
+                EmitVerdictDiagnostics(gameKey, existingLatest, zeroResult.Summary);
                 zeroResult.Message = $"读取完成：新增 0 条，共 {existingLatest.Records.Count} 条";
             }
             return zeroResult;
@@ -183,6 +220,7 @@ public sealed class GachaService
 
         var added = Math.Max(0, stored.Records.Count - before);
         var summary = GachaAnalyzer.BuildSummary(gameKey, stored);
+        EmitVerdictDiagnostics(gameKey, stored, summary);
         var result = new GachaFetchResult
         {
             State = outcome.State,
@@ -476,7 +514,56 @@ public sealed class GachaService
             return value;
         return 0;
     }
+
+    /// <summary>把逐条最高稀有度命中的判定分支写入结构化诊断（仅脱敏的卡池/物品官方 ID 与分支，不含 UID、名称外的账号信息或凭据）。</summary>
+    private void EmitVerdictDiagnostics(string gameKey, GachaStoredData stored, GachaSummary summary)
+    {
+        if (_diagnostics == null || !_diagnostics.Enabled || stored == null || summary == null) return;
+        try
+        {
+            var list = new List<DiagnosticEntry>();
+            var verdicts = GachaAnalyzer.ExplainVerdicts(gameKey, stored);
+            foreach (var v in verdicts)
+            {
+                list.Add(new DiagnosticEntry
+                {
+                    Kind = "verdict",
+                    Game = gameKey,
+                    Interface = "gacha.verdict",
+                    PoolId = ApiTraceRedactor.SanitizeIdentifier(v.PoolType, 48),
+                    PoolName = NullIfEmpty(ApiTraceRedactor.SanitizeDisplay(v.PoolName, 40)),
+                    ResourceId = ApiTraceRedactor.SanitizeIdentifier(v.ResourceId, 48),
+                    ItemName = NullIfEmpty(ApiTraceRedactor.SanitizeDisplay(v.Name, 40)),
+                    ItemTime = NullIfEmpty(ApiTraceRedactor.SanitizeDisplay(v.Time, 24)),
+                    Branch = v.Branch,
+                    Note = v.IsFeatured == true ? "featured=true" : v.IsFeatured == false ? "featured=false" : "featured=unknown",
+                });
+            }
+            list.Add(new DiagnosticEntry
+            {
+                Kind = "verdict",
+                Game = gameKey,
+                Interface = "gacha.verdict.summary",
+                Branch = "verdict_inventory_summary",
+                Note = "tops=" + verdicts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                       + ";up=" + summary.UpCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                       + ";off=" + summary.OffBannerCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                       + ";unknown=" + summary.VerdictUnknownCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                       + ";pools=" + summary.Pools.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                       + ";records=" + stored.Records.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            });
+            _diagnostics.AddRange(list);
+        }
+        catch
+        {
+            // 诊断失败不影响同步结果
+        }
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }
+
+
 
 public sealed class GachaImportOutcome
 {

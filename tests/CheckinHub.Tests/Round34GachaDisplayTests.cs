@@ -14,9 +14,9 @@ internal static class Round34GachaDisplayTests
             var c = Source("src/CheckinHub.Android/MainActivity.GachaCategories.cs");
             var a = Source("src/CheckinHub.Core/Services/GachaAnalyzer.cs");
             Check(!a.Contains("GachaFeaturedCatalog", StringComparison.Ordinal) && !a.Contains("StandardFiveStars", StringComparison.Ordinal), "no old standard-name heuristic remains in production analyzer");
-            Has(g, "pool.Records.Where(r => r.Rank is 5 or 6)", "detail rows only include real five and six star ranks");
-            Has(g, "TryGachaOfficialArt(gameKey, representative.Name, representative.ResourceId, 36)", "pool header uses representative official artwork");
-            Has(g, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize)", "each displayed five/six record uses stable-id official artwork");
+            Has(g, "var ordered = pool.Records.AsEnumerable().Reverse().ToList();", "detail rows now include every recorded pull rank, newest first");
+            Has(g, "TryGachaOfficialArt(gameKey, headerName, headerResourceId, 36, GachaKindIcon(kind), tone)", "pool header prefers official UP art and otherwise representative/record/category fallback");
+            Has(g, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), tone)", "each detailed record uses stable-id official artwork with async fallback");
             Has(g, "_gachaExpandedRecords.Add(stateKey)", "pool detail expand state is wired");
             Has(g, "_gachaExpandedRecords.Remove(stateKey)", "pool detail collapse state is wired");
             Has(c, "_gachaCollapsedCategories.Add(categoryKey)", "category expand state is wired");

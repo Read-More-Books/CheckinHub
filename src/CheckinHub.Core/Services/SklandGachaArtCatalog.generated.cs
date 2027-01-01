@@ -1103,19 +1103,25 @@ public static class SklandGachaArtCatalog
     };
     public static int ArknightsCount => ArknightsById.Count;
     public static int EndfieldCount => EndfieldById.Count;
+    /// <summary>按官方资源 ID 查找；只做精确 ID 匹配，不回退名称（ID 类型与显示名不同，混用会永远查不到）。</summary>
     public static string? Find(string gameKey, string? resourceId)
     {
         var rid = (resourceId ?? string.Empty).Trim();
         var game = (gameKey ?? string.Empty).Trim().ToLowerInvariant();
-        if (rid.Length == 0) {
-            if (game != "arknights" && game != "endfield") return null;
-            var byName = GachaOfficialIconCatalog.NormalizeName(resourceId ?? string.Empty);
-            if (byName.Length == 0) return null;
-            if (game == "arknights") return ArknightsByName.TryGetValue(byName, out var an) ? an : null;
-            return EndfieldByName.TryGetValue(byName, out var en) ? en : null;
-        }
+        if (rid.Length == 0) return null;
         if (game == "arknights") return ArknightsById.TryGetValue(rid, out var a) ? a : null;
         if (game == "endfield") return EndfieldById.TryGetValue(rid, out var e) ? e : null;
         return null;
+    }
+
+    /// <summary>按官方中文显示名查找唯一回退图（NFKC、去空白、统一中点）；旧记录缺 ID 时使用。</summary>
+    public static string? FindByName(string gameKey, string? itemName)
+    {
+        var game = (gameKey ?? string.Empty).Trim().ToLowerInvariant();
+        if (game != "arknights" && game != "endfield") return null;
+        var byName = GachaOfficialIconCatalog.NormalizeName(itemName ?? string.Empty);
+        if (byName.Length == 0) return null;
+        if (game == "arknights") return ArknightsByName.TryGetValue(byName, out var an) ? an : null;
+        return EndfieldByName.TryGetValue(byName, out var en) ? en : null;
     }
 }

@@ -1,44 +1,150 @@
 using Android.Content;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.Views;
 
 namespace CheckinHub.Android.Ui;
 
-/// <summary>抽卡记录物品的官方美术：从 APK 内置资产同步解码，内存 LRU 上限 64 张；缺失时调用方回退通用符号。</summary>
+/// <summary>
+/// 抽卡记录物品的官方美术：资产随 APK 离线打包。
+/// 命中内存缓存时同步首帧；未命中时在后台线程解码（最多 4 个并发）并立即绘制类别占位图标，解码完成后只重绘本视图，
+/// 不阻塞列表渲染。缺失资产或解码失败时保留占位图标，由调用方/本视图共同保证不出现空白。
+/// </summary>
 public sealed class OfficialItemIconView : View
 {
-    private const int MaxEntries = 64;
+    private const int MaxEntries = 192;
+    private const int MaxParallelDecodes = 4;
     private static readonly object Sync = new();
     private static readonly Dictionary<string, Bitmap> Cache = new(StringComparer.Ordinal);
     private static readonly LinkedList<string> Lru = new();
+    private static readonly Dictionary<string, Task<Bitmap?>> Inflight = new(StringComparer.Ordinal);
+    private static readonly SemaphoreSlim DecodeGate = new(MaxParallelDecodes, MaxParallelDecodes);
+
     private readonly Paint _paint = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
     private readonly Paint _border = new(PaintFlags.AntiAlias) { Color = Color.Argb(56, 255, 255, 255) };
+    private readonly Paint _fallbackBackground = new(PaintFlags.AntiAlias);
+    private readonly Paint _fallbackBorder = new(PaintFlags.AntiAlias);
+    private readonly Drawable? _fallbackIcon;
+    private readonly Color _fallbackTint;
     private readonly global::Android.Graphics.Path _clip = new();
     private readonly RectF _rect = new();
-    private readonly Bitmap? _bitmap;
+    private volatile Bitmap? _bitmap;
 
-    /// <summary>只有真实解码成功才为 true；调用方据此选择官方图标或通用类别符号。</summary>
+    /// <summary>当前是否已有可绘制的官方位图（缓存命中或后台解码完成）。</summary>
     public bool HasBitmap => _bitmap != null;
 
-    public OfficialItemIconView(Context context, string assetPath, float sizeDp) : base(context)
+    public OfficialItemIconView(Context context, string assetPath, float sizeDp, int fallbackIconRes = 0, Color? fallbackTint = null) : base(context)
     {
         LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(sizeDp), UiKit.Dp(sizeDp));
         _border.StrokeWidth = Math.Max(1f, UiKit.Dpf(1f));
-        _bitmap = Load(context, assetPath);
-        if (_bitmap == null) Visibility = ViewStates.Gone;
+        _fallbackBorder.StrokeWidth = Math.Max(1f, UiKit.Dpf(1f));
+        _fallbackTint = fallbackTint ?? Color.Argb(255, 238, 232, 220);
+        _fallbackBackground.Color = Color.Argb(31, _fallbackTint.R, _fallbackTint.G, _fallbackTint.B);
+        _fallbackBorder.Color = Color.Argb(61, _fallbackTint.R, _fallbackTint.G, _fallbackTint.B);
+        if (fallbackIconRes != 0)
+        {
+            try
+            {
+                _fallbackIcon = context.GetDrawable(fallbackIconRes);
+                _fallbackIcon?.SetColorFilter(new PorterDuffColorFilter(_fallbackTint, PorterDuff.Mode.SrcIn!));
+            }
+            catch
+            {
+                _fallbackIcon = null;
+            }
+        }
+        var cached = TryGetCached(assetPath);
+        if (cached != null)
+        {
+            _bitmap = cached;
+            return;
+        }
+        // 关键：构造期间不做任何 AssetManager.Open / BitmapFactory.Decode 同步 IO。
+        BeginLoad(context, assetPath);
     }
 
-    private static Bitmap? Load(Context context, string assetPath)
+    private async void BeginLoad(Context context, string assetPath)
+    {
+        try
+        {
+            var loaded = await LoadAsync(context, assetPath).ConfigureAwait(true);
+            if (loaded == null) return;
+            Post(() =>
+            {
+                if (loaded.IsRecycled) return;
+                _bitmap = loaded;
+                Invalidate();
+            });
+        }
+        catch
+        {
+            // 单个资产失败保持占位图标，不影响列表和其它记录。
+        }
+    }
+
+    private static Bitmap? TryGetCached(string key)
+    {
+        lock (Sync)
+        {
+            if (!Cache.TryGetValue(key, out var cached)) return null;
+            if (cached.IsRecycled)
+            {
+                Cache.Remove(key);
+                Lru.Remove(key);
+                return null;
+            }
+            TouchLocked(key);
+            return cached;
+        }
+    }
+
+    private static Task<Bitmap?> LoadAsync(Context context, string assetPath)
     {
         lock (Sync)
         {
             if (Cache.TryGetValue(assetPath, out var cached))
             {
-                if (cached.IsRecycled) { Cache.Remove(assetPath); Lru.Remove(assetPath); }
-                else { TouchLocked(assetPath); return cached; }
+                if (!cached.IsRecycled)
+                {
+                    TouchLocked(assetPath);
+                    return Task.FromResult<Bitmap?>(cached);
+                }
+                Cache.Remove(assetPath);
+                Lru.Remove(assetPath);
             }
+            if (Inflight.TryGetValue(assetPath, out var running)) return running;
+            var appContext = context.ApplicationContext ?? context;
+            var task = Task.Run(() => DecodeGated(appContext, assetPath));
+            Inflight[assetPath] = task;
+            _ = task.ContinueWith(_ =>
+            {
+                lock (Sync) { Inflight.Remove(assetPath); }
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return task;
         }
+    }
 
+    private static Bitmap? DecodeGated(Context context, string assetPath)
+    {
+        var entered = false;
+        try
+        {
+            DecodeGate.Wait();
+            entered = true;
+            return Decode(context, assetPath);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (entered) DecodeGate.Release();
+        }
+    }
+
+    private static Bitmap? Decode(Context context, string assetPath)
+    {
         try
         {
             using var stream = context.Assets?.Open(assetPath);
@@ -47,7 +153,12 @@ public sealed class OfficialItemIconView : View
             if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
             lock (Sync)
             {
-                if (Cache.TryGetValue(assetPath, out var race)) { decoded.Recycle(); return race; }
+                if (Cache.TryGetValue(assetPath, out var race))
+                {
+                    if (!race.IsRecycled) { decoded.Recycle(); return race; }
+                    Cache.Remove(assetPath);
+                    Lru.Remove(assetPath);
+                }
                 Cache[assetPath] = decoded;
                 Lru.AddLast(assetPath);
                 while (Lru.First != null && Cache.Count > MaxEntries)
@@ -78,14 +189,29 @@ public sealed class OfficialItemIconView : View
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
-        var bitmap = _bitmap;
-        if (bitmap == null) return;
         var size = Math.Min(Width, Height);
+        if (size <= 0) return;
         var left = (Width - size) / 2f;
         var top = (Height - size) / 2f;
         var inset = size * 2f / 64f;
         var radius = size * 14f / 64f;
         _rect.Set(left + inset, top + inset, left + size - inset, top + size - inset);
+        var bitmap = _bitmap;
+        if (bitmap == null || bitmap.IsRecycled)
+        {
+            // 未命中缓存时首帧即为类别占位符，避免空白；后台解码完成后替换为官方图。
+            canvas.DrawRoundRect(_rect, radius, radius, _fallbackBackground);
+            if (_fallbackIcon != null)
+            {
+                var iconSize = size * 0.5f;
+                var iconLeft = (Width - iconSize) / 2f;
+                var iconTop = (Height - iconSize) / 2f;
+                _fallbackIcon.SetBounds((int)iconLeft, (int)iconTop, (int)(iconLeft + iconSize), (int)(iconTop + iconSize));
+                _fallbackIcon.Draw(canvas);
+            }
+            canvas.DrawRoundRect(_rect, radius, radius, _fallbackBorder);
+            return;
+        }
         _clip.Reset();
         _clip.AddRoundRect(_rect, radius, radius, global::Android.Graphics.Path.Direction.Cw!);
         canvas.Save();

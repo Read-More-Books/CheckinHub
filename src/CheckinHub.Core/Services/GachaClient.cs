@@ -443,18 +443,28 @@ public sealed class GachaClient
             ["Origin"] = "https://aki-gm-resources.aki-game.com",
             ["Referer"] = "https://aki-gm-resources.aki-game.com/aki/gacha/index.html",
         };
-        // 对照官方 gacha 1.0.0 公开前端：按卡池调用 /gacha/record/query，
-        // 一次返回该池全部可见记录，页面自己切片，所以不发未获证实的 page/size。
-        // 每个池之间留间隔；没有拿到干净的完整一轮时绝不标 Complete。
-        for (var i = 0; i < rule.Pools.Count; i++)
+        // 对照官方 gacha 页面与公开可用的开源实现：
+        //   · POST /gacha/record/query 的查询串和 JSON body 使用同一组接口参数（playerId/serverId/recordId/cardPoolId/cardPoolType/languageCode）；
+        //   · 一次返回该池全部可见记录，页面自己切片，所以不发未获证实的 page/size。
+        // 先前只发 body、不带查询串，网关/接口对首轮请求返回 403；补齐查询串后首轮即为官方页面同构请求。
+        // 1–13 是已核验类型；14–20 只做可选探测，探测失败不影响已成功读取的已知池，避免新池有记录却永远读不到。
+        var targets = rule.Pools.Select(p => (PoolType: p.PoolType, Label: p.Label, Known: true)).ToList();
+        for (var probe = 14; probe <= 20; probe++)
+        {
+            var codeText = probe.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            targets.Add((codeText, $"探测新池类型 {codeText}", false));
+        }
+        for (var i = 0; i < targets.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var pool = rule.Pools[i];
-            progress?.Report($"正在拉取记录 · {pool.Label}（{i + 1}/{rule.Pools.Count}）");
-            var body = WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg);
-            var (response, networkError, statusCode) = await PostOnceAsync(url, body, headers, ct).ConfigureAwait(false);
+            var target = targets[i];
+            progress?.Report($"正在拉取记录 · {target.Label}（{i + 1}/{targets.Count}）");
+            var body = WuwaGachaProtocol.BuildQueryJson(link, target.PoolType, cfg);
+            var requestUrl = url + "?" + WuwaGachaProtocol.BuildQueryString(link, target.PoolType, cfg);
+            var (response, networkError, statusCode) = await PostOnceAsync(requestUrl, body, headers, ct).ConfigureAwait(false);
             if (response == null)
             {
+                if (!target.Known) break; // 可选新池探测失败/无数据：保留已成功读取的已知池
                 if (statusCode is 403 or 429)
                 {
                     return new GachaClientResult
@@ -462,7 +472,7 @@ public sealed class GachaClient
                         State = GachaFetchState.RateLimited,
                         Records = result.Records,
                         Message = statusCode == 403
-                            ? "官方记录接口返回 HTTP 403（拒绝访问）：可能是刚登录后短时间读取多个卡池过快，或临时读取授权已失效。请等待几分钟，再从官方页面打开一次「唤取记录」。"
+                            ? "官方记录接口返回 HTTP 403（拒绝访问）：请稍后重新从官方页面打开一次「唤取记录」再试。"
                             : "官方记录接口返回 HTTP 429（请求过多），请稍后再试。",
                     };
                 }
@@ -478,6 +488,7 @@ public sealed class GachaClient
             var message = response.Message;
             if (!WuwaGachaProtocol.IsSuccess(code, message))
             {
+                if (!target.Known) break; // 未收录的新类型不被识别：视作没有该类型记录
                 var rateLimited = code is 403 or 429 || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("限流", StringComparison.Ordinal) || message.Contains("frequent", StringComparison.OrdinalIgnoreCase) || message.Contains("too many", StringComparison.OrdinalIgnoreCase);
                 // 限流优先于「首池即过期」的启发式：HTTP 200 里的 429/频繁 不能误导用户重新登录。
                 var expired = !rateLimited && (i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase));
@@ -491,6 +502,7 @@ public sealed class GachaClient
 
             if (response.Json?["data"] is not JsonArray rows)
             {
+                if (!target.Known) break;
                 return new GachaClientResult
                 {
                     State = GachaFetchState.Error,
@@ -498,8 +510,8 @@ public sealed class GachaClient
                     Message = "官方记录接口返回了无法识别的数据，请稍后再试",
                 };
             }
-            result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, pool.PoolType, link.PlayerId));
-            if (i + 1 < rule.Pools.Count && cfg.PoolSpacingMs > 0)
+            result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, target.PoolType, link.PlayerId));
+            if (i + 1 < targets.Count && cfg.PoolSpacingMs > 0)
                 await Task.Delay(cfg.PoolSpacingMs, ct).ConfigureAwait(false);
         }
 

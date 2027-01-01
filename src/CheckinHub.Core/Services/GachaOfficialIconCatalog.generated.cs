@@ -717,8 +717,13 @@ public static class GachaOfficialIconCatalog
     /// <summary>Android 资产相对路径；没有精确图鉴项时返回 null。</summary>
     public static string? AssetPath(string gameKey, string? itemName, string? resourceId = null)
     {
-        var id = Find(gameKey, itemName, resourceId) ?? SklandGachaArtCatalog.Find(gameKey, resourceId) ?? SklandGachaArtCatalog.Find(gameKey, itemName);
-        return id == null ? null : "gacha-items/" + id + ".webp";
+        var id = Find(gameKey, itemName, resourceId)
+                 ?? SklandGachaArtCatalog.Find(gameKey, resourceId)
+                 ?? SklandGachaArtCatalog.FindByName(gameKey, itemName);
+        if (id == null) return null;
+        // 森空岛目录值已含 .webp 扩展名；旧四游戏值是逻辑 ID。统一成单一资产相对路径，绝不拼出 .webp.webp。
+        var file = id.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? id : id + ".webp";
+        return "gacha-items/" + file;
     }
 
     /// <summary>鸣潮已核验五星资源总数（仅用于离线完整性回归，不含界面逻辑）。</summary>

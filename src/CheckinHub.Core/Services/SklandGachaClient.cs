@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CheckinHub.Core.Diagnostics;
 using CheckinHub.Core.Models;
 using CheckinHub.Core.Net;
 
@@ -48,11 +49,13 @@ public sealed class SklandGachaClient
 
     private readonly ISklandGachaTransport _transport;
     private readonly TimeSpan _pacing;
+    private readonly StructuredDiagnostics? _diagnostics;
 
-    public SklandGachaClient(ISklandGachaTransport? transport = null, TimeSpan? pacing = null)
+    public SklandGachaClient(ISklandGachaTransport? transport = null, TimeSpan? pacing = null, StructuredDiagnostics? diagnostics = null)
     {
         _transport = transport ?? new HttpSklandGachaTransport();
         _pacing = pacing ?? TimeSpan.FromMilliseconds(220);
+        _diagnostics = diagnostics;
     }
 
     public async Task<SklandGachaBatch> FetchArknightsAsync(string hgToken, string roleUid, CancellationToken cancellationToken, IProgress<string>? progress = null)
@@ -77,6 +80,16 @@ public sealed class SklandGachaClient
             };
             var catResponse = await SendOkAsync(HttpMethod.Get, ArkBase + "/user/api/inquiry/gacha/cate?uid=" + Uri.EscapeDataString(roleUid), headers, null, "明日方舟寻访分类", cancellationToken).ConfigureAwait(false);
             var categories = SklandGachaParser.ParseArknightsCategories(catResponse.Json);
+            // 脱敏分类诊断：只记官方分类 id/展示名与数量，用来确认真实账号到底返回了几个分类。
+            _diagnostics?.Add(new DiagnosticEntry
+            {
+                Kind = "gacha", Game = "arknights", Interface = "gacha.ark.categories",
+                Items = categories.Count,
+                Branch = categories.Count > 0 ? "ark_categories_parsed" : "ark_categories_empty",
+                Note = categories.Count > 0
+                    ? Truncate(string.Join("|", categories.Select(c => ApiTraceRedactor.SanitizeIdentifier(c.Id, 40) + "=" + ApiTraceRedactor.SanitizeDisplay(c.Name, 24))), 400)
+                    : null,
+            });
             if (categories.Count == 0)
                 return Fail(GachaFetchState.Empty, "官方暂未返回可查询的寻访分类：可能当前没有寻访记录，或登录态不包含该角色的官网查询权限。");
 
@@ -99,6 +112,17 @@ public sealed class SklandGachaClient
                     var response = await SendOkAsync(HttpMethod.Get, url, headers, null, $"明日方舟寻访记录（{category.Name}，第 {pageNo + 1} 页）", cancellationToken).ConfigureAwait(false);
                     pagesFetched++;
                     var page = SklandGachaParser.ParseArknightsHistory(response.Json, category.Id, category.Name, ci + 1);
+                    _diagnostics?.Add(new DiagnosticEntry
+                    {
+                        Kind = "gacha", Game = "arknights", Interface = "gacha.ark.history",
+                        Category = ApiTraceRedactor.SanitizeIdentifier(category.Id, 48),
+                        Items = page.Records.Count,
+                        HasMore = page.HasMore,
+                        Cursor = "gachaTs=" + ApiTraceRedactor.SanitizeIdentifier(page.RawLastTimestamp, 24) + ";pos=" + page.RawLastPosition.ToString(CultureInfo.InvariantCulture),
+                        PoolId = Truncate(string.Join(",", page.Records.Select(r => ApiTraceRedactor.SanitizeIdentifier(r.PoolType, 48)).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(16)), 300),
+                        Branch = "ark_history_page_parsed",
+                        Note = "page=" + (pageNo + 1).ToString(CultureInfo.InvariantCulture),
+                    });
                     foreach (var record in page.Records) records[record.Id] = record;
                     if (!page.HasMore) break;
                     if (string.IsNullOrWhiteSpace(page.RawLastTimestamp) || page.Records.Count == 0 && page.RawLastTimestamp.Length == 0)
@@ -127,14 +151,17 @@ public sealed class SklandGachaClient
         }
         catch (SklandGachaParser.ProtocolException ex)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "arknights", Interface = "gacha.ark.read", Branch = "ark_protocol_error", Message = ApiTraceRedactor.SanitizeMessage(ex.Message, 160), Note = "state=" + ex.State });
             return Fail(ex.State, ex.Message);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "arknights", Interface = "gacha.ark.read", Branch = "ark_network_error", ErrorType = ex.GetType().Name });
             return Fail(GachaFetchState.NetworkError, "读取失败：无法连接官方记录服务或请求超时，请检查网络后重试；原有本机记录未改动。");
         }
         catch (Exception)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "arknights", Interface = "gacha.ark.read", Branch = "ark_unexpected_error" });
             return Fail(GachaFetchState.Error, "读取失败：官方返回了无法处理的响应，请稍后重试；原有本机记录未改动。");
         }
     }
@@ -172,6 +199,17 @@ public sealed class SklandGachaClient
                         query += "&seq_id=" + Uri.EscapeDataString(cursor);
                     var response = await SendOkAsync(HttpMethod.Get, EndfieldBase + endpoint + "?" + query, new Dictionary<string, string> { ["User-Agent"] = UserAgent, ["Accept"] = "application/json" }, null, "终末地官方记录", cancellationToken).ConfigureAwait(false);
                     var page = SklandGachaParser.ParseEndfieldHistory(response.Json, source.Weapon, source.PoolType);
+                    _diagnostics?.Add(new DiagnosticEntry
+                    {
+                        Kind = "gacha", Game = "endfield", Interface = source.Weapon ? "gacha.ef.weapon" : "gacha.ef.char",
+                        PoolType = source.PoolType.Length > 0 ? ApiTraceRedactor.SanitizeIdentifier(source.PoolType, 48) : null,
+                        PoolId = Truncate(string.Join(",", page.Records.Select(r => ApiTraceRedactor.SanitizeIdentifier(r.PoolType, 48)).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(16)), 300),
+                        Items = page.Records.Count,
+                        HasMore = page.HasMore,
+                        Cursor = "seqId=" + ApiTraceRedactor.SanitizeIdentifier(page.RawLastSequence, 24),
+                        Branch = "ef_history_page_parsed",
+                        Note = "source=" + (si + 1).ToString(CultureInfo.InvariantCulture) + ";page=" + (pageNo + 1).ToString(CultureInfo.InvariantCulture),
+                    });
                     foreach (var record in page.Records) records[record.Id] = record;
                     if (!page.HasMore) break;
                     var next = SklandGachaParser.ParseSequence(page.RawLastSequence);
@@ -199,14 +237,17 @@ public sealed class SklandGachaClient
         }
         catch (SklandGachaParser.ProtocolException ex)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "endfield", Interface = "gacha.ef.read", Branch = "ef_protocol_error", Message = ApiTraceRedactor.SanitizeMessage(ex.Message, 160), Note = "state=" + ex.State });
             return Fail(ex.State, ex.Message);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "endfield", Interface = "gacha.ef.read", Branch = "ef_network_error", ErrorType = ex.GetType().Name });
             return Fail(GachaFetchState.NetworkError, "读取失败：无法连接官方记录服务或请求超时，请检查网络后重试；原有本机记录未改动。");
         }
         catch (Exception)
         {
+            _diagnostics?.Add(new DiagnosticEntry { Kind = "gacha", Game = "endfield", Interface = "gacha.ef.read", Branch = "ef_unexpected_error" });
             return Fail(GachaFetchState.Error, "读取失败：官方返回了无法处理的响应，请稍后重试；原有本机记录未改动。");
         }
     }
@@ -289,6 +330,9 @@ public sealed class SklandGachaClient
     private static Dictionary<string, string> AuthHeaders() => new() { ["User-Agent"] = UserAgent, ["Accept"] = "application/json" };
 
     private static SklandGachaBatch Fail(GachaFetchState state, string message) => new() { State = state, Message = message };
+
+    private static string Truncate(string value, int maxLength)
+        => string.IsNullOrEmpty(value) ? string.Empty : (value.Length <= maxLength ? value : value[..maxLength]);
 
     private static string EndfieldCharacterPoolName(string type)
     {

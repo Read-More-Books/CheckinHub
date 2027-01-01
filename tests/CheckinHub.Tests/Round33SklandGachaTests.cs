@@ -419,7 +419,10 @@ internal static class Round33SklandGachaTests
             Equal(2, summary.FourCount, "only rank 5 counted as five stars");
             Equal(6, summary.TopRank, "six-star top rank");
             Equal(null, summary.AverageTop, "no single-pool average across shared pity");
-            Equal(0.0, summary.Pools[0].UpWinRate, "Arknights verdict comes from audited official banner windows, not static standard names");
+            Equal(null, summary.Pools[0].UpWinRate, "Arknights verdicts require an official pool-id bound UP list; unverified pool ids stay unknown instead of being judged by date or name");
+            Equal(1, summary.Pools[0].VerdictUnknownCount, "six star in an unverified Arknights pool id is counted as unknown");
+            Equal(3, summary.VerdictUnknownCount, "all three six stars in unverified pool ids are counted as unknown");
+            Equal("ark_pool_not_in_official_table", summary.Pools[0].FiveStars[0].VerdictBranch, "stable diagnostic branch explains why the verdict is unknown");
             Equal("限定寻访,标准寻访 B,标准寻访 A", string.Join(",", summary.Pools.Select(p => p.Label)), "official pool names used, newest active first");
             var normalA = summary.Pools.First(p => p.PoolType == "normal_a");
             Equal(5, normalA.Total, "normal A pulls");
@@ -473,7 +476,9 @@ internal static class Round33SklandGachaTests
             Equal(0, freeHit.Pity, "free six has no paid-pity count");
             Equal(false, freeHit.IntervalComplete, "free hit not treated as paid interval");
             Equal(1, pool.CurrentPity, "current paid pity ignores free pulls and counts the one paid five-star after latest paid six");
-            Equal(0, pool.HardPity, "no universal hard pity on rerun-capable pool");
+            Equal(80, pool.HardPity, "official special (特许寻访) shared 80-pull six-star hard pity applies to real special pool ids");
+            Equal("ef:special", pool.PityGroup, "special pools share one official pity group");
+            Equal(true, pool.PitySharedAcrossPools, "special pity carries across 特许寻访 pools");
             data.Records.Add(new GachaRecord { Id = "ef:w:1:90", PoolType = "wpn_1", PoolName = "武器申领", Name = "六星武器", ItemType = "武器", Rank = 6, OccurredAtMs = at + 9000, Position = 90, Time = SklandGachaParser.FormatChinaTime(at + 9000) });
             data.Records.Add(new GachaRecord { Id = "ef:w:1:89", PoolType = "wpn_1", PoolName = "武器申领", Name = "五星武器", ItemType = "武器", Rank = 5, OccurredAtMs = at + 8000, Position = 89, Time = SklandGachaParser.FormatChinaTime(at + 8000) });
             data.Records.Add(new GachaRecord { Id = "ef:w:1:88", PoolType = "wpn_1", PoolName = "武器申领", Name = "四星武器", ItemType = "武器", Rank = 4, OccurredAtMs = at + 7000, Position = 88, Time = SklandGachaParser.FormatChinaTime(at + 7000) });
@@ -663,8 +668,8 @@ internal static class Round33SklandGachaTests
             Has(gacha, "StatPill($\"六星 × {pool.TopCount}\"", "pool card reports only six-star top count");
             Has(gacha, "StatPill($\"五星 × {pool.FourCount}\"", "pool card reports five-star count");
             Has(gacha, "StatPill($\"六星率 {pool.TopRate:0.00}%\"", "pool card six-star rate");
-            Has(gacha, "付费垫抽只按付费记录观察；免费抽计入总抽与六星，不推进也不重置付费垫抽。", "Endfield pool explains observed paid pity");
-            Has(gacha, "共享保底不按单池拆分，不推算还差几抽。", "Arknights pool refuses unsupported hard-pity claim");
+            Has(gacha, "该池型（武器申领或未收录池型）的保底按「申领次数」计算", "Endfield weapon/unmodeled pool explains why no single-item pity gauge is shown");
+            Has(gacha, "该卡池的保底规则未收录或记录不足，不计算已垫抽数与还差几抽", "Arknights uncatalogued pool refuses unsupported hard-pity claim");
             Has(gacha, "该池可见记录中暂无六星", "empty six state not invented gold");
         });
     }

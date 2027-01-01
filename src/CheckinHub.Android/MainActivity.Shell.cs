@@ -621,7 +621,7 @@ public partial class MainActivity
         var brand = new FrameLayout(this);
         brand.Clickable = true;
         brand.Focusable = true;
-        brand.ContentDescription = "CheckinHub 总览";
+        brand.ContentDescription = "CheckinHub 首页";
         brand.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
         var logo = new ImageView(this);
         logo.SetImageResource(Resource.Drawable.app_icon);
@@ -783,7 +783,7 @@ public partial class MainActivity
         else if (page == AppPage.Overview)
         {
             count = _profile.Accounts.Count;
-            title = "总览";
+            title = "首页";
             vectorIcon = Resource.Drawable.ic_overview;
         }
         else if (page == AppPage.Records)
@@ -904,12 +904,12 @@ public partial class MainActivity
 
     private string PageTitle()
     {
-        if (_page == AppPage.Overview) return "总览";
+        if (_page == AppPage.Overview) return "首页";
         if (_page == AppPage.Records) return "签到记录";
         if (_page == AppPage.Banners) return "卡池";
         if (_page == AppPage.Gacha) return "抽卡记录";
         if (_page == AppPage.Settings) return "设置";
-        return _pageCommunity?.DisplayName() ?? "总览";
+        return _pageCommunity?.DisplayName() ?? "首页";
     }
 
     private string ShortStatusText()
@@ -1110,7 +1110,7 @@ public partial class MainActivity
 
         var tabs = new (AppPage Page, int Icon, string Label)[]
         {
-            (AppPage.Overview, Resource.Drawable.ic_overview, "总览"),
+            (AppPage.Overview, Resource.Drawable.ic_overview, "首页"),
             (AppPage.Banners, Resource.Drawable.ic_banner, "卡池"),
             (AppPage.Gacha, Resource.Drawable.ic_gacha, "抽卡记录"),
             (AppPage.Records, Resource.Drawable.ic_history, "签到记录"),

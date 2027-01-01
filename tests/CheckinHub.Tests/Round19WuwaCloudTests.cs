@@ -100,15 +100,16 @@ internal static class Round19WuwaCloudTests
             Check(WuwaGachaProtocol.IsSuccess(0, "") && WuwaGachaProtocol.IsSuccess(200, "成功") && !WuwaGachaProtocol.IsSuccess(-1, "bad"), "official success codes recognized");
 
             var client = Source("src/CheckinHub.Core/Services/GachaClient.cs");
-            Has(client, "WuwaGachaProtocol.BuildQueryJson(link, pool.PoolType, cfg)", "real protocol builder wired");
+            Has(client, "WuwaGachaProtocol.BuildQueryJson(link, target.PoolType, cfg)", "real protocol builder wired");
+            Has(client, "WuwaGachaProtocol.BuildQueryString(link, target.PoolType, cfg)", "official front-end also puts the same API fields in the query string; first request no longer omits them");
             Has(client, "await Task.Delay(cfg.PoolSpacingMs, ct)", "per-pool pacing wired");
             HasNot(client, "\"page\"", "no guessed API pagination fields in client");
             Has(client, "State = rateLimited ? GachaFetchState.RateLimited : expired ? GachaFetchState.AuthKeyExpired : GachaFetchState.Error", "non-zero pool result is not all-green and app-level rate limiting is not misreported as expired login");
-            Has(client, "result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, pool.PoolType, link.PlayerId))", "all pools mapped to proper pool ids");
+            Has(client, "result.Records.AddRange(WuwaGachaProtocol.MapRows(rows, target.PoolType, link.PlayerId))", "all pools mapped to proper pool ids");
             HasNot(Source("src/CheckinHub.Core/Services/GachaShareLink.cs"), "Console.Write", "no link logging");
         });
 
-        run("R26 loopback client: all 13 official pool codes are posted sequentially to configured endpoint with verified body, parsed and never persisted", () =>
+        run("R26 loopback client: all 13 known pool codes plus optional probes 14–20 are posted sequentially to configured endpoint with verified query/body, parsed and never persisted", () =>
         {
             var portProbe = new TcpListener(IPAddress.Loopback, 0);
             portProbe.Start();
@@ -118,9 +119,10 @@ internal static class Round19WuwaCloudTests
             listener.Prefixes.Add($"http://127.0.0.1:{port}/");
             listener.Start();
             var bodies = new List<string>();
+            var queries = new List<string>();
             var server = Task.Run(async () =>
             {
-                while (bodies.Count < 13)
+                while (bodies.Count < 20)
                 {
                     var context = await listener.GetContextAsync();
                     using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
@@ -128,6 +130,7 @@ internal static class Round19WuwaCloudTests
                     var payload = JsonNode.Parse(body)!.AsObject();
                     var pool = payload["cardPoolType"]!.GetValue<int>();
                     bodies.Add(body);
+                    queries.Add(context.Request.Url?.Query ?? string.Empty);
                     var json = pool == 1
                         ? "{\"code\":0,\"message\":\"成功\",\"data\":[{\"name\":\"忌炎\",\"qualityLevel\":5,\"resourceType\":\"角色\",\"resourceId\":\"1304\",\"time\":\"2026-12-21 20:00:00\"}]}"
                         : "{\"code\":200,\"message\":\"成功\",\"data\":[]}";
@@ -149,11 +152,21 @@ internal static class Round19WuwaCloudTests
                 Check(server.Wait(5000), "mock received all pool queries");
                 Check(result.State == GachaFetchState.Ok && result.Uid == Player && result.Records.Count == 1, "success code0/200 parsed; state=" + result.State + " count=" + result.Records.Count);
                 Equal("忌炎", result.Records[0].Name, "record parsed through real client network path");
-                Equal(13, bodies.Count, "one query per verified pool code");
+                Equal(20, bodies.Count, "13 known pool codes plus 7 optional new-pool probes");
                 for (var i = 0; i < bodies.Count; i++)
                 {
                     var body = JsonNode.Parse(bodies[i])!.AsObject();
-                    Equal(i + 1, body["cardPoolType"]!.GetValue<int>(), "pool enumeration is client-owned 1..13");
+                    // 查询串与 body 必须同字段同值：首轮请求与官方 gacha 页面同构，避免网关把缺查询串的请求判成 403。
+                    var query = queries[i].TrimStart('?');
+                    var queryFields = query.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(pair => pair.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+                    Equal(6, queryFields.Count, "query string carries exactly the six official API fields");
+                    Equal(Player, queryFields["playerId"], "query playerId");
+                    Equal(Server, queryFields["serverId"], "query serverId");
+                    Equal(Record, queryFields["recordId"], "query recordId");
+                    Equal(Resources, queryFields["cardPoolId"], "query cardPoolId");
+                    Equal("zh-Hans", queryFields["languageCode"], "query languageCode");
+                    Equal((i + 1).ToString(), queryFields["cardPoolType"], "query cardPoolType matches body");
+                    Equal(i + 1, body["cardPoolType"]!.GetValue<int>(), "pool enumeration is client-owned 1..20 (1–13 known, 14–20 probes)");
                     Equal(Resources, body["cardPoolId"]!.GetValue<string>(), "resources id posted as cardPoolId");
                     Equal(Player, body["playerId"]!.GetValue<string>(), "playerId posted");
                     Equal(Server, body["serverId"]!.GetValue<string>(), "serverId posted");

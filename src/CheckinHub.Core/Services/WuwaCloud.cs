@@ -162,22 +162,61 @@ public static class WuwaGachaProtocol
     public static bool IsSuccess(int code, string? message)
         => code == 0 || code == 200 || string.Equals(message, "成功", StringComparison.Ordinal);
 
-    /// <summary>与官方 gacha 页面当前请求体逐字段对应；不发送未经证实的 page/size。</summary>
+    /// <summary>
+    /// 与官方 gacha 页面当前请求体逐字段对应；不发送未经证实的 page/size。
+    /// 官方页面与公开可用的开源实现（Hub-yys/WutheringWavesHelper、fenlyin0420/wuthering-waves-gacha-record）
+    /// 都把同一组参数同时放进查询串和 JSON body；本方法保留 6 个字段的 body 形式。
+    /// </summary>
     public static string BuildQueryJson(GachaLinkInfo link, string poolType, WuwaCloudEndpointConfig? config = null)
     {
         config ??= WuwaCloudDefaults.Current;
-        var cardPoolId = string.IsNullOrWhiteSpace(link.ResourcesId) ? config.OfficialCardPoolResourceId : link.ResourcesId;
-        var language = string.IsNullOrWhiteSpace(link.Lang) || link.Lang == "zh-cn" ? "zh-Hans" : link.Lang;
+        var fields = QueryFields(link, poolType, config);
         return JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["playerId"] = link.PlayerId,
-            ["cardPoolId"] = cardPoolId,
+            ["playerId"] = fields["playerId"],
+            ["cardPoolId"] = fields["cardPoolId"],
             ["cardPoolType"] = int.Parse(poolType, System.Globalization.CultureInfo.InvariantCulture),
-            ["serverId"] = link.ServerId,
-            ["languageCode"] = language,
-            ["recordId"] = link.RecordId,
+            ["serverId"] = fields["serverId"],
+            ["languageCode"] = fields["languageCode"],
+            ["recordId"] = fields["recordId"],
         });
     }
+
+    /// <summary>
+    /// 查询串使用接口参数名（playerId/serverId/recordId/cardPoolId/cardPoolType/languageCode），不是分享链接里的原名。
+    /// 只进本次 HTTPS 请求 URL，不写入日志或本机文件；诊断层只保留白名单里的 cardPoolType。
+    /// </summary>
+    public static string BuildQueryString(GachaLinkInfo link, string poolType, WuwaCloudEndpointConfig? config = null)
+    {
+        config ??= WuwaCloudDefaults.Current;
+        var fields = QueryFields(link, poolType, config);
+        return "playerId=" + Uri.EscapeDataString(fields["playerId"])
+            + "&serverId=" + Uri.EscapeDataString(fields["serverId"])
+            + "&recordId=" + Uri.EscapeDataString(fields["recordId"])
+            + "&cardPoolId=" + Uri.EscapeDataString(fields["cardPoolId"])
+            + "&cardPoolType=" + Uri.EscapeDataString(poolType)
+            + "&languageCode=" + Uri.EscapeDataString(fields["languageCode"]);
+    }
+
+    private static Dictionary<string, string> QueryFields(GachaLinkInfo link, string poolType, WuwaCloudEndpointConfig config)
+    {
+        var cardPoolId = string.IsNullOrWhiteSpace(link.ResourcesId) ? config.OfficialCardPoolResourceId : link.ResourcesId;
+        var language = string.IsNullOrWhiteSpace(link.Lang) || link.Lang == "zh-cn" ? "zh-Hans" : link.Lang;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["playerId"] = link.PlayerId ?? string.Empty,
+            ["cardPoolId"] = cardPoolId ?? string.Empty,
+            ["serverId"] = link.ServerId ?? string.Empty,
+            ["recordId"] = link.RecordId ?? string.Empty,
+            ["languageCode"] = language ?? "zh-Hans",
+        };
+    }
+
+    /// <summary>
+    /// 官方记录接口的 cardPoolType：公开可核验的 1–13 已知类型，加上 14–20 的新增池探测。
+    /// 探测只读、顺序、带间隔；旧版本只请求 1–13，导致新池（如常驻自选/忆旅等）有记录也读不到。
+    /// </summary>
+    public static readonly int[] ProbePoolTypes = Enumerable.Range(1, 20).ToArray();
 
     public static List<GachaRecord> MapRows(JsonArray? rows, string poolType, string uid)
     {
@@ -262,7 +301,14 @@ public static class WuwaGachaMerger
         var added = now.Sum(kv => Math.Max(0, kv.Value - old.GetValueOrDefault(kv.Key)));
         var rule = GachaGameCatalog.Get("wuwa")!;
         var pools = new List<WuwaPoolPreview>();
-        foreach (var pool in rule.Pools)
+        // 已知 13 池固定列出；14–20 探测到的新池只在确有记录时追加，使用官方类型码标注为未收录。
+        var poolRules = rule.Pools.Select(p => (p.PoolType, p.Label)).ToList();
+        foreach (var extra in incoming.Select(r => r.PoolType).Distinct(StringComparer.Ordinal))
+        {
+            if (!poolRules.Any(p => p.PoolType == extra))
+                poolRules.Add((extra, GachaGameCatalog.PoolLabel("wuwa", extra)));
+        }
+        foreach (var pool in poolRules)
         {
             var incomingPool = incoming.Where(r => r.PoolType == pool.PoolType).ToList();
             var incomingKeys = incomingPool.GroupBy(KeyOf).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);

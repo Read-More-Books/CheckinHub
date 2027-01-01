@@ -48,7 +48,7 @@ internal static class Round15UiRedesignTests
             var shell = Source("src/CheckinHub.Android/MainActivity.Shell.cs");
             foreach (var token in new[]
             {
-                "(AppPage.Overview, Resource.Drawable.ic_overview, \"总览\")",
+                "(AppPage.Overview, Resource.Drawable.ic_overview, \"首页\")",
                 "(AppPage.Banners, Resource.Drawable.ic_banner, \"卡池\")",
                 "(AppPage.Gacha, Resource.Drawable.ic_gacha, \"抽卡记录\")",
                 "(AppPage.Records, Resource.Drawable.ic_history, \"签到记录\")",
@@ -72,7 +72,7 @@ internal static class Round15UiRedesignTests
             Has(pages, "var compactHeader = _layoutMode == ShellLayout.Compact;", "compact action sizing separate from tablet");
             Has(pages, "refreshButton.SetIconOnly(true, \"刷新登录状态\");", "round refresh icon keeps full description");
             Has(pages, "stopButton.SetIconOnly(true, \"停止签到\");", "round stop icon keeps full description");
-            Has(pages, "var header = BuildPageHeader(compactHeader ? \"签到总览\" : \"总览\", compactHeader ? compactSubtitle : subtitle, null, actions.ToArray());", "phone heading leads with check-in overview and a concise status line");
+            Has(pages, "var header = BuildPageHeader(compactHeader ? \"签到首页\" : \"首页\", compactHeader ? compactSubtitle : subtitle, null, actions.ToArray());", "phone heading leads with check-in home page and a concise status line");
             Has(pages, "ShortStatusText().Split('·')[0].Trim()", "compact status line drops only the verbose last-check timestamp");
         });
 
@@ -108,9 +108,9 @@ internal static class Round15UiRedesignTests
             HasNot(gacha, "GachaGameIconRes", "no redrawn replacement for game identity");
             Has(gacha, "tile.Background = UiKit.Ripple(active", "bookmark selection uses ripple");
             Has(gacha, "UiKit.RoundRect(Palette.Alpha(tint, 0.085f), 16, Palette.Alpha(tint, 0.20f), 1);", "six metrics use paper-tinted cards");
-            Has(gacha, "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44);", "recent five-stars remain official-art first and identity-aware");
+            Has(gacha, "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44,", "recent five-stars remain official-art first and identity-aware");
             Has(gacha, "row.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.LineTint(26), 1);", "each red-letter row is a separate warm-paper card that optionally follows panel opacity");
-            Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24);", "per-pool recents still use official thumbnails keyed by stable ID");
+            Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24,", "per-pool recents still use official thumbnails keyed by stable ID");
         });
 
         run("R21 month chart: zero stays zero, bars proportional to real totals, top counts and all-months fallback retained", () =>

@@ -385,7 +385,19 @@ public static class AppDiagnostics
             $"usedHeap={UsedHeapMb()}MB / memoryClass={MemoryClassMb()}MB · lowRam={IsLowRamDevice()}",
             _logDir, DateTime.Now,
             _currentOperation, _lastOperation, _lastOperationMs);
-        return DiagnosticReportFormatter.Build(inputs, rawLog, info, maxChars);
+        var report = DiagnosticReportFormatter.Build(inputs, rawLog, info, maxChars);
+        try
+        {
+            // 结构化接口／判定诊断本身已脱敏，独立成段附在末尾，便于一次导出直接定位问题。
+            var structured = StructuredDiagnosticsHost.BuildExportSection();
+            if (!string.IsNullOrWhiteSpace(structured))
+                report = report with { Text = report.Text.TrimEnd() + System.Environment.NewLine + System.Environment.NewLine + structured };
+        }
+        catch
+        {
+            // 结构化诊断附加失败不影响原有日志导出
+        }
+        return report;
     }
 
     public static string BuildExportText(int maxChars = DefaultExportChars)

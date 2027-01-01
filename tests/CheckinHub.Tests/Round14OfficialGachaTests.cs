@@ -54,17 +54,17 @@ internal static class Round14OfficialGachaTests
             var view = Source("src/CheckinHub.Android/Ui/OfficialItemIconView.cs");
             foreach (var fragment in new[]
             {
-                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44);",
-                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24);",
+                "var officialArt = TryGachaOfficialArt(summary.GameKey, hit.Name, hit.ResourceId, 44,",
+                "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, 24,",
                 "var path = GachaOfficialIconCatalog.AssetPath(gameKey, itemName, resourceId);",
                 "if (path == null) return null;",
-                "return view.HasBitmap ? view : null;",
+                "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);",
                 "isUnknown ? Resource.Drawable.ic_star_filled : GachaKindIcon(kind)",
                 "hitKind == BannerPoolType.Unspecified ? Resource.Drawable.ic_star_filled : GachaKindIcon(hitKind)",
             }) Check(gacha.Contains(fragment, StringComparison.Ordinal), "official art path or safe fallback present: " + fragment);
             Check(gacha.Contains("goldRow.AddView(hitArt,", StringComparison.Ordinal) && gacha.Contains("row.AddView(officialArt,", StringComparison.Ordinal), "42dp history and compact pool recent rows actually mount the official view");
             foreach (var forbidden in new[] { "HttpClient", "WebRequest", "https://", "http://" }) Check(!view.Contains(forbidden, StringComparison.OrdinalIgnoreCase), "item art viewer is offline only: " + forbidden);
-            foreach (var required in new[] { "context.Assets?.Open(assetPath)", "BitmapFactory.DecodeStream(stream)", "const int MaxEntries = 64", "lock (Sync)", "IsRecycled", "context.Assets?.Open(assetPath)" })
+            foreach (var required in new[] { "context.Assets?.Open(assetPath)", "BitmapFactory.DecodeStream(stream)", "const int MaxEntries = 192", "lock (Sync)", "IsRecycled", "Task.Run(() => DecodeGated", "BeginLoad(context, assetPath)", "_fallbackIcon", "Post(() =>" })
                 Check(view.Contains(required, StringComparison.Ordinal), "offline decoder/caching contract: " + required);
             var project = Source("src/CheckinHub.Android/CheckinHub.Android.csproj");
             Check(!project.Contains("gacha-items", StringComparison.Ordinal), "assets use SDK default packaging path, covered by real Release build check");

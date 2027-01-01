@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
+using CheckinHub.Core.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -67,6 +69,12 @@ public static class HttpUtil
     public const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+    /// <summary>
+    /// 可选的脱敏请求摘要观察者（由 Android 启动时接到 StructuredDiagnostics.OnHttpTrace）。
+    /// 只给出 ApiTrace：不含查询串、请求/响应头值、Cookie、令牌、响应正文或 UID；观察者异常绝不影响请求。
+    /// </summary>
+    public static Action<ApiTrace>? TraceSink { get; set; }
+
     private static HttpClient CreateClient()
     {
         var handler = new SocketsHttpHandler
@@ -107,9 +115,19 @@ public static class HttpUtil
         else if (rawBody != null)
             request.Content = new StringContent(rawBody, Encoding.UTF8, "text/plain");
 
-        using var response = await SendWithNetworkErrorsAsync(request, url, cancellationToken)
-            .ConfigureAwait(false);
+        var startedAt = Stopwatch.GetTimestamp();
+        HttpResponseMessage response;
+        try
+        {
+            response = await SendWithNetworkErrorsAsync(request, url, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            EmitTrace(ApiTrace.ForNetworkError(method, url, ElapsedMs(startedAt), ex));
+            throw;
+        }
 
+        using var scopedResponse = response;
         var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         var text = DecodeBody(bytes, response.Content.Headers.ContentEncoding);
 
@@ -138,6 +156,8 @@ public static class HttpUtil
             }
         }
 
+        EmitTrace(ApiTrace.ForResponse(method, url, (int)response.StatusCode, ElapsedMs(startedAt), responseHeaders, text));
+
         return new ApiResponse
         {
             StatusCode = (int)response.StatusCode,
@@ -146,6 +166,21 @@ public static class HttpUtil
             Headers = responseHeaders,
             ServerDate = response.Headers.Date,
         };
+    }
+
+    private static long ElapsedMs(long startedAt)
+        => (long)Math.Round((Stopwatch.GetTimestamp() - startedAt) * 1000.0 / Stopwatch.Frequency);
+
+    private static void EmitTrace(ApiTrace trace)
+    {
+        try
+        {
+            TraceSink?.Invoke(trace);
+        }
+        catch
+        {
+            // 诊断绝不能影响正常请求
+        }
     }
 
     private static async Task<HttpResponseMessage> SendWithNetworkErrorsAsync(

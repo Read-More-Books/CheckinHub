@@ -83,7 +83,7 @@ public partial class MainActivity
         col.AddView(UiKit.Text(this, "选择显示游戏", 12.5f, Palette.Text, bold: true));
         var subtitle = total == 0
             ? "还没有可选角色，先刷新登录状态。"
-            : $"已选 {selected} / {total} 个角色 · 总览只显示勾选内容";
+            : $"已选 {selected} / {total} 个角色 · 首页只显示勾选内容";
         var sub = UiKit.Text(this, subtitle, 10.5f, Palette.Text3);
         sub.SetPadding(0, UiKit.Dp(2), 0, 0);
         col.AddView(sub);
@@ -123,7 +123,7 @@ public partial class MainActivity
             var hcol = new LinearLayout(this) { Orientation = Orientation.Vertical };
             hcol.SetPadding(UiKit.Dp(10), 0, 0, 0);
             hcol.AddView(UiKit.Text(this, "选择显示游戏", 15f, Palette.Text, bold: true));
-            hcol.AddView(UiKit.Text(this, "总览只显示勾选的角色；与社区页勾选保持同步", 10.5f, Palette.Text3));
+            hcol.AddView(UiKit.Text(this, "首页只显示勾选的角色；与社区页勾选保持同步", 10.5f, Palette.Text3));
             header.AddView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             card.AddView(header);
 
@@ -264,7 +264,7 @@ public partial class MainActivity
                     role.Selected = value;
                 _store.Save(_profile);
                 CloseModal();
-                SetStatus($"已更新总览显示范围：{SelectedRoleCount()}/{TotalRoleCount()} 个角色");
+                SetStatus($"已更新首页显示范围：{SelectedRoleCount()}/{TotalRoleCount()} 个角色");
                 UpdateStatusBar();
                 _pageHost.Post(() =>
                 {

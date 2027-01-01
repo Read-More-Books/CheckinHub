@@ -363,7 +363,7 @@ public partial class MainActivity
             }
         }
 
-        if (compact && bar != null && title == "签到总览")
+        if (compact && bar != null && title == "签到首页")
         {
             // 总览：标题、刷新圆钮、深青主按钮在同一行，拇指区只留给五栏导航。
             top.AddView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
@@ -501,7 +501,7 @@ public partial class MainActivity
             checkinAllButton.SetLoading(true, _stopping ? "停止中…" : "签到中…");
         actions.Add(checkinAllButton);
 
-        var header = BuildPageHeader(compactHeader ? "签到总览" : "总览", compactHeader ? compactSubtitle : subtitle, null, actions.ToArray());
+        var header = BuildPageHeader(compactHeader ? "签到首页" : "首页", compactHeader ? compactSubtitle : subtitle, null, actions.ToArray());
         if (header != null)
         {
             // 常驻复用不重建表头，这里保留引用供 SyncOverviewHeader 原位更新按钮状态。
@@ -1322,7 +1322,7 @@ public partial class MainActivity
         diagRow.SetPadding(UiKit.Dp(14), UiKit.Dp(12), UiKit.Dp(14), UiKit.Dp(12));
         diagRow.AddView(UiKit.Text(this, "诊断日志", 14f, Palette.Text, bold: true));
         var diagDesc = UiKit.Text(this,
-            "记录崩溃、卡顿和关键操作耗时，仅保存在本机。",
+            "记录崩溃、卡顿和关键操作耗时，仅保存在本机。复制/导出的日志会附上已开启的结构化读取诊断（脱敏）。",
             12f, Palette.Text3);
         diagDesc.SetLineSpacing(0, 1.45f);
         diagDesc.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(8));
@@ -1341,6 +1341,19 @@ public partial class MainActivity
         diagRow.AddView(diagButtons);
         dataGroup.AddView(diagRow);
         dataGroup.AddView(UiKit.Divider(this));
+
+        // 结构化读取诊断（默认关闭）：只记脱敏元数据，不含令牌、Cookie、手机号或 UID；导出/复制诊断日志时附在末尾。
+        var structuredDiagSwitch = new ToggleSwitch(this);
+        structuredDiagSwitch.SetMotion(_motionEnabled);
+        structuredDiagSwitch.SetOn(StructuredDiagnosticsHost.Enabled);
+        structuredDiagSwitch.Toggled += (_, _) =>
+        {
+            var on = structuredDiagSwitch.IsOn;
+            StructuredDiagnosticsHost.SetEnabled(on);
+            _prefs.Edit()!.PutBoolean(StructuredDiagnosticsHost.PrefKey, on)!.Apply();
+            SetStatus($"结构化读取诊断已{(on ? "开启" : "关闭")}");
+        };
+        AddSettingRow(dataGroup, "结构化读取诊断", "开启后记录最近几次读取的接口主机/路径、HTTP/业务码、返回条目数、字段名、官方卡池/物品 ID 与判定分支，仅保存在本机；令牌、Cookie、手机号与 UID 不入记录。", structuredDiagSwitch);
 
         AddSettingRow(dataGroup, "凭据保护", "登录凭据加密保存在本机。", BuildBadge("已加密", true));
         AddSettingRow(dataGroup, "关于", "CheckinHub Android", BuildBadge($"v{versionName}", true));

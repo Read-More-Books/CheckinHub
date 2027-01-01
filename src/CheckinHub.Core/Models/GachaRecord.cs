@@ -152,7 +152,8 @@ public static class GachaGameCatalog
                 new("9", "武器新旅唤取", 80),
                 new("10", "角色联动唤取", 80),
                 new("11", "武器联动唤取", 80),
-                new("12", "角色忆旅唤取", 80),
+                // 忆旅角色池可在范围内自选 1 名旧限定作为 UP；随机出的常驻五星可确定为歪，其余命中缺“所选 UP”证据保持未判定。
+                new("12", "角色忆旅唤取", 80) { IsCharacterEvent = true },
                 new("13", "武器忆旅唤取", 80),
             },
         },
@@ -215,7 +216,8 @@ public static class GachaGameCatalog
     public static string PoolLabel(string gameKey, string poolType)
     {
         var rule = Get(gameKey);
-        return rule?.Pools.FirstOrDefault(p => p.PoolType == poolType)?.Label ?? $"卡池 {poolType}";
+        return rule?.Pools.FirstOrDefault(p => p.PoolType == poolType)?.Label
+               ?? (gameKey == "wuwa" ? $"未收录唤取（官方类型 {poolType}）" : $"卡池 {poolType}");
     }
 
     public static int HardPity(string gameKey, string poolType)
@@ -259,8 +261,11 @@ public sealed class GachaFiveStarRecord
     /// <summary>首个可见五星可能不是本周期起点（接口只保留有限历史），不把可见抽数冒充真实保底。</summary>
     public bool IntervalComplete { get; set; }
 
-    /// <summary>仅角色活动池：true=UP/非常驻命中，false=命中已知常驻五星，null=不适用。</summary>
+    /// <summary>仅角色活动池：true=UP/非常驻命中，false=命中已知常驻五星，null=不适用或证据不足。</summary>
     public bool? IsFeatured { get; set; }
+
+    /// <summary>判定依据的稳定分支代码（随诊断导出）：例如 ark_up6_in_official_pool_list / ark_pool_not_in_official_table / mihy_no_audited_window；不参与界面文案。</summary>
+    public string VerdictBranch { get; set; } = string.Empty;
 
     /// <summary>仅当已核验常驻身份目录明确包含该稳定角色 ID 且本次为非 UP 时为 true；其余 false，不按名字猜常驻。</summary>
     public bool IsVerifiedPermanentStandard { get; set; }
@@ -312,6 +317,15 @@ public sealed class GachaPoolStats
 
     /// <summary>当前五星垫抽是否只是可见历史的下界（该池从未见五星，更早记录可能未取回）。</summary>
     public bool CurrentPityIsLowerBound { get; set; }
+
+    /// <summary>保底共享组代码（如 ark:standard / ark:classic / ef:special / ef:rerun / ef:joint:&lt;poolId&gt;）；空表示未建模或只按本池观察。</summary>
+    public string PityGroup { get; set; } = string.Empty;
+
+    /// <summary>共享组的官方规则说明（用于卡片副标题）；空表示没有可核验规则。</summary>
+    public string PityGroupLabel { get; set; } = string.Empty;
+
+    /// <summary>true=同组多个卡池共享并继承水位；false=本池/本期独立；仅在 PityGroup 非空时有意义。</summary>
+    public bool PitySharedAcrossPools { get; set; }
 
     /// <summary>当前四星或以上垫抽：最后一条 4★/5★ 之后的抽数，与五星保底独立计算。</summary>
     public int CurrentFourPity { get; set; }
