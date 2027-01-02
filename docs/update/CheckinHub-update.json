@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "4.0.1",
-  "tag": "v4.0.1",
-  "versionCode": 68,
-  "title": "CheckinHub v4.0.1 · 抽卡折叠、标准池口径与卡池排版修订",
-  "notes": "小改／修订（+0.01，versionCode 67→68）：集中响应 v4.0 真机反馈。清理全应用重复折叠入口，抽卡每池的最近出金预览与逐抽共用底部「展开／收起抽卡记录」按钮；所有游戏常驻池只显示真实星级，不再出现 UP／歪／未判定；星铁官方统计向原神对齐，改用官方游戏全名与更醒目标题，先池名再紧凑 UP 行与等宽两行指标；全游戏卡池改为池名→紧凑左右角色与同行最近 UP→等宽两行指标→说明与记录；方舟同期多 UP 等权同尺寸并恢复正确顺序。355 项离线回归通过；Release 签名包 v2/v3、zipalign 与 ZIP 完整性通过，内嵌 1042 张肖像；离线模拟器已核对官方书名签、抽卡概览、Genshin 卡池与 HSR 官方卡池。真实账号、实体手机与风控触发率由用户真机验证。",
-  "apk": "CheckinHub-4.0.1.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v4.0.1/CheckinHub-4.0.1.apk",
-  "size": 96944419,
-  "sha256": "c08609cf33987b254c2bef1e7a7d8c85a93dca536e58fa7d9b3d8942c49acc3e",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v4.0.1/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v4.0.1"
+  "version": "4.0.2",
+  "tag": "v4.0.2",
+  "versionCode": 69,
+  "title": "CheckinHub v4.0.2 · 卡池文字留白与排版修订",
+  "notes": "小改／修订（+0.01，versionCode 68→69）：针对截图反馈的卡池文字拥挤。全游戏单图卡池改为单列：顶部只留 96dp 官方美术、类型状态与池名，UP 名单与时间移至下方并占满整行。稀有度标签与名单分层，标签小号加粗着色，名字 13.2sp、行距 1.48、组间隔 10dp，长名单自然换行；时间成为独立淡色圆角页脚，两行之间留出间距。多立绘卡池共用新的名单与页脚并保留等大横向画册；方舟与终末地的六星标签统一为中文。360 项离线回归通过，Release v2/v3 签名、zipalign、ZIP 完整性与 1042 张肖像核对通过；浅色与深色主题已在离线模拟器实拍校对排版，截图使用本地演习数据。真实账号、实体手机与线上卡池数据由用户真机验证。",
+  "apk": "CheckinHub-4.0.2.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v4.0.2/CheckinHub-4.0.2.apk",
+  "size": 96940323,
+  "sha256": "b6dec14556d0340e9f74fd8cd49a9dbb3dd99e25a1816e2a774d9362e51042d2",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v4.0.2/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v4.0.2"
 }

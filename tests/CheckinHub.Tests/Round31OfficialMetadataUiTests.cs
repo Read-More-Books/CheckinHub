@@ -272,12 +272,12 @@ internal static class Round31OfficialMetadataUiTests
         {
             var banners = Source("src/CheckinHub.Android/MainActivity.Banners.cs");
             Has(banners, "private void AddBannerFeaturedNames(LinearLayout content, ProgressStat stat, int topMarginDp)", "dedicated names line helper");
-            var calls = System.Text.RegularExpressions.Regex.Matches(banners, "AddBannerFeaturedNames\\((content|card), stat, 5\\);").Count;
+            var calls = System.Text.RegularExpressions.Regex.Matches(banners, "AddBannerFeaturedNames\\(card, stat, 12\\);").Count;
             Equal(2, calls, "single-art and multi-art cards both show names");
             Has(banners, "if (groups.Count == 0) return;", "no placeholder when graded official names unavailable");
-            Has(banners, "var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType) + \"：\";", "each row label states official rarity and kind");
-            Has(banners, "new ForegroundColorSpan(GachaKindTone(group.ItemType))", "character/weapon label uses existing semantic color");
-            Has(banners, "view.TextFormatted = styled;", "styled name line actually applied");
+            Has(banners, "var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType);", "each label states official rarity and kind without colon clutter");
+            Has(banners, "var labelView = UiKit.Text(this, label, 10.8f, GachaKindTone(group.ItemType), bold: true);", "character/weapon label uses existing semantic color on its own line");
+            Has(banners, "entry.AddView(namesView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "names are applied below their label");
             var namesHelper = banners.Substring(banners.IndexOf("private void AddBannerFeaturedNames", StringComparison.Ordinal));
             namesHelper = namesHelper[..namesHelper.IndexOf("private LinearLayout BuildBannerCard", StringComparison.Ordinal)];
             HasNot(namesHelper, "stat.FeaturedNames", "legacy flat names are never rendered as an ungraded fallback");

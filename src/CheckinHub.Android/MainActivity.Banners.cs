@@ -1,7 +1,6 @@
 using System.Text;
 using Android.Graphics;
 using Android.Text;
-using Android.Text.Style;
 using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Ui;
@@ -65,16 +64,20 @@ public partial class MainActivity
     {
         var lines = BannerTimeLines(stat, timing, now);
         if (lines.Count == 0) return;
+        // 时间是与名单分开的辅助信息：使用独立的淡色页脚，留出内边距，不再把几行字挤在立绘右侧。
+        var tone = BannerTone(timing.Phase);
         var block = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        block.SetPadding(0, UiKit.Dp(topMarginDp), 0, 0);
+        block.Background = UiKit.RoundRect(Palette.Alpha(tone, Palette.IsLight ? 0.085f : 0.11f), 12, Palette.Alpha(tone, 0.15f), 1);
+        block.SetPadding(UiKit.Dp(10), UiKit.Dp(8), UiKit.Dp(10), UiKit.Dp(9));
+        var outer = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(topMarginDp) };
         for (var i = 0; i < lines.Count; i++)
         {
             var row = UiKit.Text(this, lines[i], 11.5f, Palette.Text2);
-            row.SetLineSpacing(0f, 1.32f);
-            if (i > 0) row.SetPadding(0, UiKit.Dp(1), 0, 0);
+            row.SetLineSpacing(0f, 1.38f);
+            if (i > 0) row.SetPadding(0, UiKit.Dp(3), 0, 0);
             block.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
-        content.AddView(block, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        content.AddView(block, outer);
     }
 
     private Color BannerTone(BannerPhase phase) => phase switch
@@ -86,9 +89,9 @@ public partial class MainActivity
     };
 
     /// <summary>
-    /// 在宣传标题下按官方星级逐组标出 UP 全名：如「五星角色：艾莲」独占一行、「四星角色：娜塔莎 · 佩拉 · 寒鸦」下一行。
-    /// 只读 FeaturedNameGroups；旧缓存只有未分级 FeaturedNames 时不把它拼成一行回退，等官方刷新补全星级后再显示。
-    /// 没有带官方星级核对的名单时不画占位或猜测标签。
+    /// 在立绘头部下方全宽列出官方 UP 名单。每组先用小号彩色标签说明星级与类型，再单独一行排名字：
+    /// 标签不与名字争抢首行宽度，长名单用舒展的行距自然换行。只读带官方星级核对的 FeaturedNameGroups；
+    /// 旧缓存只有未分级 FeaturedNames 时留空等待刷新，不猜测、不制造占位。
     /// </summary>
     private void AddBannerFeaturedNames(LinearLayout content, ProgressStat stat, int topMarginDp)
     {
@@ -103,16 +106,17 @@ public partial class MainActivity
             var names = group.Names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
                 .Distinct(StringComparer.Ordinal).ToList();
             if (names.Count == 0) continue;
-            var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType) + "：";
-            var line = label + string.Join(" · ", names);
-            var styled = new SpannableString(line);
-            styled.SetSpan(new ForegroundColorSpan(GachaKindTone(group.ItemType)), 0, label.Length, SpanTypes.ExclusiveExclusive);
-            styled.SetSpan(new StyleSpan(TypefaceStyle.Bold), 0, label.Length, SpanTypes.ExclusiveExclusive);
-            var view = UiKit.Text(this, line, 11.5f, Palette.Text);
-            view.TextFormatted = styled;
-            view.SetLineSpacing(0f, 1.34f);
-            if (block.ChildCount > 0) view.SetPadding(0, UiKit.Dp(2), 0, 0);
-            block.AddView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            var entry = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            if (block.ChildCount > 0) entry.SetPadding(0, UiKit.Dp(10), 0, 0);
+            var label = BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType);
+            var labelView = UiKit.Text(this, label, 10.8f, GachaKindTone(group.ItemType), bold: true);
+            labelView.LetterSpacing = 0.05f;
+            entry.AddView(labelView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            var namesView = UiKit.Text(this, string.Join(" · ", names), 13.2f, Palette.Text);
+            namesView.SetLineSpacing(0f, 1.48f);
+            namesView.SetPadding(0, UiKit.Dp(3), 0, 0);
+            entry.AddView(namesView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            block.AddView(entry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
         if (block.ChildCount > 0)
             content.AddView(block, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
@@ -123,10 +127,15 @@ public partial class MainActivity
         var featured = (stat.FeaturedArtworks ?? new()).Where(a => !string.IsNullOrWhiteSpace(a.IconUrl)).ToList();
         if (featured.Count > 1) return BuildMultiFeaturedBannerCard(stat, timing, now, snapshot, featured);
         var tone = BannerTone(timing.Phase);
-        var card = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        // 窄屏单列：上部只放立绘、类型状态和池名；名单与时间各自占满整行，避免在立绘右侧挤成窄条。
+        var card = new LinearLayout(this) { Orientation = Orientation.Vertical };
         card.Background = UiKit.RoundRect(Palette.Surface2Glass, 16, Palette.Alpha(tone, 0.26f), 1);
+        card.SetPadding(UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(12), UiKit.Dp(13));
 
-        // 大幅官方立绘替代 22dp 小标。游戏图标只在没有图片或加载失败时兜底；
+        var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        header.SetGravity(GravityFlags.CenterVertical);
+
+        // 单图用 96dp 方框，把更多宽度留给右侧的标题；游戏图标只在无图或加载失败时兜底。
         // 官方立绘常是透明 PNG，绝不能把它常驻在底层——否则会透出来变成“图标水印”。
         var artFrame = new FrameLayout(this);
         artFrame.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.15f), 14, Palette.Alpha(tone, 0.18f), 1);
@@ -142,7 +151,7 @@ public partial class MainActivity
         TextView? noArtNote = null;
         if (hasArtSource)
         {
-            var art = new ActivityIconView(this, iconUrl, 118, localIcon) { FillBounds = true };
+            var art = new ActivityIconView(this, iconUrl, 96, localIcon) { FillBounds = true };
             // 先订阅再入树：命中内存/本地图时已经可绘制，立刻撤掉兜底图标。
             art.LoadStateChanged += loaded =>
             {
@@ -151,36 +160,34 @@ public partial class MainActivity
                 if (noArtNote != null)
                     noArtNote.Visibility = loaded ? ViewStates.Gone : ViewStates.Visible;
             };
-            artFrame.AddView(art, new FrameLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118)));
+            artFrame.AddView(art, new FrameLayout.LayoutParams(UiKit.Dp(96), UiKit.Dp(96)));
             if (art.HasBitmap && fallbackIcon != null)
                 fallbackIcon.Visibility = ViewStates.Gone;
         }
-        card.AddView(artFrame, new LinearLayout.LayoutParams(UiKit.Dp(118), UiKit.Dp(118))
-        {
-            LeftMargin = UiKit.Dp(10), TopMargin = UiKit.Dp(10), BottomMargin = UiKit.Dp(10),
-        });
+        header.AddView(artFrame, new LinearLayout.LayoutParams(UiKit.Dp(96), UiKit.Dp(96)) { RightMargin = UiKit.Dp(12) });
 
-        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        content.SetPadding(UiKit.Dp(13), UiKit.Dp(11), UiKit.Dp(12), UiKit.Dp(11));
-        card.AddView(content, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        var heading = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        heading.SetGravity(GravityFlags.CenterVertical);
+        header.AddView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
         var meta = UiKit.Text(this, timing.TypeLabel + "  /  " + timing.StatusLabel, 10.5f, tone, bold: true);
         meta.LetterSpacing = 0.06f;
-        content.AddView(meta);
+        heading.AddView(meta, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         var title = UiKit.Text(this, stat.Label, 16.5f, GachaKindTone(stat.BannerType), bold: true);
-        title.SetLineSpacing(0f, 1.22f);
-        title.SetPadding(0, UiKit.Dp(6), 0, 0);
-        content.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        title.SetLineSpacing(0f, 1.28f);
+        title.SetPadding(0, UiKit.Dp(5), 0, 0);
+        heading.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        card.AddView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        AddBannerFeaturedNames(content, stat, 5);
+        AddBannerFeaturedNames(card, stat, 12);
 
-        AddBannerTimeLines(content, stat, timing, now, 7);
+        AddBannerTimeLines(card, stat, timing, now, 12);
         noArtNote = UiKit.Text(this, hasArtSource ? "图片加载失败" : "暂无图片", 9.5f, Palette.Text4);
         noArtNote.SetLineSpacing(0f, 1.25f);
         noArtNote.SetPadding(0, UiKit.Dp(7), 0, 0);
         noArtNote.Visibility = hasArtSource ? ViewStates.Gone : ViewStates.Visible;
-        content.AddView(noArtNote);
+        card.AddView(noArtNote, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         return card;
     }
 
@@ -201,9 +208,9 @@ public partial class MainActivity
         title.SetPadding(0, UiKit.Dp(5), 0, 0);
         card.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        AddBannerFeaturedNames(card, stat, 5);
+        AddBannerFeaturedNames(card, stat, 12);
 
-        AddBannerTimeLines(card, stat, timing, now, 7);
+        AddBannerTimeLines(card, stat, timing, now, 12);
 
         var gallery = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         gallery.SetPadding(0, UiKit.Dp(11), 0, 0);

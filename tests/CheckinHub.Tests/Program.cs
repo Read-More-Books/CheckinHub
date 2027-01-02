@@ -100,6 +100,7 @@ Round40GachaUnifiedUiTests.Run(Run);
         Round83AuditTests.Run(Run);
         Round85RiskPreventionTests.Run(Run);
         Round87Release401Tests.Run(Run);
+        Round88BannerTypographyTests.Run(Run);
         Round40LaunchUpdatePromptTests.Run(Run);
         Round41SignedTodayPulseTests.Run(Run);
         Console.WriteLine();

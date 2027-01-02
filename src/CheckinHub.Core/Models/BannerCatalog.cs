@@ -65,6 +65,7 @@ public static class BannerCatalog
     /// <summary>官方稀有度的展示名。只展示官方数值，不参与概率或保底推断。</summary>
     public static string FeaturedRarityLabel(int rarity) => rarity switch
     {
+        6 => "六星",
         5 => "五星",
         4 => "四星",
         3 => "三星",

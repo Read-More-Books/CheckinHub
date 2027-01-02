@@ -392,7 +392,7 @@ internal static class Round9GachaTests
             Contains(info, "new ActivityIconView(this, iconUrl, 56, localIconRes)", "activity list icons actually 56dp now");
             Contains(info, "new LinearLayout.LayoutParams(UiKit.Dp(56), UiKit.Dp(56))", "activity icon actual layout container also 56dp");
             Contains(artView, "private const int DecodeTargetPx = 384;", "large artwork decoded above old 128px cap");
-            Contains(bannerUi, "new ActivityIconView(this, iconUrl, 118, localIcon) { FillBounds = true }", "banner card displays 118dp official art, not 22dp icon");
+            Contains(bannerUi, "new ActivityIconView(this, iconUrl, 96, localIcon) { FillBounds = true }", "banner card reserves a compact 96dp header art so the adjacent official title has breathing room");
             Contains(bannerUi, "GameCatalog.IconKeyFor(snapshot.Game, snapshot.GameKey), 64", "banner fallback holds same layout with large game mark");
             Check(!bannerUi.Contains("22, localIcon", StringComparison.Ordinal), "old 22dp banner thumbnail removed");
             Contains(adapter, "EnrichOfficialBannerArtworkAsync(\"hsr\", events", "HSR calendar enriches official art");

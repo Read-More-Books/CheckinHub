@@ -107,7 +107,7 @@ internal static class Round32BannerRarityAndTimingTests
             HasNot(banners, "return \"至 \" + UserTime.Format(end, now) + (remaining > 0", "old combined return removed");
             Has(banners, "var row = UiKit.Text(this, lines[i], 11.5f, Palette.Text2);", "each timing line is a real TextView");
             Has(banners, "block.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "rows stacked independently");
-            var timeCalls = System.Text.RegularExpressions.Regex.Matches(banners, "AddBannerTimeLines\\((content|card), stat, timing, now, 7\\);").Count;
+            var timeCalls = System.Text.RegularExpressions.Regex.Matches(banners, "AddBannerTimeLines\\(card, stat, timing, now, 12\\);").Count;
             Equal(2, timeCalls, "single-art and multi-art cards both use split timing rows");
             Has(banners, "timing.TypeLabel + \"  ·  \" + timing.StatusLabel, 10.5f, statusTone, bold: true);", "multi-art header contains only type/status, not an inline deadline/countdown");
             HasNot(banners, "timing.StatusLabel + \"  ·  \" + BannerTimeLine", "multi-art header old combined timing removed");
@@ -118,9 +118,10 @@ internal static class Round32BannerRarityAndTimingTests
             Has(helper, "stat.FeaturedNameGroups", "UI reads only structured official groups");
             HasNot(helper, "stat.FeaturedNames", "UI never renders ungraded legacy flat names");
             Has(helper, "var block = new LinearLayout(this) { Orientation = Orientation.Vertical };", "groups live in a vertical block");
-            Has(helper, "block.AddView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "each rarity group is its own TextView row");
-            Has(helper, "BannerCatalog.FeaturedGroupLabel(group.Rarity, group.ItemType)", "label always names the official rarity and item kind");
-            Has(helper, "new ForegroundColorSpan(GachaKindTone(group.ItemType))", "label uses semantic color not guessed type");
+            Has(helper, "var entry = new LinearLayout(this) { Orientation = Orientation.Vertical };", "each rarity group is its own vertical entry");
+            Has(helper, "var labelView = UiKit.Text(this, label, 10.8f, GachaKindTone(group.ItemType), bold: true);", "label always names the official rarity and item kind in semantic color, not guessed type");
+            Has(helper, "var namesView = UiKit.Text(this, string.Join(\" · \", names), 13.2f, Palette.Text);", "names get their own readable line below the label");
+            Has(helper, "entry.AddView(namesView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "each rarity group places names underneath its label");
         });
     }
 }

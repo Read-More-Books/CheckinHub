@@ -1,8 +1,8 @@
 # CheckinHub
 
-> **当前正式版 v4.0.1（versionCode 68）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v4.0.1) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v4.0.1)。
+> **当前正式版 v4.0.2（versionCode 69）**：[Gitee 发行版与 APK（国内直连主源）](https://gitee.com/whyatt/checkin-hub/releases/tag/v4.0.2) · [GitHub Releases](https://github.com/Read-More-Books/CheckinHub/releases/tag/v4.0.2)。
 >
-> **v4.0.1 是小改／修订（+0.01，versionCode 67→68）。** 针对 v4.0 的真机反馈：所有板块折叠入口去重，抽卡每池最近预览与逐抽共用底部按钮；常驻池只显示真实星级，不再出现 UP／歪／未判定；星铁卡池向原神对齐并改用官方游戏名；全游戏卡池先标题，再紧凑左右角色与同一行最近 UP，指标统一等宽两行；方舟同期多 UP 等权同尺寸；补充常驻池与折叠回归。详见 [v4.0.1 发布说明](docs/release-notes-4.0.1.md)。
+> **v4.0.2 是小改／修订（+0.01，versionCode 68→69）。** 针对截图反馈的卡池文字拥挤：全游戏单图卡池改为单列宽松版式，顶部 96dp 美术只与类型和池名并列；UP 星级标签与名单分层显示、占满整行并放大行距；截止／开放、倒计时移入独立淡色页脚；多图卡池共用新的名单与页脚，六星标签统一为中文。360 项离线回归通过。详见 [v4.0.2 发布说明](docs/release-notes-4.0.2.md)。
 >
 > **历史版本 v3.7.04（小改／修订（+0.01，versionCode 52→53）。** 非 UP 结果统一写为「歪（非 UP）」而不推断为常驻；终末地免费抽计入总抽与六星、不推进或重置付费垫抽；方舟读取结果报告官方分类、页数与本机卡池数以便诊断；自动检查已是最新只显示当前版本。详见 [v3.7.04 发布说明](docs/release-notes-3.7.04.md)。
 >
