@@ -126,15 +126,21 @@ public partial class MainActivity
         chevron.Rotation = section.Collapsed ? -90f : 0f;
         wrap.ContentDescription = section.Collapsed ? "展开区块" : "折叠区块";
 
-        wrap.Click += (_, _) =>
+        void ToggleSection(View source)
         {
-            UiKit.Haptic(chevron);
+            UiKit.Haptic(source);
             var started = global::Android.OS.SystemClock.ElapsedRealtime();
             ApplySectionCollapse(section, !section.Collapsed, persist: true);
             var elapsed = global::Android.OS.SystemClock.ElapsedRealtime() - started;
             global::Android.Util.Log.Info("CheckinHubPerf",
                 $"SectionToggle key={key} collapsed={section.Collapsed} elapsed={elapsed}ms");
-        };
+        }
+        wrap.Click += (_, _) => ToggleSection(chevron);
+        // v3.15：不仅右下角小箭头，整条标题横栏（包括标题、计数和留白）都可展开/折叠；
+        // 右侧刷新/跳转等独立按钮仍是子视图点击，不会被父级误触。
+        header.Clickable = true;
+        header.Focusable = true;
+        header.Click += (_, _) => ToggleSection(header);
         header.AddView(wrap, new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34)) { LeftMargin = UiKit.Dp(2) });
         _collapsibleSections[key] = section;
         if (quickNav)

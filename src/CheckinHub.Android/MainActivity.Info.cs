@@ -839,28 +839,37 @@ public partial class MainActivity
                     LeftMargin = UiKit.Dp(10), RightMargin = UiKit.Dp(10), TopMargin = UiKit.Dp(4), BottomMargin = UiKit.Dp(4),
                 });
 
-            var filterScroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
-            filterScroll.SetPadding(UiKit.Dp(8), UiKit.Dp(2), UiKit.Dp(8), UiKit.Dp(2));
-            var filterRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            filterRow.SetGravity(GravityFlags.CenterVertical);
+            // v3.15：活动筛选不再挤在一条细小可横向滚动的胶囊里。改为自动换行的大号分段按钮：
+            // 44dp 以上可点区域、12.5sp 主标签、选中使用实心强调色与高对比文字；游戏多时自然换行，不藏选项。
+            var filterRow = new FlowLayout(this);
+            filterRow.SetPadding(UiKit.Dp(10), UiKit.Dp(9), UiKit.Dp(10), UiKit.Dp(5));
+            filterRow.Background = UiKit.RoundRect(Palette.InkAlpha(5), 16, Palette.LineTint(24), 1);
             void AddChip(string label, bool active, Action onClick)
             {
-                var chip = BuildFilterChipSmall(label, active, onClick);
-                if (filterRow.ChildCount > 0)
-                {
-                    var chipLp = (LinearLayout.LayoutParams)chip.LayoutParameters;
-                    chipLp.LeftMargin = UiKit.Dp(6);
-                    chip.LayoutParameters = chipLp;
-                }
+                var chip = UiKit.Text(this, label, 12.5f, active ? Palette.OnAccent : Palette.Text2, bold: active);
+                chip.Gravity = GravityFlags.Center;
+                chip.SetSingleLine(true);
+                chip.Ellipsize = TextUtils.TruncateAt.End;
+                chip.SetPadding(UiKit.Dp(14), 0, UiKit.Dp(14), 0);
+                chip.SetMinHeight(UiKit.Dp(38));
+                chip.Background = UiKit.Ripple(active
+                    ? UiKit.RoundRect(Palette.Accent, 12, Palette.Accent, 0)
+                    : UiKit.RoundRect(Palette.ButtonSecondaryBg, 12, Palette.LineTint(38), 1), active ? Palette.AccentInk : Palette.InkAlpha(18), 12);
+                chip.Selected = active;
+                chip.ContentDescription = label + (active ? "，当前筛选已选中" : "，点按筛选");
+                chip.Clickable = true; chip.Focusable = true;
+                chip.Click += (_, _) => { UiKit.Haptic(chip); onClick(); };
+                var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(38)) { RightMargin = UiKit.Dp(8), BottomMargin = UiKit.Dp(5) };
+                chip.LayoutParameters = lp;
                 filterRow.AddView(chip);
             }
 
-            AddChip("全部", !soonOnly && gameFilter.Length == 0, () =>
+            AddChip("全部活动", !soonOnly && gameFilter.Length == 0, () =>
             {
                 SetActivityFilters(community, false, string.Empty);
                 RebuildBody();
             });
-            AddChip(soonCount > 0 ? $"即将结束 {soonCount}" : "即将结束", soonOnly, () =>
+            AddChip(soonCount > 0 ? $"即将结束 · {soonCount}" : "即将结束", soonOnly, () =>
             {
                 SetActivityFilters(community, true, string.Empty);
                 RebuildBody();
@@ -882,9 +891,7 @@ public partial class MainActivity
                     });
             }
 
-            filterScroll.AddView(filterRow, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
-            body.AddView(filterScroll);
+            body.AddView(filterRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(8), RightMargin = UiKit.Dp(8), BottomMargin = UiKit.Dp(4) });
 
             var first = true;
             var rendered = 0;
@@ -920,12 +927,7 @@ public partial class MainActivity
             AnimatorUtil.FadeIn(body, 110, 0f, 100);
         }
 
-        header.Click += (_, _) =>
-        {
-            // 点击标题区域也可以展开/折叠，但头部右侧按钮仍各自响应。
-            if (_collapsibleSections.TryGetValue(key, out var section) && section.Collapsed)
-                ExpandSection(key);
-        };
+        // RegisterSection 已统一把整条标题栏设为展开/折叠开关（右侧刷新等独立按钮保留自己的点击）。
 
         RebuildBody();
         return panel;

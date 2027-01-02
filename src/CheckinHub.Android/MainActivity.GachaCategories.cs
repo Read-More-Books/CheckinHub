@@ -46,7 +46,7 @@ public partial class MainActivity
             header.Background = UiKit.RoundRect(Palette.Alpha(tone, 0.10f), 16, Palette.Alpha(tone, 0.30f), 1);
             header.Clickable = true; header.Focusable = true;
             header.ContentDescription = $"卡池分类 {category.Name}，{total} 抽，六星 {top}，五星 {four}，{(collapsed ? "已折叠，点按展开" : "已展开，点按折叠")}";
-            header.Click += (_, _) => { if (!_gachaCollapsedCategories.Add(categoryKey)) _gachaCollapsedCategories.Remove(categoryKey); RenderPage(); };
+            header.Click += (_, _) => { UiKit.Haptic(header); if (!_gachaCollapsedCategories.Add(categoryKey)) _gachaCollapsedCategories.Remove(categoryKey); PersistGachaUiSet("collapsed_categories", _gachaCollapsedCategories); RenderPage(); };
             var titleRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             titleRow.SetGravity(GravityFlags.CenterVertical);
             var marker = new View(this);

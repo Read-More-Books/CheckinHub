@@ -357,9 +357,10 @@ public sealed class TodayCheckinStore
     /// 台账由每次签到结果原子提交，旧签到历史缺失或仍保留先前失败时，不能覆盖这里已确认的今日完成。
     /// 未确认/失败项保持未完成；手动完成标记只用于当天判定，不改写服务端确认条目。
     /// </summary>
-    public static TodayAccountStatus GetTodayStatus(AccountRecord account, TodayAccountRecord? record)
+    public static TodayAccountStatus GetTodayStatus(AccountRecord account, TodayAccountRecord? record, string? dateKey = null)
     {
-        if (account == null || record == null || record.LocalDate != LocalDateKey())
+        var requestedDate = dateKey ?? LocalDateKey();
+        if (account == null || record == null || record.LocalDate != requestedDate)
             return TodayAccountStatus.NoEvidence;
 
         NormalizeRecord(record);
@@ -566,7 +567,10 @@ public sealed class TodayCheckinStore
             var pruned = PruneExpired(document, today, now);
             var (result, save) = mutator(document, now);
             if (save || pruned)
+            {
+                ArchiveCurrentDay(document, today);
                 WriteDocument(document);
+            }
             return result;
         }
         finally
@@ -584,6 +588,13 @@ public sealed class TodayCheckinStore
             var record = pair.Value;
             if (record == null || record.LocalDate != today)
             {
+                // v3.15：跨日轮换前，把昨天已经确认的完成/部分/手动标记快照留在 RecentDays；
+                // 否则周一到周日的“周五”等前一格会因当天台账被覆盖而退回无记录或未完成。
+                if (record != null && record.LocalDate != today && HasLedgerEvidence(record))
+                {
+                    document.History[ArchiveKey(pair.Key, record.LocalDate)] = CloneArchived(record);
+                    changed = true;
+                }
                 document.Accounts.Remove(pair.Key);
                 changed = true;
                 continue;
@@ -596,8 +607,62 @@ public sealed class TodayCheckinStore
             }
         }
 
+        var keepFrom = DateTime.Today.AddDays(-14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        foreach (var key in document.History.Keys.ToList())
+        {
+            var rec = document.History[key];
+            if (rec == null || string.CompareOrdinal(rec.LocalDate, keepFrom) < 0)
+            {
+                document.History.Remove(key);
+                changed = true;
+            }
+        }
         return changed;
     }
+
+    private static bool HasLedgerEvidence(TodayAccountRecord record)
+        => record.Completed.Count > 0 || record.Expected.Count > 0 || record.Unconfirmed.Count > 0 || record.ManuallyCompletedAt.HasValue;
+
+    private static string ArchiveKey(string accountId, string date) => accountId + "\u001f" + date;
+
+    private static TodayAccountRecord CloneArchived(TodayAccountRecord record)
+    {
+        var clone = JsonSerializer.Deserialize<TodayAccountRecord>(JsonSerializer.Serialize(record, JsonOptions), JsonOptions) ?? new TodayAccountRecord { LocalDate = record.LocalDate };
+        clone.ActiveRun = null;
+        NormalizeRecord(clone);
+        return clone;
+    }
+
+    private static void ArchiveCurrentDay(StoreDocument document, string today)
+    {
+        foreach (var pair in document.Accounts)
+        {
+            if (pair.Value != null && pair.Value.LocalDate == today && HasLedgerEvidence(pair.Value))
+                document.History[ArchiveKey(pair.Key, today)] = CloneArchived(pair.Value);
+        }
+    }
+
+    /// <summary>读取最近 14 日内保存的每日台账快照；键为账号 ID + 日期，仅用于本机周视图，不参与网络请求。</summary>
+    public IReadOnlyDictionary<string, TodayAccountRecord> LoadRecentDays()
+    {
+        try
+        {
+            var document = ReadDocument();
+            var today = DateTime.Today;
+            var keepFrom = today.AddDays(-14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var result = new Dictionary<string, TodayAccountRecord>(StringComparer.Ordinal);
+            foreach (var pair in document.History)
+            {
+                if (pair.Value == null || string.IsNullOrWhiteSpace(pair.Value.LocalDate)) continue;
+                if (string.CompareOrdinal(pair.Value.LocalDate, keepFrom) < 0 || string.CompareOrdinal(pair.Value.LocalDate, TodayKey(today)) > 0) continue;
+                result[pair.Key] = pair.Value;
+            }
+            return result;
+        }
+        catch { return new Dictionary<string, TodayAccountRecord>(); }
+    }
+
+    private static string TodayKey(DateTime day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private StoreDocument ReadDocument()
     {
@@ -622,6 +687,11 @@ public sealed class TodayCheckinStore
             if (parsed == null)
                 return false;
             parsed.Accounts ??= new Dictionary<string, TodayAccountRecord>();
+            parsed.History ??= new Dictionary<string, TodayAccountRecord>();
+            foreach (var pair in parsed.History)
+            {
+                if (pair.Value != null) NormalizeRecord(pair.Value);
+            }
             foreach (var pair in parsed.Accounts)
             {
                 if (pair.Value != null)
@@ -715,5 +785,8 @@ public sealed class TodayCheckinStore
         public int Version { get; set; } = 1;
 
         public Dictionary<string, TodayAccountRecord> Accounts { get; set; } = new();
+
+        /// <summary>v3.15 最近 14 日的不可变完成快照；键为账号 ID + 日期。旧版文件缺少此字段时按空历史兼容。</summary>
+        public Dictionary<string, TodayAccountRecord> History { get; set; } = new();
     }
 }

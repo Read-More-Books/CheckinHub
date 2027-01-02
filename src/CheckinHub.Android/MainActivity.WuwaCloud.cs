@@ -218,11 +218,15 @@ public partial class MainActivity
 
             var head = new LinearLayout(owner) { Orientation = Orientation.Horizontal };
             head.SetGravity(GravityFlags.CenterVertical);
+            head.AddView(new GameIconView(owner, "wuwa", 30), new LinearLayout.LayoutParams(UiKit.Dp(30), UiKit.Dp(30)) { RightMargin = UiKit.Dp(8) });
             var heading = UiKit.Text(owner, "云工具页自动获取 · 鸣潮", 17f, Palette.Text, bold: true);
             head.AddView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            var close = new AuroraButton(owner, "关闭", Resource.Drawable.ic_close, ButtonKind.Ghost, small: true);
+            // v3.15：关闭按钮给明确描边底和 16dp 关闭图标，避免透明 Ghost 按钮在部分 ROM 深色 Dialog 主题下只剩文字。
+            var close = new AuroraButton(owner, "关闭", Resource.Drawable.ic_close, ButtonKind.Secondary, small: true);
+            close.SetIcon(Resource.Drawable.ic_close);
+            close.ContentDescription = "关闭云工具读取页面";
             close.Click += (_, _) => CloseInternal(cancelFetch: true, clearPending: true);
-            head.AddView(close, new LinearLayout.LayoutParams(UiKit.Dp(82), UiKit.Dp(38)));
+            head.AddView(close, new LinearLayout.LayoutParams(UiKit.Dp(92), UiKit.Dp(40)));
             root.AddView(head);
 
             var privacy = UiKit.Text(owner,

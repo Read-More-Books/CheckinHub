@@ -21,6 +21,7 @@ public partial class MainActivity
     private readonly Dictionary<string, int> _gachaRecordLimits = new(StringComparer.Ordinal);
     private const int GachaRecordPageSize = 60;
     private readonly HashSet<string> _gachaCollapsedCategories = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _gachaCollapsedRecent = new(StringComparer.Ordinal);
     private GachaService? _gachaService;
     private string _gachaGame = "genshin";
     private readonly HashSet<string> _gachaUnknownLogged = new(StringComparer.Ordinal);
@@ -188,7 +189,7 @@ public partial class MainActivity
             var key = keys[index];
             var active = key == _gachaGame;
             var tone = GachaGameTone(key);
-            var saved = _gachaService!.LoadLatestSummary(key)?.TotalPulls ?? 0;
+            var saved = GachaDisplaySavedPulls(key);
 
             // 纵向水彩书签：官方彩色游戏图标是唯一主体，下面仅短名与本机记录数。
             // 选中态加浓同色洗染、描边与底部短横，并同步无障碍当前项描述，不只靠颜色。
@@ -263,6 +264,19 @@ public partial class MainActivity
     }
 
     /// <summary>抽卡页内切页或保存成功后归零滚动位置；只影响抽卡页。</summary>
+    /// <summary>游戏书签的“已有记录”计数：星铁官方五星统计也是本机实有记录，不能因完整逐抽库为空而显示暂无记录。</summary>
+    private int GachaDisplaySavedPulls(string gameKey)
+    {
+        EnsureGachaService();
+        var saved = _gachaService!.LoadLatestSummary(gameKey)?.TotalPulls ?? 0;
+        if (gameKey == "hsr")
+        {
+            EnsureHsrStatsStore();
+            if (_hsrStatsSnapshot != null) saved = Math.Max(saved, _hsrStatsSnapshot.OfficialTotalPulls);
+        }
+        return saved;
+    }
+
     private void JumpToGachaTop()
     {
         _scrollPositions[AppPage.Gacha] = 0;
@@ -302,6 +316,7 @@ public partial class MainActivity
     {
         EnsureGachaService();
         EnsureHsrStatsStore();
+        EnsureGachaUiPreferencesLoaded();
         EnsureGachaSelectedGame();
         var rule = GachaGameCatalog.Get(_gachaGame) ?? GachaGameCatalog.Get("genshin")!;
         var tone = GachaGameTone(rule.GameKey);
@@ -731,10 +746,12 @@ public partial class MainActivity
         head.AddView(UiKit.Text(this, "月度抽卡", 14.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         if (summary.Months.Count > 6)
         {
-            var toggle = UiKit.Text(this, _gachaShowAllMonths ? "收起" : $"全部 {summary.Months.Count} 个月", 10.5f, Palette.Violet, bold: true);
-            toggle.SetPadding(UiKit.Dp(8), UiKit.Dp(4), UiKit.Dp(4), UiKit.Dp(4));
-            toggle.Clickable = true;
-            toggle.Click += (_, _) => { _gachaShowAllMonths = !_gachaShowAllMonths; RenderPage(); };
+            var toggle = UiKit.Text(this, _gachaShowAllMonths ? "收起明细 ▲" : $"全部 {summary.Months.Count} 个月 ▼", 11f, Palette.Violet, bold: true);
+            toggle.SetPadding(UiKit.Dp(8), UiKit.Dp(6), UiKit.Dp(4), UiKit.Dp(6));
+            head.Clickable = true; head.Focusable = true;
+            head.SetPadding(0, UiKit.Dp(3), 0, UiKit.Dp(3));
+            head.ContentDescription = _gachaShowAllMonths ? "月度抽卡已展开全部月份，点按收起" : $"月度抽卡目前显示近六个月，点按展开全部 {summary.Months.Count} 个月";
+            head.Click += (_, _) => { UiKit.Haptic(head); _gachaShowAllMonths = !_gachaShowAllMonths; RenderPage(); };
             head.AddView(toggle);
         }
         panel.AddView(head);
@@ -783,13 +800,29 @@ public partial class MainActivity
         var sklandRanking = summary.GameKey is "arknights" or "endfield";
         var panel = UiKit.GlassPanel(this);
         panel.SetPadding(UiKit.Dp(15), UiKit.Dp(14), UiKit.Dp(15), UiKit.Dp(12));
+        var titleCopy = sklandRanking ? "最近六星" : "最近出金";
+        var foldKey = "gold|" + summary.GameKey;
+        var collapsed = _gachaCollapsedRecent.Contains(foldKey);
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
+        head.Clickable = true; head.Focusable = true;
+        head.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 12), Palette.InkAlpha(16), 12);
+        head.SetPadding(0, UiKit.Dp(2), 0, UiKit.Dp(2));
+        head.ContentDescription = titleCopy + (collapsed ? "，已折叠，点按展开" : "，已展开，点按折叠");
+        head.Click += (_, _) =>
+        {
+            UiKit.Haptic(head);
+            if (!_gachaCollapsedRecent.Add(foldKey)) _gachaCollapsedRecent.Remove(foldKey);
+            PersistGachaUiSet("collapsed_recent", _gachaCollapsedRecent);
+            RenderPage();
+        };
         head.AddView(UiKit.Icon(this, Resource.Drawable.ic_star_filled, 15, Palette.Amber),
             new LinearLayout.LayoutParams(UiKit.Dp(15), UiKit.Dp(15)) { RightMargin = UiKit.Dp(6) });
-        head.AddView(UiKit.Text(this, sklandRanking ? "最近六星" : "最近出金", 14.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        head.AddView(UiKit.Text(this, titleCopy, 14.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         head.AddView(UiKit.Text(this, $"{summary.RecentFiveStars.Count} 条", 10f, Palette.Text3, mono: true));
+        head.AddView(UiKit.Text(this, collapsed ? "展开 ▼" : "收起 ▲", 11f, Palette.Violet, bold: true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(8) });
         panel.AddView(head);
+        if (collapsed) return panel;
         var visible = summary.RecentFiveStars.Take(_gachaShowAllGold ? 50 : 8).ToList();
         var hasVerdict = false;
         for (var i = 0; i < visible.Count; i++)
@@ -1041,7 +1074,7 @@ public partial class MainActivity
             var arkCopy = arkHasUp
                 ? $"本期六星角色：{string.Join(" / ", arkInfo!.UpSixNames)}"
                 : "本期六星名单尚未收录";
-            var akNote = UiKit.Text(this, arkCopy, 10.5f, arkHasUp ? Palette.Amber : Palette.Text3, bold: arkHasUp);
+            var akNote = UiKit.Text(this, arkCopy, 11.2f, arkHasUp ? Palette.Amber : Palette.Text3, bold: arkHasUp);
             akNote.SetLineSpacing(0f, 1.3f);
             akNote.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             card.AddView(akNote);
@@ -1051,24 +1084,31 @@ public partial class MainActivity
             // 用实际游戏内 UP 角色/武器美术直接展示「UP 池」；逐项精确资源 ID，找不到的项保持文字说明，不拿其它角色顶替。
             var upFlow = new FlowLayout(this);
             upFlow.SetPadding(0, UiKit.Dp(6), 0, 0);
-            // 第一位 UP 已放大占满左侧展示框；这里只补同池其余 UP 的小头像，避免重复摆同一张图。
+            // v3.15：同池多 UP 必须等权展示。首位已在左侧以 104dp 展示，后续 UP 也使用 104dp 画框，
+            // 标题/标签字号与首位一致，不再把第二个角色缩成 40dp 小头像造成一大一小。
             for (var ui = 1; ui < upIds.Count; ui++)
             {
                 var upId = upIds[ui];
                 var upName = ui < upNames.Count ? upNames[ui] : string.Empty;
-                var upArt = TryGachaOfficialArt(gameKey, upName, upId, 40, GachaKindIcon(kind), tone);
+                var upArt = TryGachaOfficialArt(gameKey, upName, upId, 104, GachaKindIcon(kind), tone);
                 if (upArt == null) continue;
                 EnableGachaArtworkPreview(upArt, gameKey, upName, upId, topRank);
                 var cell = new LinearLayout(this) { Orientation = Orientation.Vertical };
                 cell.SetGravity(GravityFlags.CenterHorizontal);
-                cell.AddView(upArt, new LinearLayout.LayoutParams(UiKit.Dp(40), UiKit.Dp(40)));
-                var caption = UiKit.Text(this, string.IsNullOrWhiteSpace(upName) ? "本期" : upName, 9.5f, Palette.Amber, bold: true);
+                cell.AddView(upArt, new LinearLayout.LayoutParams(UiKit.Dp(104), UiKit.Dp(104)));
+                var caption = UiKit.Text(this, string.IsNullOrWhiteSpace(upName) ? "本期" : upName, 13.2f, Palette.Text, bold: true);
                 caption.SetSingleLine(true);
                 caption.Ellipsize = TextUtils.TruncateAt.End;
                 caption.Gravity = GravityFlags.CenterHorizontal;
-                caption.SetPadding(0, UiKit.Dp(2), 0, 0);
-                cell.AddView(caption, new LinearLayout.LayoutParams(UiKit.Dp(64), ViewGroup.LayoutParams.WrapContent));
-                var cellLp = new ViewGroup.MarginLayoutParams(UiKit.Dp(68), ViewGroup.LayoutParams.WrapContent) { RightMargin = UiKit.Dp(4), BottomMargin = UiKit.Dp(4) };
+                caption.SetPadding(0, UiKit.Dp(6), 0, 0);
+                cell.AddView(caption, new LinearLayout.LayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent));
+                var peerTag = UiKit.Text(this, "本期 UP", 10.2f, Palette.Amber, bold: true);
+                peerTag.Gravity = GravityFlags.CenterHorizontal;
+                peerTag.SetSingleLine(true);
+                peerTag.Ellipsize = TextUtils.TruncateAt.End;
+                peerTag.SetPadding(0, UiKit.Dp(3), 0, 0);
+                cell.AddView(peerTag, new LinearLayout.LayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent));
+                var cellLp = new ViewGroup.MarginLayoutParams(UiKit.Dp(108), ViewGroup.LayoutParams.WrapContent) { RightMargin = UiKit.Dp(8), BottomMargin = UiKit.Dp(8) };
                 cell.LayoutParameters = cellLp;
                 upFlow.AddView(cell);
             }
@@ -1244,7 +1284,20 @@ public partial class MainActivity
             recentLabel.AddView(UiKit.Text(this, topName.StartsWith("S", StringComparison.Ordinal) ? $"最近 {topName}" : $"最近{topName}", 12.2f, Palette.Text3, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             if (pool.FiveStars.Count > recent.Count)
                 recentLabel.AddView(UiKit.Text(this, $"共 {pool.FiveStars.Count} 条", 10.2f, Palette.Text4, mono: true));
+            var recentFoldKey = $"poolgold|{gameKey}|{pool.PoolType}|{pool.Label}";
+            var recentCollapsed = _gachaCollapsedRecent.Contains(recentFoldKey);
+            recentLabel.AddView(UiKit.Text(this, recentCollapsed ? "展开 ▼" : "收起 ▲", 11f, Palette.Violet, bold: true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(8) });
+            recentLabel.Clickable = true; recentLabel.Focusable = true;
+            recentLabel.ContentDescription = recentLabel.ContentDescription + (recentCollapsed ? "，已折叠，点按展开" : "，已展开，点按折叠");
+            recentLabel.Click += (_, _) =>
+            {
+                UiKit.Haptic(recentLabel);
+                if (!_gachaCollapsedRecent.Add(recentFoldKey)) _gachaCollapsedRecent.Remove(recentFoldKey);
+                PersistGachaUiSet("collapsed_recent", _gachaCollapsedRecent);
+                RenderPage();
+            };
             card.AddView(recentLabel);
+            if (!recentCollapsed)
             foreach (var hit in recent)
             {
                 var hitKind = GachaRecordKind(gameKey, hit.PoolType, hit.ItemType);
@@ -1330,6 +1383,7 @@ public partial class MainActivity
         {
             _gachaExpandedRecords.Remove(stateKey);
             _gachaRecordLimits.Remove(stateKey);
+            PersistGachaUiSet("expanded_records", _gachaExpandedRecords);
             RenderPage();
         }
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -1359,6 +1413,7 @@ public partial class MainActivity
             }
             _gachaRecordLimits.Remove(stateKey);
             _gachaExpandedRecords.Add(stateKey);
+            PersistGachaUiSet("expanded_records", _gachaExpandedRecords);
             RenderPage();
         };
         card.AddView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(11) });
@@ -1561,11 +1616,15 @@ public partial class MainActivity
             SetStatus(result.Message);
             if (result.State == GachaFetchState.Ok)
             {
-                // 只有真正读取并保存成功才离开读取页；失败/取消留在读取页，本机既有结果不动。
-                _gachaInfoTab = GachaInfoTab.Results;
-                _gachaScrollToTop = true;
+                // v3.15：保存成功后先让用户确认本次读取结果，再由确认按钮进入分析页；失败/取消留在读取页。
                 UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
-                ShowToast($"抽卡记录已更新 · 新增 {result.AddedCount} 条");
+                ShowGachaReadResultConfirmation(gameKey, result.Message, result.AddedCount, () =>
+                {
+                    _gachaGame = gameKey;
+                    _gachaInfoTab = GachaInfoTab.Results;
+                    _gachaScrollToTop = true;
+                    RenderPage();
+                });
             }
         }
         catch (OperationCanceledException)

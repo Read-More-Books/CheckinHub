@@ -63,7 +63,7 @@ internal static class Round36UserRequestTests
             Has(gacha, "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);", "found path returns immediately with fallback icon/tone");
             Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone)", "pool header async art");
             Has(gacha, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone)", "all detail rows async art");
-            Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 40, GachaKindIcon(kind), tone)", "UP strip uses real character/weapon art");
+            Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 104, GachaKindIcon(kind), tone)", "UP strip uses real character/weapon art");
         });
 
         run("R58 Arknights pity groups: standard/classic shared 99, limited independent, unknown rule unmodeled", () =>

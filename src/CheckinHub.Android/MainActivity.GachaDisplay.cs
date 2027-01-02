@@ -42,6 +42,7 @@ public partial class MainActivity
         var prefix = gameKey + "|";
         foreach (var key in _gachaExpandedRecords.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToList())
             _gachaExpandedRecords.Remove(key);
+        PersistGachaUiSet("expanded_records", _gachaExpandedRecords);
         foreach (var key in _gachaRecordLimits.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToList())
             _gachaRecordLimits.Remove(key);
     }

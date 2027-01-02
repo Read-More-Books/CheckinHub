@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "version": "3.14",
-  "tag": "v3.14",
-  "versionCode": 65,
-  "title": "CheckinHub v3.14 · 完整角色立绘与抽卡记录大图改版",
-  "notes": "中改／功能迭代，versionCode 64→65。①卡池最近出金／最近五星的 UP、歪（非UP）徽标固定在右上角，名称、出金抽数与时间不再被挤占；六游戏列表人像放大到 64dp（星铁统计摘要 48dp、明细 64dp）。②点击高星角色图直接离线展示整幅角色插画，暖纸浅色画台保留透明区域、原比例与全身构图；已核验 682 张整幅角色插画，覆盖六游戏全部旧有可点击人物及新增鸣潮角色，武器／光锥／音擎与露希尔半身预告诚实标作图鉴美术。③聚合此前并入的抽卡页未选游戏折叠、卡池卡片全宽重排、星铁五星统计并入记录页并可折叠、低星图鉴美术补全、首页今日日签完成口径与自动更新调度修正。323 项离线回归通过；Debug、Release 0 errors，APK v2/v3 签名与 ZIP 完整性通过。已在独立离线 Android 15 AVD 实拍原神最近出金与整幅立绘/武器图鉴回退；真实账号实体手机测试由用户完成。整绘统一最长边720px／质量76并保留透明通道，最终 APK 97.14MB（92.64MiB），低于 Gitee 附件上限，双端同包。",
-  "apk": "CheckinHub-3.14.apk",
-  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.14/CheckinHub-3.14.apk",
-  "size": 97141027,
-  "sha256": "82df0f10c00859fad828cd5506b81c4cf47c3f7f20a75b5705cf9b51133df0ac",
-  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.14/CheckinHub-update.json",
-  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.14"
+  "version": "3.15",
+  "tag": "v3.15",
+  "versionCode": 66,
+  "title": "CheckinHub v3.15 · 抽卡展示、折叠与签到修复",
+  "notes": "中改／功能迭代，versionCode 65→66。处理真机反馈：抽卡读取成功先由用户确认再进入记录与分析，所有最近出金／五星与逐抽、分类、星铁卡池可折叠并跨重启保留，整栏可点；星铁概览采用已保存官方统计总抽数，最近五星可折叠；明日方舟同期多 UP 使用一致的104dp图框和匹配字号。吴 Wa 云工具341自动有限重试并给出友好提示，补齐读取窗口右上角游戏图标和关闭按钮样式。OCR定位并清除星铁12张角色缩略图中的首发／加强字样，重建2张首发绶带光锥图，原神武器查看器裁除底部星带；完整角色立绘仍以浅底原比例离线展示。今日台账跨日归档最近14天，昨日周签优先确认归档证据；补入发行方公开的终末地「苍白异动」限时签到说明，不伪造进度；活动筛选改为可换行大胶囊并放大字号、整栏展开折叠。329项离线回归通过；Android Debug 0 errors、模拟器启动及应用主界面/抽卡页检查通过，Release构建完成。最终APK 96,899,363 bytes（92.41MiB），SHA-256 f22a5b1b2357037bc79d494e48e2eb9274917202313f09da4fc1a6c947786d0a，v2/v3签名、zipalign与ZIP完整性通过，内嵌1042个肖像资源，双端同包；真实账号实体手机交互由用户验证。",
+  "apk": "CheckinHub-3.15.apk",
+  "apkUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.15/CheckinHub-3.15.apk",
+  "size": 96899363,
+  "sha256": "f22a5b1b2357037bc79d494e48e2eb9274917202313f09da4fc1a6c947786d0a",
+  "manifestUrl": "https://gitee.com/whyatt/checkin-hub/releases/download/v3.15/CheckinHub-update.json",
+  "releaseUrl": "https://gitee.com/whyatt/checkin-hub/releases/tag/v3.15"
 }

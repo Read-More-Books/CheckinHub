@@ -1672,6 +1672,23 @@ public sealed class SklandAdapter : ICommunityAdapter, IPhoneLoginAdapter, IGame
             }
         }
 
+        // v3.15：森空岛 card/detail 没有游戏内「进游戏签到领奖」这类登录活动的逐日进度，但官方已公告的活动区间仍应可见。
+        // 用 card/detail 自带 currentTs（缺失才用本地时间）判断活动是否在进行；只展示公告事实，不伪造已签天数或已领奖励。
+        var eventReference = InfoLong(detail?["currentTs"]);
+        if (eventReference <= 0) eventReference = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var announced in EndfieldAnnouncementEventCatalog.ActiveAt(eventReference))
+        {
+            snapshot.Events.Add(new ProgressStat
+            {
+                Label = announced.Title,
+                Period = "活动",
+                Kind = ProgressKind.Status,
+                Completed = false,
+                Detail = announced.Detail,
+                StartTimestamp = announced.StartUnix,
+                EndTimestamp = announced.EndUnix,
+            });
+        }
         snapshot.State = InfoState.Ok;
         snapshot.Error = string.Empty;
     }

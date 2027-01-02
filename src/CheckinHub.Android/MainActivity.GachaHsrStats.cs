@@ -27,6 +27,7 @@ public partial class MainActivity
     private void EnsureHsrStatsStore()
     {
         if (_hsrStatsStore != null) return;
+        EnsureGachaUiPreferencesLoaded();
         _hsrStatsStore = new HsrWarpStatsStore(System.IO.Path.Combine(_dataDirectory, "hsr-official-warp"));
         _hsrStatsSnapshot = _hsrStatsStore.LoadLatest();
     }
@@ -165,13 +166,19 @@ public partial class MainActivity
             {
                 _hsrStatsStore!.Save(result.Snapshot);
                 _hsrStatsSnapshot = result.Snapshot;
-                _hsrStatsExpandedTypes.Clear();
-                _hsrStatsCollapsedTypes.Clear();
-                _gachaInfoTab = GachaInfoTab.Results;
-                _gachaScrollToTop = true;
+                // 不重置用户已折叠的卡池；只等用户确认读数后再进入分析页。
+                _gachaMessage = result.Message;
+                _gachaMessageError = false;
                 SetStatus(result.Message);
                 UiKit.Haptic(_pageHost, UiKit.HapticKind.Success);
-                ShowToast("星铁五星统计已更新");
+                var confirmedSnapshot = result.Snapshot;
+                ShowGachaReadResultConfirmation("hsr", $"星铁五星统计已更新：{confirmedSnapshot.FiveStarCount} 条五星记录，已保存总抽数 {confirmedSnapshot.OfficialTotalPulls} 抽。", 0, () =>
+                {
+                    _gachaGame = "hsr";
+                    _gachaInfoTab = GachaInfoTab.Results;
+                    _gachaScrollToTop = true;
+                    RenderPage();
+                });
             }
             else
             {
@@ -296,12 +303,28 @@ public partial class MainActivity
         {
             var briefPanel = UiKit.GlassPanel(this);
             briefPanel.SetPadding(UiKit.Dp(15), UiKit.Dp(14), UiKit.Dp(15), UiKit.Dp(12));
+            var briefFoldKey = "hsr|brief";
+            var briefCollapsed = _gachaCollapsedRecent.Contains(briefFoldKey);
             var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             head.SetGravity(GravityFlags.CenterVertical);
+            head.Clickable = true; head.Focusable = true;
+            head.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 12), Palette.InkAlpha(16), 12);
+            head.SetPadding(0, UiKit.Dp(2), 0, UiKit.Dp(2));
+            head.ContentDescription = "最近五星" + (briefCollapsed ? "，已折叠，点按展开" : "，已展开，点按折叠");
+            head.Click += (_, _) =>
+            {
+                UiKit.Haptic(head);
+                if (!_gachaCollapsedRecent.Add(briefFoldKey)) _gachaCollapsedRecent.Remove(briefFoldKey);
+                PersistGachaUiSet("collapsed_recent", _gachaCollapsedRecent);
+                RenderPage();
+            };
             head.AddView(UiKit.Icon(this, Resource.Drawable.ic_star_filled, 15, Palette.Amber), new LinearLayout.LayoutParams(UiKit.Dp(15), UiKit.Dp(15)) { RightMargin = UiKit.Dp(6) });
             head.AddView(UiKit.Text(this, "最近五星", 14.5f, Palette.Text, bold: true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             head.AddView(UiKit.Text(this, $"{snapshot.BriefItems.Count} 项", 10f, Palette.Text3, mono: true));
+            head.AddView(UiKit.Text(this, briefCollapsed ? "展开 ▼" : "收起 ▲", 11f, Palette.Violet, bold: true), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(8) });
             briefPanel.AddView(head);
+            if (briefCollapsed) { AddWithTopMargin(content, briefPanel, 10); }
+            else {
             foreach (var brief in snapshot.BriefItems)
             {
                 var kind = GachaRecordKind("hsr", string.Empty, brief.Item.ItemType);
@@ -321,6 +344,7 @@ public partial class MainActivity
                 briefPanel.AddView(row);
             }
             AddWithTopMargin(content, briefPanel, 10);
+            }
         }
 
         var shownTypes = 0;
@@ -366,6 +390,7 @@ public partial class MainActivity
         void ToggleCollapsed()
         {
             if (!_hsrStatsCollapsedTypes.Add(type.GachaType)) _hsrStatsCollapsedTypes.Remove(type.GachaType);
+            PersistGachaUiSet("hsr_collapsed_types", _hsrStatsCollapsedTypes);
             RenderPage();
         }
 
@@ -551,7 +576,7 @@ public partial class MainActivity
                 toggle.Gravity = GravityFlags.Center;
                 toggle.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(5));
                 toggle.Clickable = true;
-                toggle.Click += (_, _) => { if (!_hsrStatsExpandedTypes.Add(type.GachaType)) _hsrStatsExpandedTypes.Remove(type.GachaType); RenderPage(); };
+                toggle.Click += (_, _) => { UiKit.Haptic(toggle); if (!_hsrStatsExpandedTypes.Add(type.GachaType)) _hsrStatsExpandedTypes.Remove(type.GachaType); PersistGachaUiSet("hsr_expanded_types", _hsrStatsExpandedTypes); RenderPage(); };
                 panel.AddView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
             }
         }

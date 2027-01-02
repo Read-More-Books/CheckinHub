@@ -454,11 +454,12 @@ public sealed class GachaClient
             var codeText = probe.ToString(System.Globalization.CultureInfo.InvariantCulture);
             targets.Add((codeText, $"探测新池类型 {codeText}", false));
         }
+        var busyRetries = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < targets.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var target = targets[i];
-            progress?.Report($"正在拉取记录 · {target.Label}（{i + 1}/{targets.Count}）");
+            progress?.Report($"正在拉取记录 · {target.Label}（{i + 1}/{targets.Count}）" + (busyRetries.TryGetValue(target.PoolType, out var waiting) && waiting > 0 ? " · 官方繁忙，自动重试中" : string.Empty));
             var body = WuwaGachaProtocol.BuildQueryJson(link, target.PoolType, cfg);
             var requestUrl = url + "?" + WuwaGachaProtocol.BuildQueryString(link, target.PoolType, cfg);
             var (response, networkError, statusCode) = await PostOnceAsync(requestUrl, body, headers, ct).ConfigureAwait(false);
@@ -490,13 +491,23 @@ public sealed class GachaClient
             {
                 if (!target.Known) break; // 未收录的新类型不被识别：视作没有该类型记录
                 var rateLimited = code is 403 or 429 || message.Contains("频繁", StringComparison.Ordinal) || message.Contains("限流", StringComparison.Ordinal) || message.Contains("frequent", StringComparison.OrdinalIgnoreCase) || message.Contains("too many", StringComparison.OrdinalIgnoreCase);
+                // 2027-01 实测：云工具刚完成登录后，官方首个查询偶尔以业务码 341 返回；同一短期授权稍后立刻可读。
+                // 它是临时上游繁忙，不是授权过期，也不应把错误码原样甩给用户。每个已知池最多再给两次短等待，仍失败才明确报“稍后重试”。
+                var transientBusy = code == 341 || string.Equals(message.Trim(), "341", StringComparison.Ordinal);
+                if (transientBusy && target.Known && busyRetries.GetValueOrDefault(target.PoolType) < 2)
+                {
+                    busyRetries[target.PoolType] = busyRetries.GetValueOrDefault(target.PoolType) + 1;
+                    await Task.Delay(Math.Max(350, cfg.PoolSpacingMs), ct).ConfigureAwait(false);
+                    i--;
+                    continue;
+                }
                 // 限流优先于「首池即过期」的启发式：HTTP 200 里的 429/频繁 不能误导用户重新登录。
-                var expired = !rateLimited && (i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase));
+                var expired = !rateLimited && !transientBusy && (i == 0 || code is -101 or -100 || message.Contains("record", StringComparison.OrdinalIgnoreCase) && message.Contains("expire", StringComparison.OrdinalIgnoreCase));
                 return new GachaClientResult
                 {
                     State = rateLimited ? GachaFetchState.RateLimited : expired ? GachaFetchState.AuthKeyExpired : GachaFetchState.Error,
                     Records = result.Records,
-                    Message = rateLimited ? "官方接口提示请求过于频繁或被限流，请稍后再试，不要连续重试" : expired ? "唤取记录授权已过期或无效，请回到官方页面再打开一次「唤取记录」" : "官方记录接口本次没有返回可用数据，请稍后再试",
+                    Message = rateLimited ? "官方接口提示请求过于频繁或被限流，请稍后再试，不要连续重试" : transientBusy ? "官方记录接口暂时繁忙，已自动重试仍未恢复，请稍后重新点「云工具页自动获取」，无需重新登录" : expired ? "唤取记录授权已过期或无效，请回到官方页面再打开一次「唤取记录」" : "官方记录接口本次没有返回可用数据，请稍后再试",
                 };
             }
 

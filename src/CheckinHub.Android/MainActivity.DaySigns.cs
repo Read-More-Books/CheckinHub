@@ -21,6 +21,8 @@ public partial class MainActivity
         // 七格按自然周排列（周一第 1 格 … 周日第 7 格），“今天”落在实际星期位置。
         var todayIndex = ((int)today.DayOfWeek + 6) % 7;
         var start = today.AddDays(-todayIndex);
+        // 昨日及更早不仅看聊天式运行历史，还优先看跨日保留的完成台账（含手动确认、已签到和重试后的最终状态）。
+        var archivedLedger = _todayCheckins.LoadRecentDays();
         var runsByDay = new Dictionary<DateTime, List<CheckinRun>>();
         foreach (var run in _history.Runs)
         {
@@ -43,10 +45,28 @@ public partial class MainActivity
                 ? DaySignState.Empty
                 : day == today
                     ? todayState
-                    : EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
+                    : EvaluateArchivedLedgerDay(day, archivedLedger)
+                      ?? EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);
         }
 
         return states;
+    }
+
+    /// <summary>前一格的完成状态优先读取当天已落盘的台账；有证据但任一必需目标未确认，就不能靠旧摘要或运行结果猜成完成。</summary>
+    private DaySignState? EvaluateArchivedLedgerDay(DateTime day, IReadOnlyDictionary<string, TodayAccountRecord> archived)
+    {
+        if (archived.Count == 0 || _profile.Accounts.Count == 0) return null;
+        var key = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var anyEvidence = false;
+        foreach (var account in _profile.Accounts)
+        {
+            archived.TryGetValue(account.Id + "\u001f" + key, out var record);
+            var status = TodayCheckinStore.GetTodayStatus(account, record, key);
+            if (!status.HasEvidence) continue;
+            anyEvidence = true;
+            if (!status.IsComplete) return DaySignState.Incomplete;
+        }
+        return anyEvidence ? DaySignState.Complete : null;
     }
 
     private static DaySignState EvaluateTodaySignState(PulseStats stats)

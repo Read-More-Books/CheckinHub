@@ -76,8 +76,8 @@ internal static class Round41SignedTodayPulseTests
         run("R68 today ledger summary: complete requires all required targets confirmed, failures stay unconfirmed, manual completion counts as already settled, and all-already is preserved", () =>
         {
             var store = Source("src/CheckinHub.Android/TodayCheckinStore.cs");
-            var method = Between(store, "public static TodayAccountStatus GetTodayStatus(AccountRecord account, TodayAccountRecord? record)", "private static List<(string Step, string Game, string Role)> BuildRequiredTargets");
-            Has(method, "record.LocalDate != LocalDateKey()", "other-day ledger never answers today's status");
+            var method = Between(store, "public static TodayAccountStatus GetTodayStatus(AccountRecord account, TodayAccountRecord? record, string? dateKey = null)", "private static List<(string Step, string Game, string Role)> BuildRequiredTargets");
+            Has(method, "record.LocalDate != requestedDate", "other-day ledger never answers today's status");
             Has(method, "var manual = record.ManuallyCompletedAt.HasValue", "manual completion marker is read");
             Has(method, "record.Completed.TryGetValue(key, out var item) && !record.Unconfirmed.ContainsKey(key)", "confirmed items exclude explicit unconfirmed entries");
             Has(method, "var hasFailure = record.Unconfirmed.Count > 0;", "failures are carried even when not all required targets were reached");
@@ -92,7 +92,8 @@ internal static class Round41SignedTodayPulseTests
             var weekly = Between(days, "private IReadOnlyList<DaySignState> ComputeSevenDayStates()", "private static DaySignState EvaluateTodaySignState(PulseStats stats)");
             Has(weekly, "var todayState = EvaluateTodaySignState(ComputePulseStats());", "today cell reads the same reconciled pulse counts as the ring");
             Has(weekly, "? todayState", "today uses reconciled state");
-            Has(weekly, ": EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);", "earlier days keep history evaluation");
+            Has(weekly, "EvaluateArchivedLedgerDay(day, archivedLedger)", "earlier days prefer persisted confirmed ledger snapshots");
+            Has(weekly, "?? EvaluateDayRuns(runsByDay.TryGetValue(day, out var runs) ? runs : null);", "older runs without ledger archive keep structured history evaluation");
             Has(weekly, "if (_history == null)\n            return states;", "history still required by existing weekly calendar contract");
             var todayEval = Between(days, "private static DaySignState EvaluateTodaySignState(PulseStats stats)", "private readonly record struct HistoryAccountDayState");
             Has(todayEval, "if (stats.Total <= 0)\n            return DaySignState.Empty;", "no accounts stays empty");

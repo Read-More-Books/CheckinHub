@@ -193,7 +193,8 @@ internal static class Round20GachaArtAndTabsTests
 
             var manual = Slice(gacha, "private async Task RunGachaFetchAsync", "\n}");
             Has(manual, "_gachaInfoTab = GachaInfoTab.Read;", "manual fetch starts in reading");
-            Has(manual, "if (result.State == GachaFetchState.Ok)\n            {\n                // 只有真正读取并保存成功才离开读取页；失败/取消留在读取页，本机既有结果不动。\n                _gachaInfoTab = GachaInfoTab.Results;\n                _gachaScrollToTop = true;", "only successful fetch sets results + top");
+            Has(manual, "ShowGachaReadResultConfirmation(gameKey, result.Message, result.AddedCount, () =>", "successful fetch asks the user to confirm the result");
+            Has(manual, "_gachaInfoTab = GachaInfoTab.Results;\n                    _gachaScrollToTop = true;\n                    RenderPage();", "only the confirmed result switches to analysis at top");
             Equal(1, Regex.Matches(manual, Regex.Escape("GachaInfoTab.Results")).Count, "manual fetch has a single success-only switch to results");
 
             var preview = Slice(wuwa, "private void OnWuwaCloudPreviewReady", "private void CommitWuwaCloudPreview");
