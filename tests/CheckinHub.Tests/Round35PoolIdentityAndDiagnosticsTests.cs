@@ -95,7 +95,7 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             Equal(4, summary.Pools.Count, "pools grouped by official pool id (limited, selectable, avail-only standard, uncatalogued)");
             Equal(summary.UpCount, 2, "UP hits across pools");
             Equal(summary.OffBannerCount, 1, "off-banner hits across pools");
-            Equal(summary.VerdictUnknownCount, 3, "unknown six-stars counted across pools (selectable + avail-only + uncatalogued)");
+            Equal(summary.VerdictUnknownCount, 2, "unknown six-stars only for limited-style pools lacking evidence (selectable + uncatalogued); standard pool excluded");
             Equal(66.7, Math.Round(summary.UpCount * 100.0 / (summary.UpCount + summary.OffBannerCount), 1), "summary UP rate uses only judged hits (2 of 3)");
 
             var limited = summary.Pools.First(p => p.PoolType == "LIMITED_79_0_1");
@@ -121,9 +121,10 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             Equal("ark_pool_has_no_static_up_list", selectable.FiveStars[0].VerdictBranch, "selectable pool branch");
 
             var availOnly = summary.Pools.First(p => p.PoolType == "NORM_79_0_4");
-            Equal(null, availOnly.UpWinRate, "avail-only standard pool has no invented verdict");
-            Equal(1, availOnly.VerdictUnknownCount, "avail-only pool six star counted unknown");
-            Equal("ark_pool_has_no_static_up_list", availOnly.FiveStars[0].VerdictBranch, "avail-only pool branch");
+            Equal(null, availOnly.UpWinRate, "standard pool has no invented verdict");
+            Equal(0, availOnly.VerdictUnknownCount, "standard pool is not applicable and is not counted as unknown");
+            Equal(null, availOnly.FiveStars[0].IsFeatured, "standard pool six star carries no UP/off label");
+            Equal("ark_standard_pool_no_off_banner", availOnly.FiveStars[0].VerdictBranch, "standard pool branch explicitly not applicable");
 
             var future = summary.Pools.First(p => p.PoolType == "FUTURE_99_0_1");
             Equal(null, future.UpWinRate, "uncatalogued pool has no invented verdict");
@@ -194,7 +195,7 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             var summary = GachaAnalyzer.BuildSummary("endfield", data);
             Equal(summary.UpCount, 1, "single UP hit counted");
             Equal(summary.OffBannerCount, 1, "single off-banner hit counted");
-            Equal(summary.VerdictUnknownCount, 3, "only unresolved character six stars counted unknown (joint + standard + uncatalogued)");
+            Equal(summary.VerdictUnknownCount, 2, "only unresolved character six stars in joint/uncatalogued pools count unknown; standard excluded");
             Equal(50.0, Math.Round(summary.UpCount * 100.0 / (summary.UpCount + summary.OffBannerCount), 1), "UP rate uses judged char hits only");
 
             var special = summary.Pools.First(p => p.PoolType == "special_1_0_2");
@@ -210,8 +211,9 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
 
             var standard = summary.Pools.First(p => p.PoolType == "standard");
             Equal(null, standard.UpWinRate, "standard pool has no invented UP rate");
-            Equal(1, standard.VerdictUnknownCount, "standard unknown counted");
-            Equal("ef_pool_has_no_single_up6", standard.FiveStars[0].VerdictBranch, "standard branch");
+            Equal(0, standard.VerdictUnknownCount, "standard pool excluded from unknown verdicts");
+            Equal(null, standard.FiveStars[0].IsFeatured, "standard six star is not labelled UP or off-banner");
+            Equal("ef_standard_pool_no_off_banner", standard.FiveStars[0].VerdictBranch, "standard branch explicitly not applicable");
 
             var future = summary.Pools.First(p => p.PoolType == "future_char_9");
             Equal(1, future.VerdictUnknownCount, "uncatalogued char pool unknown counted");
@@ -226,7 +228,9 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             var inventory = GachaAnalyzer.ExplainVerdicts("endfield", data);
             Equal(7, inventory.Count, "inventory includes every six-star hit");
             Equal(2, inventory.Count(v => v.Branch == "not_character_item"), "two weapon hits are not applicable to the character UP verdict");
-            Equal(3, inventory.Count(v => v.IsFeatured == null && v.Branch != "not_character_item"), "three unknown character hits");
+            Equal(3, inventory.Count(v => v.IsFeatured == null && v.Branch != "not_character_item"), "joint, standard and uncatalogued remain unlabelled");
+            Equal(2, inventory.Count(v => v.Branch is "ef_pool_has_no_single_up6" or "ef_pool_not_in_catalog"), "only joint and uncatalogued are genuine unknown verdicts");
+            Equal(1, inventory.Count(v => v.Branch == "ef_standard_pool_no_off_banner"), "standard is explicitly not applicable");
         });
 
         run("R56 ApiTrace redacts tokens/cookies/phone/uid and keeps only safe metadata", () =>
@@ -391,7 +395,7 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
                 Equal(3, result.AddedCount, "three records added");
                 Equal(1, result.Summary!.UpCount, "summary UP count from official pool list");
                 Equal(1, result.Summary.OffBannerCount, "summary off-banner count from official pool list");
-                Equal(1, result.Summary.VerdictUnknownCount, "summary unknown count from avail-only pool");
+                Equal(0, result.Summary.VerdictUnknownCount, "standard avail-only pool is not applicable, not unknown");
                 Check(diag.CurrentRunId == null, "run closed after sync");
 
                 var runs = diag.Snapshot();
@@ -425,11 +429,11 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
                 Equal("ark_six_not_in_official_pool_up_list", off.Branch, "off-banner branch in diagnostics");
                 Has(off.Note!, "featured=false", "off-banner note");
                 var unknown = verdicts.First(v => v.PoolId == "NORM_79_0_4");
-                Equal("ark_pool_has_no_static_up_list", unknown.Branch, "unknown branch in diagnostics");
-                Has(unknown.Note!, "featured=unknown", "unknown note");
+                Equal("ark_standard_pool_no_off_banner", unknown.Branch, "standard pool branch in diagnostics");
+                Has(unknown.Note!, "not_applicable", "standard pool note is not unknown/off-banner");
                 var summaryEntry = entries.FirstOrDefault(e => e.Interface == "gacha.verdict.summary");
                 Check(summaryEntry != null, "verdict summary recorded");
-                Has(summaryEntry!.Note!, "tops=3;up=1;off=1;unknown=1", "verdict inventory summary counts");
+                Has(summaryEntry!.Note!, "tops=3;up=1;off=1;unknown=0", "verdict inventory summary excludes standard pools from unknown");
                 Check(entries.All(e => e.Kind == "gacha" || e.Kind == "verdict"), "only gacha/verdict entries recorded through fake transport");
 
                 var export = diag.ExportText();

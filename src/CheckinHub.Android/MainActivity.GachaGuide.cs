@@ -33,7 +33,7 @@ public partial class MainActivity
         var tone = GachaGameTone(rule.GameKey);
         var panel = UiKit.GlassPanel(this);
         panel.SetPadding(UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(14), UiKit.Dp(13));
-        BuildGuideHeader(panel, rule.GameKey, "星铁完整逐抽 · 手机取链", "需要四星、三星逐抽时使用，无需电脑");
+        BuildGuideHeader(panel, rule.GameKey, "崩坏：星穹铁道 · 完整逐抽", "手机取链，无需电脑；需要四星、三星逐抽时使用");
         var steps = new[] {
             ("选择取链工具", "Ascent（推荐）或 HoYoGet-Next，从项目发布页获取。"),
             ("打开游戏内跃迁历史", "进入「跃迁 → 查看详情 / 历史记录」，等列表加载。"),

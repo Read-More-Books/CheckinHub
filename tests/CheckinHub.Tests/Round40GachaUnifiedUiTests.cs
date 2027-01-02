@@ -82,23 +82,23 @@ internal static class Round40GachaUnifiedUiTests
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             var stats = Source("src/CheckinHub.Android/MainActivity.GachaHsrStats.cs");
-            Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone);", "generic pool hero uses actual UP art at large size");
+            Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, heroArtDp, GachaKindIcon(kind), tone);", "generic pool hero uses actual UP art at large size");
             Has(gacha, "heroArt.LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);", "hero artwork fills its entire display frame");
-            Has(gacha, "body.AddView(leftHero, new LinearLayout.LayoutParams(UiKit.Dp(108)", "artwork is left column of media card");
-            Has(gacha, "body.AddView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));", "stats and records occupy right column");
+            Has(gacha, "var cellLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);", "artwork is left column of media card");
+            Has(gacha, "castRow.AddView(cell, cellLp);", "stats and records occupy right column");
             Has(gacha, "AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", "full pull details stay full-width under the card");
             Has(gacha, "var featuredHit = pool.FiveStars.Where(hit => hit.IsFeatured == true)", "hero prefers actual featured hit over off-banner result");
             Has(gacha, "heroResourceId = featuredHit.ResourceId; heroTag = \"最近命中的 UP\";", "hero label stays honest about aggregated pool types");
-            Has(gacha, "StatItem($\"UP 命中 {pool.UpCount}\", Palette.Success, Resource.Drawable.ic_check_circle, true);", "pool statistics include UP hits");
-            Has(gacha, "StatItem($\"歪（非UP） {pool.OffBannerCount}\", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);", "pool statistics include explicit off-banner count");
+            Has(gacha, "StatItem(\"UP 命中\", $\"{pool.UpCount} 次\", Palette.Success);", "pool statistics include UP hits as two-line metric");
+            Has(gacha, "StatItem(\"歪（非UP）\", $\"{pool.OffBannerCount} 次\", Palette.Danger);", "pool statistics include explicit off-banner count");
             Has(gacha, "var verdictCopy = off ? \"歪（非UP）\" : \"UP\";", "each judged top hit carries UP/off-banner badge");
             Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, recentArtDp,", "right-column rows retain actual item art");
             HasNot(gacha, "歪了", "old vague off-banner wording removed");
-            Has(stats, "TryGachaOfficialArt(\"hsr\", pool.UpItem.Name, pool.UpItem.ItemId, 104, GachaKindIcon(upKind), upTone);", "HSR per-pool UP art enlarged to 104dp");
+            Has(stats, "TryGachaOfficialArt(\"hsr\", pool.UpItem.Name, pool.UpItem.ItemId, 76, GachaKindIcon(upKind), upTone);", "HSR per-pool UP art shrunk into horizontal identity row");
             Has(stats, "art.LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);", "HSR UP art fills its square display box");
-            Has(stats, "StatRow(\"累计抽数\", $", "HSR right column shows per-pool total as a row");
-            Has(stats, "StatRow(\"命中 UP\", $", "HSR right column shows per-pool UP hits as a row");
-            Has(stats, "titleRow = UiKit.Text(this, poolTitle, 14.8f, Palette.Text, bold: true)", "HSR pool name enlarged to match other records");
+            Has(stats, "(\"累计抽数\", $\"{pool.TotalCount} 抽\", Palette.Text)", "HSR pool total uses equal-width two-line cell");
+            Has(stats, "(\"命中 UP\", $\"{pool.UpCount} 次\", Palette.Success)", "HSR UP hits use equal-width two-line cell");
+            Has(stats, "titleRow = UiKit.Text(this, poolTitle, 15.2f, Palette.Text, bold: true)", "HSR pool title matches Genshin card hierarchy");
         });
 
         run("R70 low-rarity real game art is bundled for all five catalog games and unknown identities still stay unresolved", () =>

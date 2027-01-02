@@ -61,9 +61,9 @@ internal static class Round36UserRequestTests
             HasNot(view, "return view.HasBitmap ? view : null;", "helper must not discard views waiting on background decode");
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
             Has(gacha, "return new OfficialItemIconView(this, path, sizeDp, fallbackIconRes, fallbackTint);", "found path returns immediately with fallback icon/tone");
-            Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, 104, GachaKindIcon(kind), tone)", "pool header async art");
+            Has(gacha, "TryGachaOfficialArt(gameKey, heroName, heroResourceId, heroArtDp, GachaKindIcon(kind), tone)", "pool compact hero uses async art");
             Has(gacha, "TryGachaOfficialArt(gameKey, record.Name, record.ResourceId, artSize, GachaKindIcon(kind), kindTone)", "all detail rows async art");
-            Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 104, GachaKindIcon(kind), tone)", "UP strip uses real character/weapon art");
+            Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 92, GachaKindIcon(kind), tone)", "Arknights equal cast row uses real character art");
         });
 
         run("R58 Arknights pity groups: standard/classic shared 99, limited independent, unknown rule unmodeled", () =>

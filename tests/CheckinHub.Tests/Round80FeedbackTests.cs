@@ -18,11 +18,19 @@ internal static class Round80FeedbackTests
             foreach (var name in new[] { "expanded_records", "collapsed_categories", "collapsed_recent", "hsr_expanded_types", "hsr_collapsed_types" })
                 Has(prefs, "\"" + name + "\"", "persisted fold set " + name);
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "_gachaCollapsedRecent = new(StringComparer.Ordinal)", "recent-panel collapse memory");
-            Has(gacha, "head.Clickable = true; head.Focusable = true;", "whole global recent-gold header receives touch");
-            Has(gacha, "poolgold|{gameKey}|{pool.PoolType}|{pool.Label}", "per-pool recent fold key");
-            Has(gacha, "if (!recentCollapsed)", "collapsed pool recent rows stay hidden");
-            Has(gacha, "PersistGachaUiSet(\"collapsed_recent\", _gachaCollapsedRecent);", "recent fold persists");
+            Has(gacha, "_gachaCollapsedRecent = new(StringComparer.Ordinal)", "recent-panel collapse memory retained for global gold and HSR brief");
+            var goldStart = gacha.IndexOf("private View BuildGachaGoldLog(", StringComparison.Ordinal);
+            var goldEnd = gacha.IndexOf("private View BuildGachaStatGrid(", goldStart, StringComparison.Ordinal);
+            Check(goldStart > 0 && goldEnd > goldStart, "global gold panel scope");
+            var gold = gacha[goldStart..goldEnd];
+            Has(gold, "var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };", "global recent-gold header is a plain title");
+            Check(!gold.Contains("head.Clickable = true", StringComparison.Ordinal) && !gold.Contains("收起 ▲\", 11f", StringComparison.Ordinal), "global header has no independent arrow or click affordance");
+            Has(gold, "BuildGachaFoldControl(false, $\"展开{titleCopy} · {summary.RecentFiveStars.Count} 条 ▼\"", "collapsed global gold exposes one bottom expand button");
+            Has(gold, "BuildGachaFoldControl(true, $\"展开{titleCopy} · {summary.RecentFiveStars.Count} 条 ▼\", $\"收起{titleCopy} ▲\"", "expanded global gold uses the same bottom button to collapse");
+            Has(gacha, "PersistGachaUiSet(\"collapsed_recent\", _gachaCollapsedRecent);", "global recent fold persists");
+            Has(gacha, "var poolRecordsCanFold = displaySettings.ShowFullRecords && pool.Records.Count > 0;", "pool preview and detail share one expanded-records state");
+            Has(gacha, "(!poolRecordsCanFold || poolRecordsExpanded)", "pool recent preview only shows when its single records fold is expanded");
+            Check(!gacha.Contains("poolgold|", StringComparison.Ordinal), "no separate per-pool recent-gold fold control remains");
             var hsr = Source("src/CheckinHub.Android/MainActivity.GachaHsrStats.cs");
             Has(hsr, "briefFoldKey = \"hsr|brief\"", "HSR recent five-stars fold");
             Check(!hsr.Contains("_hsrStatsCollapsedTypes.Clear();", StringComparison.Ordinal), "fetch must not discard user's collapsed HSR pools");
@@ -45,10 +53,21 @@ internal static class Round80FeedbackTests
         run("R80 Arknights multiple rate-up artwork has equal 104dp frames and matching title/tag sizes", () =>
         {
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "TryGachaOfficialArt(gameKey, upName, upId, 104, GachaKindIcon(kind), tone)", "extra UP art matches hero size");
-            Has(gacha, "new LinearLayout.LayoutParams(UiKit.Dp(104), UiKit.Dp(104))", "extra UP frame matches hero");
-            Has(gacha, "string.IsNullOrWhiteSpace(upName) ? \"本期\" : upName, 13.2f", "extra UP name matches hero");
-            Has(gacha, "\"本期 UP\", 10.2f", "extra UP tag matches hero");
+            var a = gacha.IndexOf("if (gameKey == \"arknights\" && upIds.Count > 0)", StringComparison.Ordinal);
+            var b = gacha.IndexOf("// 其它游戏：缩小的主视觉居左", a, StringComparison.Ordinal);
+            Check(a > 0 && b > a, "Arknights multi-UP cast scope");
+            var cast = gacha[a..b];
+            Has(cast, "for (var ui = 0; ui < upIds.Count; ui++)", "every UP character including the first is rendered in one equal row");
+            Has(cast, "TryGachaOfficialArt(gameKey, upName, upId, 92, GachaKindIcon(kind), tone)", "each UP art uses the same compact 92dp frame");
+            Has(cast, "new LinearLayout.LayoutParams(UiKit.Dp(92), UiKit.Dp(92))", "cast art width and height are equal for all characters");
+            Has(cast, "new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)", "all UP cells get equal weight");
+            Has(cast, "string.IsNullOrWhiteSpace(upName) ? \"本期 UP\" : upName, 13.4f", "all UP names share one size");
+            Has(cast, "var peerTag = UiKit.Text(this, \"UP\", 9.2f", "all UP tags share one compact inline badge");
+            Check(!cast.Contains("if (upArt == null) continue;", StringComparison.Ordinal), "a missing art never silently drops one of two UP characters");
+            var headIdx = gacha.IndexOf("outer.AddView(head);", gacha.IndexOf("private View BuildGachaPoolCard", StringComparison.Ordinal), StringComparison.Ordinal);
+            var castIdx = gacha.IndexOf("if (gameKey == \"arknights\" && upIds.Count > 0)", StringComparison.Ordinal);
+            var introIdx = gacha.IndexOf("var akNote = UiKit.Text(this, arkCopy", StringComparison.Ordinal);
+            Check(headIdx > 0 && headIdx < castIdx && castIdx < introIdx, "Arknights card order is pool name, equal cast, then pool introduction");
         });
 
         run("R80 WuWa code 341 is transient, retried before classification, with friendly final copy", () =>

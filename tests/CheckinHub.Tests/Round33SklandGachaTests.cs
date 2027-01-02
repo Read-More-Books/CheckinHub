@@ -637,8 +637,8 @@ internal static class Round33SklandGachaTests
             var login = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
             var skland = Source("src/CheckinHub.Android/MainActivity.GachaSkland.cs");
             var main = Source("src/CheckinHub.Android/MainActivity.cs");
-            Has(gacha, "\"arknights\" => \"方舟\"", "Arknights short bookmark name");
-            Has(gacha, "\"endfield\" => \"终末地\"", "Endfield short bookmark name");
+            Has(gacha, "private static string GachaShortGameName(string key)", "all bookmarks resolve through the official-name helper");
+            Has(gacha, "=> GachaGameCatalog.Get(key)?.DisplayName ?? key;", "no short aliases remain for HSR, Arknights or Endfield");
             Has(gacha, "var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };", "two-row outer container");
             Has(gacha, "if (index % 3 == 0)", "three tiles per row");
             Has(gacha, "row!.AddView(tile, lp);", "tiles placed into row not narrow single line");
@@ -666,9 +666,9 @@ internal static class Round33SklandGachaTests
             Has(gacha, "? $\"最近 {topName}\" : $\"最近{topName}\"", "history title uses the real top rank name");
             Has(gacha, "? (hit.IsFree ? \"免费抽\" : hit.IntervalComplete", "free six hit labelled explicitly");
             Has(gacha, "summary.GameKey == \"endfield\" ? $\"付费间隔 {hit.Pity} 抽\" : $\"本池间隔 {hit.Pity} 抽\"", "paid vs observed pool intervals accurately named");
-            Has(gacha, "StatItem($\"{topName} × {pool.TopCount}\"", "pool card reports only top-rank count using game-appropriate name");
-            Has(gacha, "StatItem($\"{secondName} × {pool.FourCount}\"", "pool card reports second-rank count using game-appropriate name");
-            Has(gacha, "StatItem($\"{topName}率 {pool.TopRate:0.00}%\"", "pool card top-rank rate");
+            Has(gacha, "StatItem($\"{topName}数量\", pool.TopCount.ToString(), Palette.Amber);", "pool card reports top-rank count in an equal-width two-line metric using the game-appropriate name");
+            Has(gacha, "StatItem($\"{secondName}数量\", pool.FourCount.ToString(), gameKey == \"arknights\" ? Palette.Amber : Palette.Info);", "pool card reports second-rank count in an equal-width metric using game-appropriate name");
+            Has(gacha, "StatItem(rateLabel, $\"{pool.TopRate:0.00}%\"", "pool card top-rank rate uses two-line cells");
             Has(gacha, "武器申领不计入抽数保底。", "Endfield weapon/unmodeled pool explains why no single-item pity gauge is shown");
             Has(gacha, "保底规则未收录，暂只统计抽数。", "Arknights uncatalogued pool refuses unsupported hard-pity claim");
             Has(gacha, "该池可见记录中暂无{topName}", "empty top-rank state uses real rank name and is not invented");

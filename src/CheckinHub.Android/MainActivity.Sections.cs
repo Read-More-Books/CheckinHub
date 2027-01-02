@@ -102,9 +102,7 @@ public partial class MainActivity
     {
         var wrap = new FrameLayout(this);
         wrap.LayoutParameters = new LinearLayout.LayoutParams(UiKit.Dp(34), UiKit.Dp(34));
-        wrap.Clickable = true;
-        wrap.Focusable = true;
-        wrap.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
+        // 折叠入口只有整条标题栏一个：箭头只是状态图示，不再单独接收点击。
         var chevron = new ImageView(this);
         chevron.SetImageResource(Resource.Drawable.ic_chevron_down);
         chevron.SetColorFilter(Palette.Text2, PorterDuff.Mode.SrcIn);
@@ -135,8 +133,7 @@ public partial class MainActivity
             global::Android.Util.Log.Info("CheckinHubPerf",
                 $"SectionToggle key={key} collapsed={section.Collapsed} elapsed={elapsed}ms");
         }
-        wrap.Click += (_, _) => ToggleSection(chevron);
-        // v3.15：不仅右下角小箭头，整条标题横栏（包括标题、计数和留白）都可展开/折叠；
+        // 整条标题横栏是唯一展开/折叠入口；箭头只是随状态旋转的图示，自身不可点击。
         // 右侧刷新/跳转等独立按钮仍是子视图点击，不会被父级误触。
         header.Clickable = true;
         header.Focusable = true;

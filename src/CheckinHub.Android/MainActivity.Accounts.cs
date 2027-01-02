@@ -142,10 +142,7 @@ public partial class MainActivity
         chevronWrap.Visibility = account.Roles.Count > 0 ? ViewStates.Visible : ViewStates.Invisible;
         if (account.Roles.Count > 0)
         {
-            chevronWrap.Clickable = true;
-            chevronWrap.Focusable = true;
-            chevronWrap.ContentDescription = collapsed ? "展开角色" : "折叠角色";
-            chevronWrap.Background = UiKit.Ripple(UiKit.RoundRect(Color.Transparent, 10), Palette.InkAlpha(18), 10);
+            // 角色折叠由整条账号横栏接收，箭头仅作方向图示。
         }
 
         parent.AddView(chevronWrap);
@@ -226,31 +223,31 @@ public partial class MainActivity
         more.Click += (_, _) => ShowAccountMenu(account);
         parent.AddView(more);
 
-        parent.Click += (_, _) =>
-        {
-            _selectedAccountId = account.Id;
-            SetStatus($"已选择账号：{AccountName(account)}");
-            UpdateStatusBar();
-            RenderPage();
-        };
-
         container.AddView(parent);
         container.AddView(UiKit.Divider(this, Palette.LineTint(16)));
 
+        LinearLayout? roleBody = null;
         if (account.Roles.Count > 0)
         {
-            var roleBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            roleBody = new LinearLayout(this) { Orientation = Orientation.Vertical };
             roleBody.Visibility = collapsed ? ViewStates.Gone : ViewStates.Visible;
             roleBody.Alpha = collapsed ? 0f : 1f;
             foreach (var role in account.Roles)
                 roleBody.AddView(BuildRoleRow(account, role));
             container.AddView(roleBody);
 
-            if (chevronWrap.Clickable)
-            {
-                chevronWrap.Click += (_, _) => ToggleRoleCollapse(account, chevron, roleBody);
-            }
         }
+
+        // 同一账号横栏既选择账号，也作为角色列表唯一的展开/折叠入口；「更多」和 UID 复制保留各自点击。
+        parent.Click += (_, _) =>
+        {
+            _selectedAccountId = account.Id;
+            if (account.Roles.Count > 0 && roleBody != null)
+                ToggleRoleCollapse(account, chevron, roleBody);
+            SetStatus($"已选择账号：{AccountName(account)}");
+            UpdateStatusBar();
+            RenderPage();
+        };
 
         return container;
     }
@@ -849,7 +846,9 @@ public partial class MainActivity
                         pending[role] = target;
                     RefreshState();
                 }
-                parentCheck.Click += (_, _) => ToggleGroup();
+                // 整行是唯一的组选开关；内嵌勾选图示不再另挂点击，避免一次点击触发两次。
+                parentCheck.Clickable = false;
+                parentCheck.Focusable = false;
                 gameRow.Clickable = true;
                 gameRow.Click += (_, _) => ToggleGroup();
                 list.AddView(UiKit.Divider(this, Palette.LineTint(14)));

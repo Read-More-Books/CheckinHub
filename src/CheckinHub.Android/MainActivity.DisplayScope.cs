@@ -224,7 +224,9 @@ public partial class MainActivity
                             pending[role] = target;
                         RefreshState();
                     }
-                    parent.Click += (_, _) => ToggleGroup();
+                    // 整行是唯一的组选开关；内嵌勾选图示不再另挂点击，避免一次点击触发两次。
+                    parent.Clickable = false;
+                    parent.Focusable = false;
                     gameRow.Clickable = true;
                     gameRow.Click += (_, _) => ToggleGroup();
                     list.AddView(UiKit.Divider(this, Palette.LineTint(14)));

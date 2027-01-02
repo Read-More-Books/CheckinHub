@@ -106,7 +106,7 @@ internal static class Round39GachaDisplaySettingsTests
             Has(gacha, "var displaySettings = GachaDisplay(hasFullSummary ? summary!.GameKey : \"hsr\");", "results and official-only HSR load per-game settings");
             Has(gacha, "AddWithTopMargin(content, BuildGachaDisplayBar(rule, hasFullSummary ? summary : null), 10);", "results toolbar sits above overview for all six games including HSR");
             Has(gacha, "var hasGold = summary.RecentFiveStars.Count > 0 && displaySettings.IsRankVisible(summary.TopRank);", "recent gold list respects top-rank visibility");
-            Has(gacha, "if (pool.FiveStars.Count > 0 && showTopRecords)", "pool recent top records respect top-rank visibility");
+            Has(gacha, "var poolRecordsCanFold = displaySettings.ShowFullRecords && pool.Records.Count > 0;", "pool preview follows the single full-record fold state");
             Has(gacha, "if (pool.Records.Count > 0 && displaySettings.ShowFullRecords) AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", "complete-record switch hides entire detail section");
             Has(gacha, "var ordered = allNewest.Where(record => displaySettings.IsRankVisible(record.Rank)).ToList();", "detail list uses selected ranks");
             Has(gacha, "var hiddenCount = allNewest.Count - ordered.Count;", "hidden count kept for transparent summary");
@@ -115,7 +115,7 @@ internal static class Round39GachaDisplaySettingsTests
             Has(display, "private static Color GachaRankTone(string gameKey, int rank)", "shared rarity tone helper");
             Has(display, "if (gameKey == \"arknights\" && rank >= 5) return Palette.Amber;", "Arknights five-star remains gold");
             Has(display, "if (rank == 4 && gameKey != \"zzz\") return Palette.Violet;", "four-star is visibly distinguished");
-            Has(gacha, "var toggle = UiKit.Text(this, expanded ? \"收起完整记录 ▲\" : $\"展开全部记录 · {ordered.Count} 条 ▼\"", "single bottom fold control exists in both states");
+            Has(gacha, "var toggle = UiKit.Text(this, expanded ? \"收起抽卡记录 ▲\" : $\"展开抽卡记录 · {ordered.Count} 条 ▼\"", "single bottom fold control exists in both states");
             Has(gacha, "if (expanded) { Collapse(); return; }", "bottom collapse wired");
             Has(gacha, "void Collapse()", "shared collapse helper");
             Has(gacha, "_gachaExpandedRecords.Remove(stateKey);", "collapse clears expanded state");
@@ -156,7 +156,7 @@ internal static class Round39GachaDisplaySettingsTests
             var stats = Source("src/CheckinHub.Android/MainActivity.GachaHsrStats.cs");
             var code = CodeOnly(stats);
             foreach (var token in new[] { "读取五星统计 · 免进游戏", "只读取五星记录、UP 标记、抽数与垫抽", "不含四星/三星逐抽", "记录总抽数", "五星总数", "命中 UP", "歪（非UP）",
-                "最近五星", "本期五星", "第 {hit.GachaCount} 抽出金", "按时间倒序", "暂无垫抽数据" })
+                "最近五星", "本期 UP", "累计抽数", "第 {hit.GachaCount} 抽出金", "按时间倒序", "暂无垫抽数据" })
                 Has(stats, token, "HSR stats clean copy");
             foreach (var banned in new[] { "官方", "UP 物品", "is_up", "retcode", "gacha_count", "e_hkrpg_token" })
                 HasNot(code, banned, "HSR stats visible code has no internal jargon");

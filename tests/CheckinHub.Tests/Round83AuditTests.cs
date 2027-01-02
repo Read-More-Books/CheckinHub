@@ -21,15 +21,22 @@ internal static class Round83AuditTests
         run("R83 statistics: every pool metric occupies an equal-weight cell and an odd last item keeps its half-width place", () =>
         {
             var g = Src("CheckinHub.Android", "MainActivity.Gacha.cs");
-            var a = g.IndexOf("var stats = new List<(string Text, Color Tone, int Icon, bool Filled)>();", StringComparison.Ordinal);
-            var b = g.IndexOf("if (sklandRanking && gameKey == \"endfield\" && pool.FreeCount > 0)", a, StringComparison.Ordinal);
-            Check(a > 0 && b > a, "pool stats grid scope");
-            var block = g[a..b];
-            Contains(block, "var lp = new LinearLayout.LayoutParams(0, UiKit.Dp(36), 1f);", "both columns weight=1 and height=36dp");
-            Contains(block, "row.AddView(new View(this), lp);", "odd trailing item keeps half-width placeholder");
-            Contains(block, "copy.SetSingleLine(true);", "metric labels stay one line inside equal cells");
-            Contains(block, "copy.Ellipsize = TextUtils.TruncateAt.End;", "long labels truncate instead of changing cell widths");
-            Check(block.Split("StatItem(").Length - 1 >= 8, "base metrics and UP verdicts share the same grid");
+            var a = g.IndexOf("private View BuildGachaStatGrid(", StringComparison.Ordinal);
+            var b = g.IndexOf("private View BuildGachaPoolCard(", a, StringComparison.Ordinal);
+            Check(a > 0 && b > a, "equal-width grid helper scope");
+            var helper = g[a..b];
+            Contains(helper, "private View BuildGachaStatGrid(IReadOnlyList<(string Label, string Value, Color Tone)> items, int columns = 4)", "pool metric grid defaults to four equal columns");
+            Contains(helper, "var lp = new LinearLayout.LayoutParams(0, UiKit.Dp(52), 1f);", "every metric cell has equal weight and equal height");
+            Contains(helper, "if (col < columns - 1) lp.RightMargin = UiKit.Dp(6);", "only inter-column gaps consume width");
+            Contains(helper, "row.AddView(new View(this), lp);", "unused trailing cells keep their equal-width slots");
+            Contains(helper, "var label = UiKit.Text(this, item.Label, 9.4f, Palette.Text3);", "first line is the metric label");
+            Contains(helper, "var value = UiKit.Text(this, item.Value, 13.2f, item.Tone, bold: true, mono: false);", "second line is the bold metric value");
+            var ps = g.IndexOf("var stats = new List<(string Label, string Value, Color Tone)>();", StringComparison.Ordinal);
+            var pe = g.IndexOf("if (sklandRanking && gameKey == \"endfield\" && pool.FreeCount > 0)", ps, StringComparison.Ordinal);
+            Check(ps > 0 && pe > ps, "pool metric definitions scope");
+            var block = g[ps..pe];
+            foreach (var metric in new[] { "数量", "平均出金", "出货率", "不歪率", "UP 命中", "歪（非UP）", "未判定" }) Contains(block, metric, "two-line metric family includes " + metric);
+            Contains(block, "statsWrap.AddView(BuildGachaStatGrid(stats)", "pool cards use the shared equal-width two-line grid");
             HasNot(block, "new FlowLayout(this)", "no wrapping FlowLayout remains in pool statistics");
         });
 
@@ -40,8 +47,8 @@ internal static class Round83AuditTests
             var e = g.IndexOf("private static string GachaDetailTime(", s, StringComparison.Ordinal);
             Check(s > 0 && e > s, "append records scope");
             var block = g[s..e];
-            Check(block.Split("收起完整记录 ▲").Length - 1 == 1, "records have exactly one collapse affordance");
-            Contains(block, "var toggle = UiKit.Text(this, expanded ? \"收起完整记录 ▲\" : $\"展开全部记录 · {ordered.Count} 条 ▼\"", "record toggle shows expand or collapse in the same bottom control");
+            Check(block.Split("收起抽卡记录 ▲").Length - 1 == 1, "records have exactly one collapse affordance");
+            Contains(block, "var toggle = UiKit.Text(this, expanded ? \"收起抽卡记录 ▲\" : $\"展开抽卡记录 · {ordered.Count} 条 ▼\"", "record toggle shows expand or collapse in the same bottom control");
             Contains(block, "if (expanded) { Collapse(); return; }", "toggle collapses first, otherwise expands and persists");
             var h = Src("CheckinHub.Android", "MainActivity.GachaHsrStats.cs");
             var hs = h.IndexOf("private View BuildHsrTypePanel(", StringComparison.Ordinal);

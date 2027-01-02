@@ -104,18 +104,17 @@ internal static class Round41ArtworkViewerAndCardLayoutTests
             var end = gacha.IndexOf("private static string GachaRankCopy(", start, StringComparison.Ordinal);
             Check(start > 0 && end > start, "pool card method scope located");
             var method = gacha[start..end];
-            var lower = method.IndexOf("var lowerBody = new LinearLayout(this)", StringComparison.Ordinal);
-            var statsIdx = method.IndexOf("var stats = new List<(string Text, Color Tone, int Icon, bool Filled)>();", StringComparison.Ordinal);
-            var gridIdx = method.IndexOf("var statsGrid = new LinearLayout(this)", StringComparison.Ordinal);
+            var titleIdx = method.IndexOf("outer.AddView(head);", StringComparison.Ordinal);
+            var heroIdx = method.IndexOf("const int heroArtDp = 76;", StringComparison.Ordinal);
+            var statsIdx = method.IndexOf("var stats = new List<(string Label, string Value, Color Tone)>();", StringComparison.Ordinal);
+            var gridIdx = method.IndexOf("statsWrap.AddView(BuildGachaStatGrid(stats)", StringComparison.Ordinal);
             var verdictIdx = method.IndexOf("if (pool.VerdictUnknownCount > 0)", gridIdx, StringComparison.Ordinal);
-            var recentIdx = method.IndexOf("if (pool.FiveStars.Count > 0 && showTopRecords)", StringComparison.Ordinal);
+            var recentIdx = method.IndexOf("if (pool.FiveStars.Count > 0 && showTopRecords && (!poolRecordsCanFold || poolRecordsExpanded))", StringComparison.Ordinal);
             var detailIdx = method.IndexOf("AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", StringComparison.Ordinal);
-            Check(lower > 0 && statsIdx > lower && gridIdx > statsIdx && verdictIdx > gridIdx && recentIdx > verdictIdx && detailIdx > recentIdx, "equal-width stats/verdict/recent follow the lower full-width body; details remain last");
-            Has(method, "outer.AddView(lowerBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));", "lower body attached to outer card, not hero-right column");
-            Has(method, "card = lowerBody;", "subsequent stats and rows go to the full-width body");
-            var body = method[..lower];
-            Check(body.Contains("card.AddView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(10))", StringComparison.Ordinal), "main pity meter remains beside hero as compact summary");
-            Check(!body.Contains("StatPill($\"UP 命中", StringComparison.Ordinal) && !body.Contains("StatItem($\"UP 命中", StringComparison.Ordinal), "stats are not packed into the tall narrow right column");
+            Check(titleIdx > 0 && titleIdx < heroIdx && heroIdx < statsIdx && statsIdx < gridIdx && gridIdx < verdictIdx && verdictIdx < recentIdx && recentIdx < detailIdx, "title, compact left-right hero, equal-width metrics, verdict note, recent preview and sole records toggle follow in order");
+            Has(method, "var card = outer;", "all metrics and rows stay in the full-width card flow");
+            Has(method, "var poolRecordsCanFold = displaySettings.ShowFullRecords && pool.Records.Count > 0;", "only the full-record toggle governs preview and detail visibility");
+            Check(!method.Contains("poolgold|", StringComparison.Ordinal), "no second per-pool recent-gold fold control remains");
         });
 
         run("R72 pool recent rows: larger artwork, verdict pill anchored at the right, never pushed under the name on the left", () =>

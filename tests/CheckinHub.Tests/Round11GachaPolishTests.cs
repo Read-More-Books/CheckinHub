@@ -163,7 +163,7 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "tile.SetGravity(GravityFlags.CenterHorizontal);", "icon, name and record preview are centered like stationery bookmarks");
             Contains(gacha, "Palette.Alpha(tone, 0.17f), 20, Palette.Alpha(tone, 0.64f), 1.6f", "active bookmark strengthens both wash and outline");
             Contains(gacha, "tile.ContentDescription = $", "selected bookmark exposes full accessible description");
-            Contains(gacha, "\"hsr\" => \"星铁\",", "short game label fits tab");
+            Contains(gacha, "=> GachaGameCatalog.Get(key)?.DisplayName ?? key;", "bookmarks use each game's official full name");
             Contains(gacha, "var active = key == _gachaGame;", "selected state per game");
             Contains(gacha, "if (_gachaFetching || _gachaGame == key) return;", "tap switches active page only when idle");
             Contains(gacha, "tile.Click += (_, _) =>", "game is clickable");
