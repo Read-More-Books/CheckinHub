@@ -536,7 +536,7 @@ public sealed class GachaService
                     ItemName = NullIfEmpty(ApiTraceRedactor.SanitizeDisplay(v.Name, 40)),
                     ItemTime = NullIfEmpty(ApiTraceRedactor.SanitizeDisplay(v.Time, 24)),
                     Branch = v.Branch,
-                    Note = v.IsFeatured == true ? "featured=true" : v.IsFeatured == false ? "featured=false" : "featured=unknown",
+                    Note = v.IsFeatured == true ? "featured=true" : v.IsFeatured == false ? "featured=false" : (v.Branch is "ark_standard_pool_no_off_banner" or "ef_standard_pool_no_off_banner") ? "not_applicable" : "featured=unknown",
                 });
             }
             list.Add(new DiagnosticEntry

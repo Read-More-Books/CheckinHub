@@ -126,6 +126,8 @@ public sealed class HsrWarpStatsService
                         var pageRequest = await RequestWarpAsync("five_star_list", extras).ConfigureAwait(false);
                         if (pageRequest.Failure != null) return WithCounts(pageRequest.Failure);
                         var parsed = HsrWarpStatsProtocol.ParseFiveStarPage(pageRequest.Root, gachaType, page > 0 ? maxId : null);
+                        if (!HsrWarpStatsProtocol.SupportsUpVerdict(gachaType))
+                            foreach (var hit in parsed.FiveStars) hit.IsUp = null;
                         typeStats.FiveStars.AddRange(parsed.FiveStars);
                         if (parsed.PityReturned && !typeStats.PityReturned)
                         {

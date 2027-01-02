@@ -253,8 +253,9 @@ public static class GachaAnalyzer
                         stats.OffBannerCount++;
                         if (endfield) hit.IsVerifiedPermanentStandard = GachaPermanentStandardCatalog.IsVerifiedPermanentStandard(gameKey, record.ResourceId);
                     }
-                    else if (string.Equals(record.ItemType, "角色", StringComparison.Ordinal))
+                    else if (VerdictApplies(gameKey, poolType, record))
                     {
+                        // 只有真正按当期 UP 名单判断的卡池才存在“未判定”；常驻池不参与 UP／歪统计。
                         stats.VerdictUnknownCount++;
                     }
                     if (endfield && free)
@@ -452,12 +453,38 @@ public static class GachaAnalyzer
     /// 统一的逐条 UP／歪判定入口。返回 null 表示不适用或证据不足（不适用不计入未判定；适用但证据不足由调用方计入未判定）。
     /// 分支代码只用于诊断，不含任何账号凭据或 UID。
     /// </summary>
+    /// <summary>方舟限定类寻访(限定1/联动2/庆典3/特殊8)才可能判断当期 UP／歪；标准0、单UP常驻5、中坚4/6/7/10、联合9等常驻轮换池没有“歪”，只按六星统计。</summary>
+    internal static bool IsArknightsVerdictRule(int ruleType) => ruleType is 1 or 2 or 3 or 8;
+
+    /// <summary>该条最高星是否属于“按已验证当期 UP 名单判定”的范围；不适用时不计入歪、不判定也不计未判定。</summary>
+    private static bool VerdictApplies(string gameKey, string poolType, GachaRecord record)
+    {
+        if (!string.Equals((record.ItemType ?? string.Empty).Trim(), "角色", StringComparison.Ordinal)) return false;
+        if (gameKey == "arknights")
+        {
+            var info = GachaArknightsPoolCatalog.Find(poolType);
+            // 未收录的池不能证明是常驻，保留未判定；已收录的限定类缺名单也保留未判定，常驻类直接不适用。
+            return info == null || IsArknightsVerdictRule(info.RuleType);
+        }
+        if (gameKey == "endfield")
+        {
+            var info = GachaEndfieldPoolCatalog.Find(poolType);
+            if (info == null) return true;
+            // 基础/启程为常驻新手池，不参与；联合/自选没有唯一 UP 证据时保留未判定；其余没有单一 UP 的池不适用。
+            return info.HasUpSix || info.PoolType == "joint";
+        }
+        return false;
+    }
+
     private static (bool? Featured, string Branch) ResolveVerdict(string gameKey, GachaPoolRule? poolRule, string poolType, GachaRecord record)
     {
         var itemType = (record.ItemType ?? string.Empty).Trim();
         if (gameKey == "arknights")
         {
             if (!string.Equals(itemType, "角色", StringComparison.Ordinal)) return (null, "not_character_item");
+            var info = GachaArknightsPoolCatalog.Find(poolType);
+            if (info != null && !IsArknightsVerdictRule(info.RuleType))
+                return (null, "ark_standard_pool_no_off_banner");
             var branch = GachaArknightsPoolCatalog.ExplainUpSix(poolType, record.ResourceId, record.Name);
             var verdict = GachaArknightsPoolCatalog.JudgeUpSix(poolType, record.ResourceId, record.Name);
             return (verdict, branch);
@@ -465,9 +492,12 @@ public static class GachaAnalyzer
         if (gameKey == "endfield")
         {
             if (!string.Equals(itemType, "角色", StringComparison.Ordinal)) return (null, "not_character_item");
+            var efInfo = GachaEndfieldPoolCatalog.Find(poolType);
+            if (efInfo != null && efInfo.PoolType is "standard" or "beginner")
+                return (null, "ef_standard_pool_no_off_banner");
             var upSix = GachaOfficialVerdictCatalog.EndfieldUpSixId(poolType);
             if (upSix == null)
-                return (null, GachaEndfieldPoolCatalog.Find(poolType) == null ? "ef_pool_not_in_catalog" : "ef_pool_has_no_single_up6");
+                return (null, efInfo == null ? "ef_pool_not_in_catalog" : "ef_pool_has_no_single_up6");
             var rid = (record.ResourceId ?? string.Empty).Trim();
             if (rid.Length == 0) return (null, "ef_missing_resource_id");
             var isUp = string.Equals(rid, upSix, StringComparison.OrdinalIgnoreCase);

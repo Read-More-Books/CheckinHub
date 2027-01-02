@@ -72,8 +72,12 @@ public sealed class HsrWarpStatsSnapshot
     public int FiveStarCount => Types.Sum(t => t.FiveStars.Count);
     public int PoolStatCount => Types.Sum(t => t.PoolStats.Count);
     public int OfficialTotalPulls => Types.Sum(t => t.PoolStats.Sum(p => p.TotalCount));
-    public int OfficialUpCount => Types.Sum(t => t.FiveStars.Count(f => f.IsUp == true));
-    public int OfficialOffCount => Types.Sum(t => t.FiveStars.Count(f => f.IsUp == false));
+    private IEnumerable<HsrWarpFiveStar> VerdictEligibleHits => Types
+        .Where(t => Services.HsrWarpStatsProtocol.SupportsUpVerdict(t.GachaType))
+        .SelectMany(t => t.FiveStars);
+    public int OfficialUpCount => VerdictEligibleHits.Count(f => f.IsUp == true);
+    public int OfficialOffCount => VerdictEligibleHits.Count(f => f.IsUp == false);
+    public int OfficialUnmarkedVerifiedCount => VerdictEligibleHits.Count(f => f.IsUp == null);
 }
 
 public enum HsrWarpStatsOutcome

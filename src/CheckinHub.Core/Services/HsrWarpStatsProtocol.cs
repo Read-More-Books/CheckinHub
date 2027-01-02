@@ -51,6 +51,9 @@ public static class HsrWarpStatsProtocol
     public static readonly string[] BadgeCookieNames = { "e_hkrpg_token", "e_lrsag", "SERVERID", "SERVERCORSID" };
 
     /// <summary>六类池与官方 GachaType_* 键；顺序即界面分区顺序。</summary>
+    /// <summary>常驻与新手跃迁没有 UP／歪：即使旧快照或官方字段带了 is_up，也不得展示歪或未标注。</summary>
+    public static bool SupportsUpVerdict(string? gachaType) => gachaType is "11" or "12" or "21" or "22";
+
     public static readonly IReadOnlyList<(string GachaType, string Key, string Label)> PoolTypes = new[]
     {
         ("11", "GachaType_AvatarUp", "角色活动跃迁"),

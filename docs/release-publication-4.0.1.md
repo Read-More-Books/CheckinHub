@@ -3,7 +3,7 @@
 ## 版本与产物
 
 - 类型：小改／修订（+0.01），基于已发布 v4.0，versionCode 67→68，versionName 4.0.1。
-- Release 代码／源提交：f6d94d423f30cc750708630b6ec2f4341884dbf5，annotated tag v4.0.1。
+- Release 源码：本记录所在的最终 main 提交（在版本提交 f6d94d4 之后补入本轮五份核心判定修复；签名 APK 构建自包含这些修复的同一工作树）。annotated tag v4.0.1 指向该最终提交。
 - APK：CheckinHub-4.0.1.apk，96,944,419 bytes（92.45 MiB），SHA-256 c08609cf33987b254c2bef1e7a7d8c85a93dca536e58fa7d9b3d8942c49acc3e。
 - apksigner verify：v2 true、v3 true（RC=0）；zipalign -c -P 16 -v 4 RC=0；zipfile.testzip None，2882 entries，内嵌 1042 个 gacha-portraits。
 - aapt2 badging：com.checkinhub.app versionCode 68 versionName 4.0.1，compile/target SDK 36。
