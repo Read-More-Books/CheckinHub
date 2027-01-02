@@ -101,6 +101,9 @@ public sealed class AppSettings
     /// <summary>启动后自动开始签到。默认关闭；只有用户主动开启才执行。</summary>
     public bool AutoCheckinOnStartup { get; set; }
 
+    /// <summary>预防风控的稳健签到模式，默认开启：只领游戏内签到奖励，不做社区写请求、积分探测和奖励日历补全。关闭后才会同时领取米游社社区奖励。</summary>
+    public bool SafeCheckinMode { get; set; } = true;
+
     /// <summary>v1.0.23 起一次性关闭旧版沿用的自动启动签到；完成后记住用户之后主动选择的值。</summary>
     public bool AutoStartDefaultsMigrated { get; set; }
 

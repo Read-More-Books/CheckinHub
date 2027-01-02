@@ -112,9 +112,11 @@ public sealed class RefreshHealthLedger
     {
         var text = (raw ?? string.Empty).Trim();
         if (text.Length == 0) return RefreshFailureKind.Other;
-        // 风控/限流必须先判：平台可能在挑战提示里写「请稍后重试」甚至「重新登录」，
+        // 风控/限流/客户端配置被拒必须先判：平台可能在挑战提示里写「请稍后重试」甚至「重新登录」，
         // 但这不是凭据失效，不能据此引导用户反复重新登录。
-        if (ContainsAny(text, "安全验证", "人机验证", "极验", "滑块验证", "验证码", "风控", "频率限制", "访问频繁", "操作频繁", "请求过于频繁", "请求频繁", "请求过多", "请求过多", "访问受限", "暂时限制", "被限流", "限流", "拒绝访问", "captcha", "geetest", "rate limit", "too many requests", "http 403", "http 429", "retcode 1034", "retcode 10035", "retcode 5003", "retcode 10041", "retcode -110", "retcode 429"))
+        // 码表依据 UIGF 与开源实现：1034/10035/10041/5003 为验证挑战，-110/1028/10101/HTTP429 为频率限制，
+        // -10001/invalid request 为请求头或客户端版本不被接受。按接口族可能变化，因此只做保守熔断，不猜新参数。
+        if (ContainsAny(text, "安全验证", "人机验证", "极验", "滑块验证", "验证码", "风控", "频率限制", "访问频繁", "操作频繁", "请求过于频繁", "请求频繁", "请求过多", "请求过多", "访问受限", "暂时限制", "被限流", "限流", "拒绝访问", "captcha", "geetest", "rate limit", "too many requests", "http 403", "http 429", "retcode 1034", "retcode 10035", "retcode 5003", "retcode 10041", "retcode -110", "retcode 429", "retcode 403", "retcode 1028", "retcode 10101", "retcode -10001", "retcode -3101", "retcode -3202", "retcode -3235", "retcode -3503", "invalid request"))
             return RefreshFailureKind.PlatformVerificationOrRateLimit;
         if (ContainsAny(text, "登录状态已过期", "登录已过期", "登录已失效", "请重新登录", "需要重新登录", "缺少库街区 Token", "token 过期", "token过期", "token 已失效", "token已失效", "cookie 已失效", "cookie已失效", "cookie_token 已失效", "凭证已失效", "凭据已失效", "授权已失效", "Cookie 过期", "未授权", "Unauthorized", "HTTP 401", "code 220", "（220）", "873"))
             return RefreshFailureKind.LoginExpired;

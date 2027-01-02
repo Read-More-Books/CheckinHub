@@ -89,7 +89,7 @@ public partial class MainActivity
         var names = active.Select(p => $"{p.Account.Community.DisplayName()} · {RiskAccountName(p.Account)}").ToList();
         _riskAlertTitle.Text = active.Count == 1 ? "平台限制了自动请求 · 登录不一定失效" : $"平台限制了 {active.Count} 个账号的自动请求";
         var who = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 个账号" : string.Empty);
-        _riskAlertBody.Text = $"{who} 的自动请求被平台安全验证或频率限制拦截；这不等于登录失效，重新登录也不会解除限制。自动刷新与自动签到已暂停，不会自动重试，也不会继续其他角色或卡池。若今天已在官方 App 手动签到：今天无需再处理，点「今天已手动签到」即可，App 不会再发请求。想查看人工处理步骤或在亲自验证后只重试一次，请点上方标题区域。";
+        _riskAlertBody.Text = $"{who} 的自动请求被安全验证或频率限制拦截，登录不一定失效。自动刷新与签到已暂停，不会自动重试。今天已手动签到请点「今天已手动签到」；查看验证步骤请点上方标题。";
         _riskAlertBar.Visibility = ViewStates.Visible;
         _riskAlertBar.Invalidate();
     }
@@ -120,8 +120,8 @@ public partial class MainActivity
             SetSession(account.Id, SessionPhase.ManualCompleted, "今日已手动签到");
         UpdateRiskAlert();
         var message = saved
-            ? "已记录：今天已在官方 App 手动完成。今天不再自动签到这个账号，也不会发送重试；明天恢复正常检查。"
-            : "已收起提示，但今日手动完成记录没有保存成功；今天不会再发送自动重试，请稍后可再点一次。";
+            ? "已记录：今天已在官方 App 手动完成，不再自动签到或重试；明天恢复。"
+            : "已收起提示，但今日记录未保存；请稍后再试。";
         SetStatus(saved ? "今天已手动完成：今天不再自动重试，明天恢复检查" : "已收起提示，但今日手动完成记录保存失败");
         UpdateStatusBar();
         RenderPage();
@@ -175,7 +175,7 @@ public partial class MainActivity
         _refreshHealth.TryGet(account.Id, out var health);
         var community = account.Community.DisplayName();
         var stage = string.IsNullOrWhiteSpace(health?.LastFailureStage) ? "平台请求" : health!.LastFailureStage;
-        var message = $"检测到「{community} · {RiskAccountName(account)}」在{stage}时遇到平台安全验证或频率限制。\n\n请按顺序手动处理：\n1. 打开 {community} 官方 App，进入这个账号，自己手动完成签到，或在官方 App 出现安全验证时由你亲自完成滑块/人机验证。\n2. 确认官方 App 已正常完成，再回到 CheckinHub。\n3. 点下方「已手动验证，重试一次」。应用只发送这一次签到请求；若仍被拦截会重新进入冷却，自动任务继续暂停，不会循环重试。\n\n如果今天已经在官方 App 手动签到：不要再重复请求签到（重复请求可能继续触发风控）。点「今天已手动签到」即可：今天不再自动重试这个账号，提示收起，明天恢复正常检查。\n\n注意：本提示是平台风控，不是网络故障，也不是登录已失效；重新登录不会自动解除风控。网络失败请稍后普通重试，无需做验证。";
+        var message = $"「{community} · {RiskAccountName(account)}」在{stage}遇到安全验证或请求频繁。\n\n1. 到{community}官方 App 手动完成签到或验证。\n2. 完成后回到这里，点「已手动验证，重试一次」；仅发送一次，仍受限会继续暂停。\n\n今天已签到请点「今天已手动签到」，今天不再自动请求。\n这不是登录失效，重新登录不会解除限制；网络失败不是风控，稍后普通重试即可。";
         new AlertDialog.Builder(this)
             .SetTitle("平台风控提示 · 请手动验证一次")
             .SetMessage(message)

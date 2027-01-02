@@ -470,7 +470,7 @@ internal static class Round35PoolIdentityAndDiagnosticsTests
             Has(gachaUi, "本期六星名单尚未收录", "missing Endfield/Arknights mapping is shown explicitly");
             HasNot(gachaUi, "ArknightsUpNames(", "old date-based Arknights UP candidate label removed");
             HasNot(gachaUi, "按最近六星时间", "old date-based Arknights UP wording removed");
-            Has(gachaUi, "捕获明光触发明细未随记录提供，不作逐抽标注", "capture radiance status explicitly not provided");
+            Has(gachaUi, "捕获明光不作逐抽标注", "capture radiance status explicitly not provided");
             Has(gachaUi, "branch={hit.VerdictBranch}", "unknown verdict log carries branch");
             var verdictFile = Src("src/CheckinHub.Core/Services/GachaOfficialVerdictCatalog.generated.cs");
             HasNot(verdictFile, "ArkWindows", "old Arknights date-window heuristic removed from catalog");

@@ -95,6 +95,10 @@ internal static class Program
 Round40GachaUnifiedUiTests.Run(Run);
         Round41ArtworkViewerAndCardLayoutTests.Run(Run);
         Round80FeedbackTests.Run(Run);
+        Round81UpdateResumeTests.Run(Run);
+        Round82DownloadTelemetryTests.Run(Run);
+        Round83AuditTests.Run(Run);
+        Round85RiskPreventionTests.Run(Run);
         Round40LaunchUpdatePromptTests.Run(Run);
         Round41SignedTodayPulseTests.Run(Run);
         Console.WriteLine();

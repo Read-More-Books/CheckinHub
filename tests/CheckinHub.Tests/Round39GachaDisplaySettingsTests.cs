@@ -115,12 +115,12 @@ internal static class Round39GachaDisplaySettingsTests
             Has(display, "private static Color GachaRankTone(string gameKey, int rank)", "shared rarity tone helper");
             Has(display, "if (gameKey == \"arknights\" && rank >= 5) return Palette.Amber;", "Arknights five-star remains gold");
             Has(display, "if (rank == 4 && gameKey != \"zzz\") return Palette.Violet;", "four-star is visibly distinguished");
-            Has(gacha, "var collapse = UiKit.Text(this, \"收起完整记录 ▲\"", "bottom collapse control exists after expanded rows");
-            Has(gacha, "collapse.Click += (_, _) => Collapse();", "bottom collapse wired");
+            Has(gacha, "var toggle = UiKit.Text(this, expanded ? \"收起完整记录 ▲\" : $\"展开全部记录 · {ordered.Count} 条 ▼\"", "single bottom fold control exists in both states");
+            Has(gacha, "if (expanded) { Collapse(); return; }", "bottom collapse wired");
             Has(gacha, "void Collapse()", "shared collapse helper");
             Has(gacha, "_gachaExpandedRecords.Remove(stateKey);", "collapse clears expanded state");
             Has(gacha, "_gachaRecordLimits.Remove(stateKey);", "collapse resets page limit");
-            Has(gacha, "head.AddView(UiKit.Text(this, expanded ? \"收起 ▲\" : \"展开 ▼\"", "top header still toggles both ways");
+            HasNot(gacha, "head.AddView(UiKit.Text(this, expanded ? \"收起 ▲\" : \"展开 ▼\"", "top header no longer duplicates the bottom toggle");
             Has(display, "private const int GachaDisplayPrefsVersion = 1;", "settings schema versioned");
             Has(display, "$\"gacha_display_v{GachaDisplayPrefsVersion}_{gameKey}_{suffix}\"", "preference key namespaced per game and suffix");
             Has(display, "private GachaDisplaySettings GachaDisplay(string gameKey)", "settings read per game");
@@ -130,18 +130,18 @@ internal static class Round39GachaDisplaySettingsTests
             Has(display, ".PutBoolean(GachaDisplayPrefKey(gameKey, \"show_full\"), settings.ShowFullRecords)", "full-record switch persisted");
             Has(display, ".PutInt(GachaDisplayPrefKey(gameKey, \"rank_mask\"), settings.RankMask)", "rank mask persisted");
             Has(display, "ShowGachaDisplaySettings(string gameKey)", "settings dialog method");
-            Has(display, "BuildModalHeader(\"抽卡记录显示\"", "settings sheet title");
+            Has(display, "BuildModalHeader(\"记录显示\"", "settings sheet title");
             Has(display, "fullText.AddView(UiKit.Text(this, \"显示完整记录\"", "complete-record toggle label");
             Has(display, "new ToggleSwitch(this)", "native app switch for complete records");
             Has(display, "new CheckBoxView(this)", "app checkbox for each rank");
             Has(display, "GachaDisplayRules.AvailableRanks(gameKey, summary).ToList()", "dialog lists only ranks the game has");
             Has(display, "foreach (var rank in ranks)", "one checkbox per available rank");
-            Has(display, "ShowToast(\"至少保留一个星级；不想看明细可以关闭「显示完整记录」\")", "guards against empty rank selection");
+            Has(display, "ShowToast(\"至少保留一个星级\")", "guards against empty rank selection");
             Has(display, "new AuroraButton(this, \"恢复默认\"", "reset to defaults action");
             Has(display, "new AuroraButton(this, \"完成\"", "apply action");
             Has(display, "SaveGachaDisplay(gameKey, new GachaDisplaySettings { ShowFullRecords = showFull, RankMask = mask });", "apply saves both controls");
             Has(display, "ShowGachaDisplaySettings(rule.GameKey);", "adjust opens this game only");
-            Has(display, "逐抽明细已关闭 · 只保留概览、出金与卡池统计", "toolbar explains master off");
+            Has(display, "逐抽明细已关闭", "toolbar explains master off");
             // 可见界面不再出现内部术语；投影到界面的文字保持简洁。
             foreach (var banned in new[] { "官方", "UP 物品", "官方顺序", "官方池 ID", "官方池型", "官方分类", "cardPoolType=" })
                 HasNot(gachaCode, banned, "gacha results UI has no internal jargon");
@@ -155,8 +155,8 @@ internal static class Round39GachaDisplaySettingsTests
         {
             var stats = Source("src/CheckinHub.Android/MainActivity.GachaHsrStats.cs");
             var code = CodeOnly(stats);
-            foreach (var token in new[] { "读取五星统计 · 免进游戏", "这里只读取五星记录", "不含四星/三星逐抽", "记录总抽数", "五星总数", "命中 UP", "歪（非UP）",
-                "最近五星", "本期五星", "第 {hit.GachaCount} 抽出金", "按时间倒序", "暂未返回当前垫抽，因此不计算进度" })
+            foreach (var token in new[] { "读取五星统计 · 免进游戏", "只读取五星记录、UP 标记、抽数与垫抽", "不含四星/三星逐抽", "记录总抽数", "五星总数", "命中 UP", "歪（非UP）",
+                "最近五星", "本期五星", "第 {hit.GachaCount} 抽出金", "按时间倒序", "暂无垫抽数据" })
                 Has(stats, token, "HSR stats clean copy");
             foreach (var banned in new[] { "官方", "UP 物品", "is_up", "retcode", "gacha_count", "e_hkrpg_token" })
                 HasNot(code, banned, "HSR stats visible code has no internal jargon");

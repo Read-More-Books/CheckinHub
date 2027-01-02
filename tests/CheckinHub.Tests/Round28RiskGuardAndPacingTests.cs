@@ -169,7 +169,7 @@ internal static class Round28RiskGuardAndPacingTests
             Has(accounts, "case SessionPhase.ManualCompleted:", "manual completion has own chip icon/color");
             var risk = Source("src/CheckinHub.Android/MainActivity.RiskAlert.cs");
             Has(risk, "平台限制了自动请求 · 登录不一定失效", "banner title separates platform limit from login");
-            Has(risk, "重新登录也不会解除限制", "banner explains relogin does not clear platform limit");
+            Has(risk, "登录不一定失效", "banner separates login validity from platform limit");
             Has(risk, "var action = UiKit.Text(this, \"今天已手动签到，不再提示\"", "already manually signed is the primary one-tap action");
             Has(risk, "action.Click += (_, _) => MarkActiveRiskManuallyCompleted();", "primary action records manual completion, does not retry");
             Has(risk, "private void MarkActiveRiskManuallyCompleted()", "multi-account manual completion chooser exists");
@@ -314,7 +314,9 @@ internal static class Round28RiskGuardAndPacingTests
             Has(canonical, "if (!string.IsNullOrWhiteSpace(existing))\n            return existing;", "any existing fingerprint is authoritative, no flag-based replacement");
             HasNot(canonical, "deviceFpServer\") == \"1\"", "local fingerprints are not replaced just because they were locally generated");
             var fpCalls = System.Text.RegularExpressions.Regex.Matches(src, System.Text.RegularExpressions.Regex.Escape("EnsureServerDeviceFpAsync(account, deviceId")).Count;
-            Check(fpCalls >= 5, "login exchange, validation, check-in, info, battle all resolve the same canonical fingerprint; calls=" + fpCalls);
+            Check(fpCalls >= 4, "login exchange, validation, info and battle still resolve one canonical fingerprint; calls=" + fpCalls);
+            var checkinFlow = Between(src, "public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(", "// ---------------- 游戏内实时数据");
+            HasNot(checkinFlow, "EnsureServerDeviceFpAsync(", "check-in never requests or sends a mismatched device fingerprint");
             Equal(1, System.Text.RegularExpressions.Regex.Matches(src, System.Text.RegularExpressions.Regex.Escape("EnsureDeviceFp(account)")).Count, "legacy random generator only as fallback inside canonical helper");
             var cookieMethod = Between(src, "private async Task EnsureCookieAsync(", "private async Task<(bool ok, string cookieToken");
             Has(cookieMethod, "await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken)", "token exchange uses canonical fingerprint");

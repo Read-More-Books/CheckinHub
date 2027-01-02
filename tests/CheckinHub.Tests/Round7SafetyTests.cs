@@ -128,9 +128,10 @@ internal static class Round7SafetyTests
         {
             var root = SourceRoot();
             var adapter = File.ReadAllText(Path.Combine(root, "src", "CheckinHub.Core", "Adapters", "MiHoYoAdapter.cs"));
-            Contains(adapter, "private const int SignWriteSpacingMs = 900", "pacing constant");
+            Contains(adapter, "private const int SignWriteSpacingMs = 2200", "preventive pacing constant");
             Contains(adapter, "if (verificationBlocked)", "later writes stop after challenge");
-            Contains(adapter, "await Task.Delay(SignWriteSpacingMs, cancellationToken)", "spacing between consecutive writes");
+            Contains(adapter, "await SignWriteSpacingAsync(cancellationToken)", "jittered spacing between consecutive writes");
+            Contains(adapter, "SignWriteSpacingMs + Random.Shared.Next(SignWriteJitterMaxMs + 1)", "every check-in request waits at least 2.2s with bounded random jitter");
             Contains(adapter, "var challengeMarker = ReadOptionalBool(signData?[\"success\"]);", "game sign marker read tri-state");
             Contains(adapter, "if (challengeMarker == true)", "explicit truthy marker is verification, not success");
             Contains(adapter, "else if (challengeMarker == false)", "only explicit false marker can succeed");

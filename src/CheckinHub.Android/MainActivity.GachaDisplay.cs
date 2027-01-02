@@ -111,7 +111,7 @@ public partial class MainActivity
         var showFull = current.ShowFullRecords;
         OpenModal(card =>
         {
-            card.AddView(BuildModalHeader("抽卡记录显示", $"{rule.DisplayName} · 只影响记录怎么显示，不改变抽卡统计", iconRes: Resource.Drawable.ic_settings, iconColor: Palette.Violet));
+            card.AddView(BuildModalHeader("记录显示", rule.DisplayName, iconRes: Resource.Drawable.ic_settings, iconColor: Palette.Violet));
 
             // 主开关：是否展示逐抽明细。关闭只收起明细，概览、出金与卡池进度照常保留。
             var fullRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -120,7 +120,7 @@ public partial class MainActivity
             fullRow.Background = UiKit.RoundRect(Palette.Alpha(Palette.Violet, 0.07f), 14, Palette.Alpha(Palette.Violet, 0.20f), 1);
             var fullText = new LinearLayout(this) { Orientation = Orientation.Vertical };
             fullText.AddView(UiKit.Text(this, "显示完整记录", 13f, Palette.Text, bold: true));
-            var fullDesc = UiKit.Text(this, "开启后可在每个卡池下方展开逐抽明细；关闭后不再显示明细。", 10.2f, Palette.Text2);
+            var fullDesc = UiKit.Text(this, "控制各卡池的逐抽明细。", 10.2f, Palette.Text2);
             fullDesc.SetLineSpacing(0f, 1.32f);
             fullDesc.SetPadding(0, UiKit.Dp(3), UiKit.Dp(8), 0);
             fullText.AddView(fullDesc);
@@ -133,14 +133,10 @@ public partial class MainActivity
             fullRow.AddView(fullSwitch);
             card.AddView(fullRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-            var rankTitle = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            rankTitle.SetPadding(UiKit.Dp(2), UiKit.Dp(15), UiKit.Dp(2), UiKit.Dp(3));
-            rankTitle.AddView(UiKit.Text(this, "显示哪些星级", 11.5f, Palette.Text3, bold: true));
-            var rankTip = UiKit.Text(this, rule.TopRank >= 6 ? "这个游戏有六星；可分别选择六星、五星、四星、三星等。" : rule.TopRank == 4 ? "绝区零以 S / A / B 分级。" : "可分别选择五星、四星、三星等；这个游戏没有六星。", 9.8f, Palette.Text4);
-            rankTip.SetLineSpacing(0f, 1.3f);
-            rankTip.SetPadding(0, UiKit.Dp(3), 0, 0);
-            rankTitle.AddView(rankTip);
-            card.AddView(rankTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+            // 只列出这个游戏真实存在且本机数据支持的档位：原神/星铁/鸣潮无六星，绝区零为 S/A/B，方舟与终末地有六星。
+            var rankTitle = UiKit.Text(this, "显示哪些星级", 11.5f, Palette.Text3, bold: true);
+            rankTitle.SetPadding(UiKit.Dp(2), UiKit.Dp(15), UiKit.Dp(2), UiKit.Dp(5));
+            card.AddView(rankTitle);
 
             var checks = new Dictionary<int, CheckBoxView>();
             foreach (var rank in ranks)
@@ -166,7 +162,7 @@ public partial class MainActivity
                     var next = !check.Checked;
                     if (!next && (mask & ~bit) == 0)
                     {
-                        ShowToast("至少保留一个星级；不想看明细可以关闭「显示完整记录」");
+                        ShowToast("至少保留一个星级");
                         return;
                     }
                     check.SetState(next, false, true);
@@ -185,7 +181,7 @@ public partial class MainActivity
                 card.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(5) });
             }
 
-            var scope = UiKit.Text(this, "星级选择同时作用于逐抽明细和最近出金列表；总抽数、卡池统计与概率分析始终使用完整记录。每个游戏分别记住自己的设置。", 9.8f, Palette.Text3);
+            var scope = UiKit.Text(this, "仅影响显示；统计始终使用完整记录。各游戏独立保存。", 9.8f, Palette.Text3);
             scope.SetLineSpacing(0f, 1.35f);
             scope.SetPadding(UiKit.Dp(2), UiKit.Dp(9), UiKit.Dp(2), 0);
             card.AddView(scope);
@@ -204,7 +200,7 @@ public partial class MainActivity
             {
                 if (mask == 0)
                 {
-                    ShowToast("至少保留一个星级；不想看明细可以关闭「显示完整记录」");
+                    ShowToast("至少保留一个星级");
                     return;
                 }
                 SaveGachaDisplay(gameKey, new GachaDisplaySettings { ShowFullRecords = showFull, RankMask = mask });

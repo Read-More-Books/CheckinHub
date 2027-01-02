@@ -109,7 +109,7 @@ internal static class Round26LoginFreshnessRiskTests
             Has(risk, "_todayCheckins.MarkManuallyCompletedToday(account)", "manual completion recorded for today");
             Has(risk, "ledger.MarkManualResolvedToday(account.Id, now)", "risk prompt suppressed for today");
             Has(risk, "SetNegativeButton(\"知道了\"", "guide also offers 知道了");
-            Has(risk, "重新登录不会自动解除风控", "guide explains relogin does not clear platform risk");
+            Has(risk, "重新登录不会解除限制", "guide explains relogin does not clear platform risk");
             var today = Source("src/CheckinHub.Android/TodayCheckinStore.cs");
             Has(today, "public DateTimeOffset? ManuallyCompletedAt { get; set; }", "manual timestamp stored separately");
             Has(today, "public bool MarkManuallyCompletedToday(AccountRecord account)", "manual completion api exists");

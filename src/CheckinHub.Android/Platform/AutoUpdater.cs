@@ -12,7 +12,7 @@ public sealed record UpdateAsset(string Name, string DownloadUrl, long Size, str
 
 public sealed record UpdateInfo(string Tag, string Version, string Title, string Notes, UpdateAsset? Apk, string ReleaseUrl = "", UpdateFeedKind Source = UpdateFeedKind.Gitee, string IntegrityUrl = "");
 
-public sealed record UpdateDownloadProgress(int Percent, long Received, long Total);
+public sealed record UpdateDownloadProgress(int Percent, long Received, long Total, string Notice = "");
 
 public sealed class UpdateCheckResult
 {
@@ -66,11 +66,14 @@ public static class AutoUpdater
         var client = new HttpClient(new SocketsHttpHandler
         {
             ConnectTimeout = TimeSpan.FromSeconds(15),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AllowAutoRedirect = true,
         })
         {
-            Timeout = TimeSpan.FromMinutes(10),
+            // 总时长不再由 HttpClient 一刀切：几十 MB 的安装包在慢速但持续有数据的网络上也能下完。
+            // 连接、读取与重试由 ResumableDownloader 按每次活动分别计时；用户取消才是全局取消。
+            Timeout = Timeout.InfiniteTimeSpan,
         };
         client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "CheckinHub-Android");
         client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "*/*");
@@ -610,6 +613,8 @@ public static class AutoUpdater
     /// <summary>
     /// v1.5: 先读取官方 Release 的完整性清单，再下载到隔离的临时文件；只有字节数、SHA-256、版本号和附件名
     /// 全部吻合才改名为可安装文件并返回经核验的版本代码。Gitee 匿名接口不给大小，也不再据 0 跳过校验。
+    /// v3.15.01: 校验清单与安装包都允许弱网自动重试；APK 用 Range 从已落盘的 .part 续传，切网产生的
+    /// 连接中断/超时/5xx/门户页响应都不清空断点；最终哈希不符、本地缓存写入损坏或用户明确取消才丢弃。
     /// </summary>
     public static async Task<UpdateIntegrity> DownloadAsync(UpdateInfo info, string destination,
         IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
@@ -617,60 +622,51 @@ public static class AutoUpdater
         var asset = info.Apk ?? throw new InvalidOperationException("该版本没有可下载的 APK 安装包");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temp = destination + ".part";
-        try
+        if (!string.Equals(Path.GetFileName(destination), "CheckinHub-" + info.Version + ".apk", StringComparison.Ordinal))
+            throw new InvalidOperationException("更新缓存文件名必须包含待安装版本，已停止下载");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // 清单读取失败时保留已经下载的 .part，不因校验源暂时不可达而清掉进度。
+        var integrity = await LoadExpectedIntegrityAsync(info, timeout.Token).ConfigureAwait(false);
+        var total = integrity.Size;
+        for (var freshTry = 0; freshTry < 2; freshTry++)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(10));
-            var integrity = await LoadExpectedIntegrityAsync(info, timeout.Token).ConfigureAwait(false);
-            if (!string.Equals(Path.GetFileName(destination), "CheckinHub-" + info.Version + ".apk", StringComparison.Ordinal))
-                throw new InvalidOperationException("更新缓存文件名必须包含待安装版本，已停止下载");
-
-            using var response = await DownloadHttp.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            var hadPartial = File.Exists(temp) && new FileInfo(temp).Length > 0;
+            try
             {
-                var code = (int)response.StatusCode;
-                throw new InvalidOperationException(code == 404
-                    ? "下载失败：Release 中的 APK 资产不存在（HTTP 404）"
-                    : $"下载失败（HTTP {code}）");
+                await ResumableDownloader.DownloadToFileAsync(DownloadHttp, asset.DownloadUrl, temp, total,
+                    p => progress?.Report(new UpdateDownloadProgress(
+                        p.Total > 0 ? (int)Math.Min(100, p.Received * 100 / p.Total) : 0, p.Received, p.Total, p.Notice)),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (ResumableDownloadInterruptedException ex)
+            {
+                // 网络连续失败：断点原样保留，手动重试会继续；这是可恢复状态，不是坏包。
+                throw new InvalidOperationException(ex.Message, ex);
+            }
+            catch (InvalidOperationException)
+            {
+                // 下载器的协议异常发生在写入前，旧断点未被改写；门户/代理/源站异常不应清空几十 MB 进度。
+                // 文件系统导致的断点截短走 IOException 分支，最终哈希失败由下方显式丢弃。
+                throw;
+            }
+            catch (IOException ex)
+            {
+                TryDelete(temp);
+                throw new InvalidOperationException("写入或读取下载缓存失败：" + ex.Message, ex);
             }
 
-            var declared = response.Content.Headers.ContentLength ?? 0;
-            if (declared > 0 && declared != integrity.Size)
-                throw new InvalidOperationException($"服务器标注的安装包大小（{declared} 字节）与官方清单（{integrity.Size} 字节）不一致，未下载");
-            var total = integrity.Size;
-            progress?.Report(new UpdateDownloadProgress(0, 0, total));
-            await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            await using var output = File.Create(temp);
-            var buffer = new byte[64 * 1024];
-            long done = 0;
-            var lastPercent = -1;
-            var lastReportTick = System.Environment.TickCount64;
-            while (true)
-            {
-                var read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
-                if (read <= 0)
-                    break;
-                if (done + read > total)
-                    throw new InvalidOperationException("下载内容超过官方清单大小，安装包可能不是预期的版本，已停止");
-                await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
-                done += read;
-                var percent = (int)Math.Min(100, done * 100 / total);
-                var nowTick = System.Environment.TickCount64;
-                if (percent != lastPercent || nowTick - lastReportTick >= 250)
-                {
-                    lastPercent = percent;
-                    lastReportTick = nowTick;
-                    progress?.Report(new UpdateDownloadProgress(percent, done, total));
-                }
-            }
-
-            await output.FlushAsync(timeout.Token).ConfigureAwait(false);
-            output.Close();
+            var done = File.Exists(temp) ? new FileInfo(temp).Length : 0;
             if (done <= 0)
+            {
+                TryDelete(temp);
                 throw new InvalidOperationException("下载失败：服务器返回了空文件");
+            }
             if (done != integrity.Size)
+            {
+                TryDelete(temp);
                 throw new InvalidOperationException($"下载不完整（{done} / {integrity.Size} 字节），请重试");
+            }
 
             byte[] actualHash;
             using (var stream = File.OpenRead(temp))
@@ -678,6 +674,14 @@ public static class AutoUpdater
             var expectedHash = Convert.FromHexString(integrity.Sha256);
             if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
             {
+                TryDelete(temp);
+                if (hadPartial && freshTry == 0)
+                {
+                    // 旧断点可能来自被重新上传前的同名同大小安装包，或进程被杀时留下的半写块。
+                    // 只允许丢弃它并从头重下一次；全新下载仍不匹配则维持原来的硬拒绝。
+                    progress?.Report(new UpdateDownloadProgress(0, 0, total, "原断点与官方校验值不符，已丢弃并从头重新下载…"));
+                    continue;
+                }
                 throw new InvalidOperationException(
                     $"下载的安装包 SHA-256 与官方 v{info.Version} 清单不一致，文件不完整或来源内容不对，已删除，未交给系统安装。请重新下载。");
             }
@@ -687,24 +691,11 @@ public static class AutoUpdater
             progress?.Report(new UpdateDownloadProgress(100, done, total));
             return integrity;
         }
-        catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            TryDelete(temp);
-            throw new InvalidOperationException("下载或读取校验清单超时，请检查网络后重试");
-        }
-        catch (HttpRequestException ex)
-        {
-            TryDelete(temp);
-            throw new InvalidOperationException("下载失败：无法连接下载或校验清单服务器（" + ex.Message + "）", ex);
-        }
-        catch
-        {
-            TryDelete(temp);
-            throw;
-        }
+        throw new InvalidOperationException("下载失败，请重试");
     }
 
-    /// <summary>只从本次发布信息里的官方 HTTPS 清单读取期望值；缺失、失效或与 GitHub 自身摘要矛盾都拒绝下载。</summary>
+    /// <summary>只从本次发布信息里的官方 HTTPS 清单读取期望值；缺失、失效或与 GitHub 自身摘要矛盾都拒绝下载。
+    /// 清单本身很小但同样可能在切网/弱网时超时或短暂 5xx：按独立超时预算自动重试，失败也不改动已有 APK 断点。</summary>
     private static async Task<UpdateIntegrity> LoadExpectedIntegrityAsync(UpdateInfo info, CancellationToken cancellationToken)
     {
         var asset = info.Apk ?? throw new InvalidOperationException("该版本没有可下载的 APK 安装包");
@@ -720,34 +711,107 @@ public static class AutoUpdater
         if (!officialHost)
             throw new InvalidOperationException("更新完整性清单不是来自官方发布源，已停止更新");
 
-        using var response = await DownloadHttp.GetAsync(info.IntegrityUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"读取官方完整性清单失败（HTTP {(int)response.StatusCode}），未下载安装包");
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[4096];
-        while (true)
+        var policy = new ResumableDownloadPolicy();
+        Exception? lastError = null;
+        for (var failures = 1; ; failures++)
         {
-            var read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
-            if (read <= 0)
-                break;
-            if (buffer.Length + read > 64 * 1024)
-                throw new InvalidOperationException("官方完整性清单异常过大，已停止更新");
-            buffer.Write(chunk, 0, read);
+            cancellationToken.ThrowIfCancellationRequested();
+            var failureReason = string.Empty;
+            TimeSpan? retryAfter = null;
+            lastError = null;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(policy.HeaderTimeout);
+            try
+            {
+                using var response = await DownloadHttp.GetAsync(info.IntegrityUrl, HttpCompletionOption.ResponseHeadersRead, attempt.Token)
+                    .ConfigureAwait(false);
+                var status = (int)response.StatusCode;
+                if (IsTransientManifestStatus(status))
+                {
+                    failureReason = $"读取完整性清单时服务暂时不可用（HTTP {status}）";
+                    retryAfter = ReadRetryAfter(response);
+                }
+                else if (!response.IsSuccessStatusCode)
+                {
+                    throw new InvalidOperationException($"读取官方完整性清单失败（HTTP {status}），未下载安装包");
+                }
+                else
+                {
+                    var declared = response.Content.Headers.ContentLength;
+                    if (declared is > 64 * 1024)
+                        throw new InvalidOperationException("官方完整性清单异常过大，已停止更新");
+                    await using var stream = await response.Content.ReadAsStreamAsync(attempt.Token).ConfigureAwait(false);
+                    using var buffer = new MemoryStream();
+                    var chunk = new byte[4096];
+                    while (true)
+                    {
+                        var read = await stream.ReadAsync(chunk, attempt.Token).ConfigureAwait(false);
+                        if (read <= 0)
+                            break;
+                        if (buffer.Length + read > 64 * 1024)
+                            throw new InvalidOperationException("官方完整性清单异常过大，已停止更新");
+                        buffer.Write(chunk, 0, read);
+                    }
+                    if (declared is { } declaredLength && buffer.Length < declaredLength)
+                    {
+                        failureReason = "官方完整性清单读取提前结束";
+                    }
+                    else
+                    {
+                        var manifest = UpdateIntegrityParser.Parse(Encoding.UTF8.GetString(buffer.ToArray()), info.Version, asset.Name, out var manifestError);
+                        if (manifest == null)
+                            throw new InvalidOperationException("官方完整性清单无效：" + manifestError);
+                        if (asset.Size > 0 && asset.Size != manifest.Size)
+                            throw new InvalidOperationException("发布接口的安装包大小与官方完整性清单不一致，已停止更新");
+                        if (!string.IsNullOrWhiteSpace(asset.Sha256)
+                            && !string.Equals(asset.Sha256, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("发布接口的 SHA-256 与官方完整性清单不一致，已停止更新");
+                        return manifest;
+                    }
+                }
+            }
+            catch (System.OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                failureReason = $"读取官方完整性清单超时（{(int)policy.HeaderTimeout.TotalSeconds} 秒）";
+                lastError = null;
+            }
+            catch (HttpRequestException ex)
+            {
+                failureReason = "无法连接官方完整性清单服务器";
+                lastError = ex;
+            }
+            catch (IOException ex)
+            {
+                failureReason = "读取官方完整性清单时网络中断";
+                lastError = ex;
+            }
+
+            if (failures >= policy.MaxConsecutiveFailures)
+                throw new InvalidOperationException(
+                    $"读取官方完整性清单多次失败（{failureReason}）。已下载的断点未被删除，网络恢复后点击重试会继续。", lastError);
+            var wait = policy.DelayFor(failures, retryAfter);
+            await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
         }
-        var manifest = UpdateIntegrityParser.Parse(Encoding.UTF8.GetString(buffer.ToArray()), info.Version, asset.Name, out var manifestError);
-        if (manifest == null)
-            throw new InvalidOperationException("官方完整性清单无效：" + manifestError);
-        if (asset.Size > 0 && asset.Size != manifest.Size)
-            throw new InvalidOperationException("发布接口的安装包大小与官方完整性清单不一致，已停止更新");
-        if (!string.IsNullOrWhiteSpace(asset.Sha256)
-            && !string.Equals(asset.Sha256, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("发布接口的 SHA-256 与官方完整性清单不一致，已停止更新");
-        return manifest;
     }
 
-    /// <summary>清除旧版固定文件名或其他版本的缓存 APK/临时文件；调用方在开始下载新版本前执行，保留本次目标文件。</summary>
+    private static bool IsTransientManifestStatus(int status)
+        => status == 408 || status == 425 || status == 429 || (status >= 500 && status <= 599);
+
+    private static TimeSpan? ReadRetryAfter(HttpResponseMessage response)
+    {
+        var retryAfter = response.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
+            return delta;
+        if (retryAfter?.Date is { } date)
+        {
+            var until = date - DateTimeOffset.UtcNow;
+            if (until > TimeSpan.Zero)
+                return until;
+        }
+        return null;
+    }
+
+    /// <summary>清除旧版固定文件名或其他版本的缓存 APK/临时文件；调用方在开始下载新版本前执行，保留本次目标文件及其 .part 断点。</summary>
     public static void RemoveStaleDownloads(string directory, string keepFileName)
     {
         try
@@ -757,7 +821,9 @@ public static class AutoUpdater
             foreach (var path in Directory.EnumerateFiles(directory))
             {
                 var name = Path.GetFileName(path);
-                if (!string.Equals(name, keepFileName, StringComparison.Ordinal))
+                var isThisTarget = string.Equals(name, keepFileName, StringComparison.Ordinal);
+                var isThisPartial = string.Equals(name, keepFileName + ".part", StringComparison.Ordinal);
+                if (!isThisTarget && !isThisPartial)
                     TryDelete(path);
             }
         }

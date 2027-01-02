@@ -24,7 +24,7 @@ public partial class MainActivity
             goLogin.ContentDescription = "打开与账号页相同的森空岛完整登录，保存账号后回到这里读取抽卡记录";
             goLogin.Click += (_, _) => { if (!_gachaFetching) ShowAddMethodDialog(Community.Skland, null); };
             block.AddView(goLogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(2) });
-            var guide = UiKit.Text(this, "还没有已登录的森空岛账号。点按上方按钮打开与账号页相同的完整登录，可选手机号、导入凭据或扫码；登录成功会加密保存完整账号并拉取角色，之后点按「从森空岛读取」即可读取官方抽卡记录，不用填写 UID、不用粘贴链接，也不需要再次授权。", 10.5f, Palette.Text2);
+            var guide = UiKit.Text(this, "登录森空岛后即可读取，无需填写 UID 或粘贴链接。", 10.5f, Palette.Text2);
             guide.SetLineSpacing(0f, 1.38f);
             guide.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             block.AddView(guide);
@@ -42,7 +42,7 @@ public partial class MainActivity
                 else if (fresh.Count > 1) ShowSklandGachaLoginChooser(fresh);
                 else
                 {
-                    _gachaMessage = "没有找到已登录的森空岛角色，请点「登录森空岛账号」完成登录或到账号页刷新角色后再试。已有本机记录不受影响。";
+                    _gachaMessage = "未找到已登录角色，请重新登录或刷新角色。已有记录不受影响。";
                     _gachaMessageError = true;
                     RenderPage();
                 }
@@ -50,14 +50,14 @@ public partial class MainActivity
             block.AddView(read, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(2) });
             var copy = candidates.Count == 1
                 ? $"已复用森空岛登录 · {candidates[0].Account.DisplayName} · {candidates[0].Role.Name} · UID {candidates[0].Role.Uid}"
-                : $"已登录森空岛 · 找到 {candidates.Count} 个可读取角色 · 每个角色分别保存在本机";
+                : $"已登录森空岛 · {candidates.Count} 个角色 · 分别保存";
             var summary = UiKit.Text(this, copy, 10.5f, Palette.Text2);
             summary.SetLineSpacing(0f, 1.38f);
             summary.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
             block.AddView(summary);
             var hint = UiKit.Text(this, candidates.Count == 1
-                ? "点按上方按钮手动读取，不会自动联网。只读取官方记录，不消耗或代抽游戏资源；读取失败不会改动已有记录。"
-                : "点按上方按钮选择要读取的角色。同一森空岛账号下的多个角色分别保存在本机，不会混合统计。", 9.8f, Palette.Text3);
+                ? "点按上方按钮手动读取，不会消耗游戏资源。"
+                : "点按选择要读取的角色，各角色记录分别保存。", 9.8f, Palette.Text3);
             hint.SetLineSpacing(0f, 1.34f);
             hint.SetPadding(UiKit.Dp(2), UiKit.Dp(4), UiKit.Dp(2), 0);
             block.AddView(hint);

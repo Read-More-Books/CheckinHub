@@ -28,7 +28,7 @@ public partial class MainActivity
             loginButton.Enabled = !_gachaFetching;
             loginButton.ContentDescription = candidates.Count switch
             {
-                0 => "登录直读，打开米游社完整登录：账号密码、手机号、导入 Token 或扫码",
+                0 => "登录直读，打开米游社登录",
                 1 => "登录直读，一键读取已登录账号",
                 _ => $"登录直读，选择已登录账号（{candidates.Count} 个）",
             };
@@ -47,7 +47,7 @@ public partial class MainActivity
 
             var statusCopy = candidates.Count switch
             {
-                0 => "首次使用会打开与账号页相同的完整米游社登录，可选账号密码、手机号、导入 Token 或扫码。登录成功会加密保存完整账号并拉取角色，之后「登录直读」直接复用，不再重复登录。",
+                0 => "登录成功会加密保存完整账号；之后点「登录直读」即可复用。",
                 1 => $"已登录 · {candidates[0].Account.DisplayName} · UID {candidates[0].Role.Uid} · 点按直接读取",
                 _ => $"已登录 {candidates.Count} 个账号 · 点按选择要读取的账号",
             };

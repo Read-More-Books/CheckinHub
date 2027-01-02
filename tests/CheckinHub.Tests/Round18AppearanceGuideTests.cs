@@ -156,10 +156,10 @@ internal static class Round18AppearanceGuideTests
         {
             var risk = Source("src/CheckinHub.Android/MainActivity.RiskAlert.cs"); var shell = Source("src/CheckinHub.Android/MainActivity.Shell.cs"); var info = Source("src/CheckinHub.Android/MainActivity.Info.cs"); var checkin = Source("src/CheckinHub.Android/MainActivity.Checkin.cs");
             Has(shell, "BuildRiskAlertBar();", "banner built in shell"); var riskAt = shell.IndexOf("_mainColumn.AddView(_riskAlertBar!", StringComparison.Ordinal); var slowAt = shell.IndexOf("_mainColumn.AddView(_slowStrip", StringComparison.Ordinal); Check(riskAt > 0 && slowAt > riskAt, "risk alert sits above ordinary strips in main content column"); Has(shell, "UpdateRiskAlert();", "refreshed after rebuild");
-            Has(risk, "UiKit.Gradient(Palette.DangerStart, Palette.DangerEnd, 16, Palette.Amber, 1.8f)", "high-contrast danger fill with amber border"); Has(risk, "平台限制了自动请求 · 登录不一定失效", "unmissable title separates platform limit from login expiry"); Has(risk, "自动刷新与自动签到已暂停，不会自动重试，也不会继续其他角色或卡池", "automatic pause honestly stated in banner");
-            Has(risk, "打开 {community} 官方 App，进入这个账号，自己手动完成签到", "manual in official app instruction"); Has(risk, "由你亲自完成滑块/人机验证", "human challenge explicit"); Has(risk, "点下方「已手动验证，重试一次」。应用只发送这一次签到请求", "exactly one manual attempt explained");
+            Has(risk, "UiKit.Gradient(Palette.DangerStart, Palette.DangerEnd, 16, Palette.Amber, 1.8f)", "high-contrast danger fill with amber border"); Has(risk, "平台限制了自动请求 · 登录不一定失效", "unmissable title separates platform limit from login expiry"); Has(risk, "自动刷新与签到已暂停，不会自动重试", "automatic pause honestly stated in banner");
+            Has(risk, "到{community}官方 App 手动完成签到或验证", "manual in official app instruction"); Has(risk, "点「已手动验证，重试一次」；仅发送一次", "exactly one manual attempt explained");
             Has(risk, ".SetPositiveButton(\"已手动验证，重试一次\", (_, _) =>", "explicit positive confirmation"); Has(risk, "if (IsBusy)", "no overlapping request"); Has(risk, "_ = RunCheckinAsync(new[] { account }, \"人工确认后重试一次\", null, allowCoolingRetry: true);", "one existing lease-guarded manual path");
-            Equal(1, risk.Split("allowCoolingRetry: true", StringSplitOptions.None).Length - 1, "only the positive handler sends"); Has(risk, "网络失败请稍后普通重试，无需做验证", "network separated");
+            Equal(1, risk.Split("allowCoolingRetry: true", StringSplitOptions.None).Length - 1, "only the positive handler sends"); Has(risk, "网络失败不是风控，稍后普通重试即可", "network separated");
             Has(info, "_root?.Post(() => UpdateRiskAlert());", "every RecordRefreshHealth update refreshes alert"); Has(checkin, "ShowRiskVerificationGuide(account);", "cooling account tap routes to manual guide");
         });
 
@@ -168,8 +168,10 @@ internal static class Round18AppearanceGuideTests
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs"); var guide = Source("src/CheckinHub.Android/MainActivity.GachaGuide.cs");
             Has(gacha, "if (rule.GameKey == \"wuwa\")", "only Wuwa retains cloud guidance"); Has(gacha, "BuildGachaImportGuide(rule)", "guide wired in page"); Has(gacha, "链接有效期以库洛页面为准", "WuWa does not claim fixed 24h");
             foreach (var token in new[] { "云游戏自动读取", "云·星穹铁道", "星铁云游戏", "自动关闭云窗" }) HasNot(guide, token, "removed HSR cloud guidance: " + token);
-            foreach (var token in new[] { "鸣潮云工具页 · 自动获取步骤", "点「云工具页自动获取」", "不需要进入云游戏本体", "应用会自动点开「唤取记录」并读取全部卡池", "请手动点击页面中的「唤取记录」卡片一次", "改用粘贴链接", "新增 N 条、跳过重复 M 条", "只追加新增记录", "取消、断网、授权过期或接口异常都不会删除已有记录", "默认不保留网页登录状态", "清除保留的网页登录状态", "临时链接不会写进日志", "手动兜底链接的有效期和是否失效由库洛官方控制", "旧记录永久保留" }) Has(guide, token, "WuWa guidance detail");
-            Has(guide, "if (rule.GameKey != \"wuwa\") return new View(this);", "guide is game-specific only"); Has(guide, "读不到时先看这里", "troubleshooting included"); HasNot(guide, "保证自动更新", "no promise of perpetual renewal"); HasNot(gacha, "链接约 24 小时后过期。", "old generic fixed expiry line removed");
+            foreach (var token in new[] { "鸣潮云工具页", "点「云工具页自动获取」", "按平时的方式登录", "登录后自动打开「唤取记录」", "手动点一次该卡片", "点确认才写入本机", "已有记录不会被清空", "读取失败可重试或改用粘贴链接", "临时授权不保存" }) Has(guide, token, "WuWa guidance remains concise and actionable");
+            Has(guide, "if (rule.GameKey != \"wuwa\") return new View(this);", "guide is game-specific only");
+            foreach (var essay in new[] { "这次自动获取怎么工作", "不读取账号密码或短信验证码", "读不到时先看这里", "临时链接不会写进日志", "旧记录永久保留" }) HasNot(guide, essay, "long defensive essay removed: " + essay);
+            HasNot(guide, "保证自动更新", "no promise of perpetual renewal"); HasNot(gacha, "链接约 24 小时后过期。", "old generic fixed expiry line removed");
         });
     }
 }

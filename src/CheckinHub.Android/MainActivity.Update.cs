@@ -286,10 +286,9 @@ public partial class MainActivity
         var destination = Path.Combine(updateDirectory, updateFileName);
         AutoUpdater.RemoveStaleDownloads(updateDirectory, updateFileName);
 
-        DownloadProgressView? progressBar = null;
-        TextView? status = null;
-        TextView? percentView = null;
+        DownloadTelemetryView? telemetry = null;
         var modalClosed = false;
+        var explicitCancel = false;
         long lastReceived = 0;
 
         void UpdateProgress(UpdateDownloadProgress p)
@@ -297,55 +296,33 @@ public partial class MainActivity
             lastReceived = p.Received;
             if (modalClosed || IsDestroyed)
                 return;
-            var receivedMb = p.Received / 1024d / 1024d;
-            var totalKnown = p.Total > 0;
-            var percent = Math.Clamp(p.Percent, 0, 100);
-            if (progressBar != null)
-            {
-                progressBar.Indeterminate = !totalKnown;
-                if (totalKnown)
-                    progressBar.Progress = percent;
-            }
-            if (percentView != null)
-                percentView.Text = totalKnown ? $"{percent}%" : "—";
-            if (status != null)
-            {
-                if (totalKnown && percent >= 100)
-                    status.Text = $"下载完成（{receivedMb:F1} / {p.Total / 1024d / 1024d:F1} MB），正在校验安装包…";
-                else if (totalKnown)
-                    status.Text = $"已下载 {receivedMb:F1} / {p.Total / 1024d / 1024d:F1} MB · {percent}%";
-                else
-                    status.Text = $"已下载 {receivedMb:F1} MB（服务器未提供总大小）";
-            }
+            // 遥测卡只消费真实落盘字节与下载引擎的阶段通知；速率由它自己的时钟窗口实时计算。
+            telemetry?.Update(p.Received, p.Total, p.Notice);
         }
 
         OpenModal(card =>
         {
-            card.AddView(BuildModalHeader("正在下载更新", $"v{info.Version} · {UpdateSourceLabel(info.Source)} · 请保持网络连接", iconRes: Resource.Drawable.ic_refresh));
-            status = UiKit.Text(this, "正在连接下载服务器…", 11.5f, Palette.Text2);
-            status.SetLineSpacing(0, 1.4f);
-            card.AddView(status);
+            card.AddView(BuildModalHeader("正在下载更新", $"v{info.Version} · {UpdateSourceLabel(info.Source)} · 弱网自动续传", iconRes: Resource.Drawable.ic_download, iconColor: Palette.Info));
+            telemetry = new DownloadTelemetryView(this);
+            card.AddView(telemetry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-            // 下载大小未知时会走自绘光片的单向循环；确定大小时显示真实百分比，不把等待误画成完成。
-            progressBar = new DownloadProgressView(this);
-            progressBar.Max = 100;
-            progressBar.Progress = 0;
-            progressBar.Indeterminate = false;
-            var barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(12))
-            {
-                TopMargin = UiKit.Dp(14),
-            };
-            card.AddView(progressBar, barLp);
-
-            percentView = UiKit.Text(this, "0%", 10.5f, Palette.Text3, mono: true);
-            percentView.SetPadding(0, UiKit.Dp(6), 0, 0);
-            card.AddView(percentView);
+            var resumeHint = UiKit.Text(this, "断网或切换网络会自动续传，已下载内容不会丢失。", 10f, Palette.Text3);
+            resumeHint.SetLineSpacing(0, 1.3f);
+            resumeHint.SetPadding(UiKit.Dp(3), UiKit.Dp(9), UiKit.Dp(3), 0);
+            card.AddView(resumeHint);
 
             var cancel = new AuroraButton(this, "取消", 0, ButtonKind.Secondary);
-            cancel.Click += (_, _) => CloseModal();
+            cancel.Click += (_, _) =>
+            {
+                explicitCancel = true;
+                CloseModal();
+            };
             card.AddView(BuildModalFooter(cancel));
         }, () =>
         {
+            // 点取消、点遮罩或返回才是用户放弃断点；Activity 被系统回收不是取消下载的意愿。
+            if (!modalClosed)
+                explicitCancel = true;
             modalClosed = true;
             cts.Cancel();
         });
@@ -376,22 +353,44 @@ public partial class MainActivity
         }
         catch (System.OperationCanceledException)
         {
-            TryDeleteFile(destination + ".part");
-            if (ReferenceEquals(_downloadCts, cts))
+            // 仅明确点取消/关窗时清理；切后台被系统销毁时保留 .part，重新进入更新会续传。
+            if (explicitCancel)
+                TryDeleteFile(destination + ".part");
+            if (ReferenceEquals(_downloadCts, cts) && !IsDestroyed)
             {
-                SetStatus("已取消下载更新");
-                ShowToast($"已取消下载更新（已下载 {lastReceived / 1024d / 1024d:F1} MB）");
+                if (explicitCancel)
+                {
+                    SetStatus("已取消下载更新");
+                    ShowToast($"已取消下载更新（已下载 {lastReceived / 1024d / 1024d:F1} MB）");
+                }
+                else
+                {
+                    SetStatus("下载已暂停，已保留断点；重新检查更新可继续下载");
+                }
             }
         }
         catch (Exception ex)
         {
-            TryDeleteFile(destination + ".part");
             if (ReferenceEquals(_downloadCts, cts))
             {
                 modalClosed = true;
                 CloseModal();
+                long retainedBytes = 0;
+                try
+                {
+                    var retainedPart = destination + ".part";
+                    if (File.Exists(retainedPart))
+                        retainedBytes = new FileInfo(retainedPart).Length;
+                }
+                catch
+                {
+                    // 只用于说明是否保留断点，读取失败不覆盖原始下载错误。
+                }
+                var retainedHint = retainedBytes > 0
+                    ? $"\n\n已保留已下载的 {retainedBytes / 1024d / 1024d:F1} MB；点击「重试」会从断点继续下载。"
+                    : string.Empty;
                 SetStatus("下载更新失败：" + ex.Message);
-                ShowMessageDialog("下载失败", ex.Message + BrowserDownloadNotice,
+                ShowMessageDialog("下载失败", ex.Message + retainedHint + BrowserDownloadNotice,
                     "重试", () => _ = DownloadAndInstallAsync(info),
                     browserUrl: info.Apk?.DownloadUrl);
             }

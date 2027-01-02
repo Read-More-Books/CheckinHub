@@ -1,36 +1,12 @@
 # CheckinHub
 
-#### Description
-{**When you're done, you can delete the content in this README and update the file with details for others getting started with your repository**}
+Official Android check-in and gacha-record companion for Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Wuthering Waves, Arknights and Arknights: Endfield.
 
-#### Software Architecture
-Software architecture description
+## Current release
 
-#### Installation
+- **v4.0** (versionCode 67)
+- [Gitee release and APK](https://gitee.com/whyatt/checkin-hub/releases/tag/v4.0)
+- [GitHub release](https://github.com/Read-More-Books/CheckinHub/releases/tag/v4.0)
+- [Release notes (Chinese)](docs/release-notes-4.0.md)
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
-
-#### Instructions
-
-1.  xxxx
-2.  xxxx
-3.  xxxx
-
-#### Contribution
-
-1.  Fork the repository
-2.  Create Feat_xxx branch
-3.  Commit your code
-4.  Create Pull Request
-
-
-#### Gitee Feature
-
-1.  You can use Readme\_XXX.md to support different languages, such as Readme\_en.md, Readme\_zh.md
-2.  Gitee blog [blog.gitee.com](https://blog.gitee.com)
-3.  Explore open source project [https://gitee.com/explore](https://gitee.com/explore)
-4.  The most valuable open source project [GVP](https://gitee.com/gvp)
-5.  The manual of Gitee [https://gitee.com/help](https://gitee.com/help)
-6.  The most popular members  [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+v4.0 brings full-body offline character illustrations to the gacha viewer, consistent collapsible record sections, resumable update downloads with live speed and ETA, and safer default MiHoYo check-in behavior.

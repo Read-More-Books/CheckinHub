@@ -192,6 +192,7 @@ public partial class MainActivity
             // 登录时用户主动触发的官方滑块仍可弹出；数据刷新禁止自动人机验证。
             CaptchaSolver = SolveMiHoYoCaptchaAsync,
             AllowInteractiveNoteVerification = false,
+            SafeCheckinMode = _profile.Settings.SafeCheckinMode,
         };
         _registry = new AdapterRegistry(new ICommunityAdapter[]
         {

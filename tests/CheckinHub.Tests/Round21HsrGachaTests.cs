@@ -400,9 +400,9 @@ internal static class Round21HsrGachaTests
             NotContains(loginUi, "星铁暂不支持登录直读", "no stray small HSR limitation header");
             Contains(loginUi, "if (GachaLoginService.SupportsDirectLogin(rule.GameKey))", "generic shared implementation covers Genshin and ZZZ identically");
             Contains(loginUi, "已登录 · {candidates[0].Account.DisplayName} · UID {candidates[0].Role.Uid} · 点按直接读取", "saved session status secondary to main method");
-            Contains(loginUi, "首次使用会打开与账号页相同的完整米游社登录", "no-session helper explains shared full login without competing as heading");
+            Contains(loginUi, "登录成功会加密保存完整账号", "no-session helper explains the shared persisted full login without competing as heading");
             Contains(loginUi, "ShowAddMethodDialog(Community.MiHoYo, null)", "missing login opens full shared chooser");
-            Contains(loginUi, "登录成功会加密保存完整账号并拉取角色", "gacha login persists full credentials and refreshes roles");
+            Contains(loginUi, "登录成功会加密保存完整账号", "gacha login persists full credentials and refreshes roles");
             Check(!loginUi.Contains("AuthorizeGachaFromQrAsync", StringComparison.Ordinal) && !loginUi.Contains("PutString", StringComparison.Ordinal), "removed transient gacha-only authorization; UI never writes prefs directly");
 
             NotContains(gachaUi, "云游戏自动读取", "HSR cloud auto-read entry removed");

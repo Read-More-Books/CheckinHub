@@ -34,7 +34,9 @@ internal static class Round25SettingsResetTests
             Has(Source("src/CheckinHub.Android/MainActivity.Pages.cs"), "_profile.Settings.AutoCheckinOnStartup = autoSwitch.IsOn;", "auto checkin is persisted in profile settings");
             var reset = Source("src/CheckinHub.Android/MainActivity.SettingsReset.cs");
             Has(reset, "if (_profile.Settings.AutoCheckinOnStartup)", "only rewrite profile when a profile setting differs from default");
-            Has(reset, "_profile.Settings.AutoCheckinOnStartup = false;\n                _store.Save(_profile);", "reset profile setting and save");
+            Has(reset, "_profile.Settings.AutoCheckinOnStartup = false;\n                signSettingsChanged = true;", "reset disables auto check-in");
+            Has(reset, "_profile.Settings.SafeCheckinMode = true;\n                if (_registry.Get(Community.MiHoYo) is CheckinHub.Core.Adapters.MiHoYoAdapter mi)\n                    mi.SafeCheckinMode = true;\n                signSettingsChanged = true;", "reset restores preventive safe mode in profile and live adapter");
+            Has(reset, "if (signSettingsChanged)\n                _store.Save(_profile);", "reset saves changed sign settings once");
             Has(reset, "_prefs.Edit()!.Clear()!.Commit()", "synchronous clear of every shared preference including appearance/reminders/update/retention");
             Has(reset, "backgroundPath + \".tmp\"", "interrupted wallpaper temp is removed too");
             Has(reset, "if (File.Exists(path)) File.Delete(path);", "private wallpaper copy erased");

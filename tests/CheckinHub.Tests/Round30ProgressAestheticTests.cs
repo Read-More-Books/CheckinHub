@@ -83,8 +83,10 @@ internal static class Round30ProgressAestheticTests
             Has(records, "private BattleProgressView BuildBattleProgress(int current, int max, Color color)", "battle owns its own builder");
             Equal(2, System.Text.RegularExpressions.Regex.Matches(records, @"BuildBattleProgress\(mode\.").Count, "stars and scores both use the jade battle view, not the resource gauge");
             Has(checkin, "var progress = new RunProgressView(this);", "running strip uses bead/trail indicator");
-            Has(update, "DownloadProgressView? progressBar = null;", "download modal uses transfer stream view");
-            Has(update, "progressBar.Progress = percent;", "known content length still shows only real percent");
+            var telemetry = Source("src/CheckinHub.Android/Ui/DownloadTelemetryView.cs");
+            Has(update, "telemetry = new DownloadTelemetryView(this);", "download modal uses the layered telemetry card");
+            Has(telemetry, "_bar.Progress = percent;", "known content length still shows only real percent");
+            Has(update, "telemetry?.Update(p.Received, p.Total, p.Notice);", "telemetry consumes real persisted bytes and engine notices");
             HasNot(info, "new BattleProgressView", "real-time resources never borrow the achievement design");
             HasNot(records, "ResourceGaugeView", "battle records never borrow stamina-liquid design");
             HasNot(checkin, "ResourceGaugeView", "check-in never reuses resource gauge");
@@ -110,14 +112,15 @@ internal static class Round30ProgressAestheticTests
             var info = Source("src/CheckinHub.Android/MainActivity.Info.cs");
             var records = Source("src/CheckinHub.Android/MainActivity.GameRecords.cs");
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
+            var telemetry = Source("src/CheckinHub.Android/Ui/DownloadTelemetryView.cs");
             var checkin = Source("src/CheckinHub.Android/MainActivity.Checkin.cs");
             var update = Source("src/CheckinHub.Android/MainActivity.Update.cs");
             Has(info, "new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(10))", "resource gauge gets 10dp body under the large value");
             Equal(2, System.Text.RegularExpressions.Regex.Matches(records, @"new LinearLayout\.LayoutParams\(ViewGroup\.LayoutParams\.MatchParent, UiKit\.Dp\(8\)\)").Count, "battle stars and score rows get readable 8dp bars");
             Has(checkin, "new LinearLayout.LayoutParams(UiKit.Dp(82), UiKit.Dp(8))", "check-in indicator stays compact beside spinner and live label");
             Has(checkin, "progressAnim.Update += (_, e) => progress.Progress = (int)(e.Animation?.AnimatedValue ?? _runIndex);", "existing short one-shot step animation still drives real position");
-            Has(update, "new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(12))", "download bar is prominent 12dp inside its modal");
-            Has(update, "progressBar.Indeterminate = !totalKnown;", "unknown total still switches to indeterminate");
+            Has(telemetry, "new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(12))", "download bar is prominent 12dp inside the telemetry card");
+            Has(telemetry, "_bar.Indeterminate = !totalKnown;", "unknown total still switches to indeterminate");
             foreach (var token in new[] {
                 "new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(18), 8)",
                 "new GachaMeterView(this, Palette.Violet, Palette.Accent, Palette.InkAlpha(20), 8)",

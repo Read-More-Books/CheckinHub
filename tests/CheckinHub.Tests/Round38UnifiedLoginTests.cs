@@ -64,7 +64,7 @@ internal static class Round38UnifiedLoginTests
             var gachaLogin = Source("src/CheckinHub.Android/MainActivity.GachaLogin.cs");
             Contains(gachaLogin, "ShowAddMethodDialog(Community.MiHoYo, null)", "no-session path opens the same full login chooser as account page");
             Contains(gachaLogin, "ShowAddMethodDialog(Community.MiHoYo, candidates.Count == 1 ? candidates[0].Account : null)", "relogin targets existing slot or adds different account");
-            Contains(gachaLogin, "登录成功会加密保存完整账号并拉取角色", "status explains persisted full account");
+            Contains(gachaLogin, "登录成功会加密保存完整账号", "status explains persisted full account");
             Contains(gachaLogin, "FindStoredLogins(_profile, rule.GameKey)", "later reads reuse saved encrypted account");
             foreach (var banned in new[] { "ShowGachaQrLoginDialog", "AuthorizeGachaFromQrAsync", "BeginQrLoginAsync", "CompleteQrLoginAsync", "PollGachaQrAsync", "TrySaveGachaQrToGallery", "仅读取抽卡记录", "不保存新登录", "com.mihoyo.hyperion" })
                 NotContains(gachaLogin, banned, "transient gacha-only login removed: " + banned);

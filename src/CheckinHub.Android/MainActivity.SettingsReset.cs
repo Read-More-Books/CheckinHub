@@ -4,6 +4,7 @@ using Android.Views;
 using Android.Widget;
 using CheckinHub.Android.Platform;
 using CheckinHub.Android.Ui;
+using CheckinHub.Core.Models;
 using Orientation = Android.Widget.Orientation;
 
 namespace CheckinHub.Android;
@@ -71,11 +72,21 @@ public partial class MainActivity
         }
         try
         {
+            var signSettingsChanged = false;
             if (_profile.Settings.AutoCheckinOnStartup)
             {
                 _profile.Settings.AutoCheckinOnStartup = false;
-                _store.Save(_profile);
+                signSettingsChanged = true;
             }
+            if (!_profile.Settings.SafeCheckinMode)
+            {
+                _profile.Settings.SafeCheckinMode = true;
+                if (_registry.Get(Community.MiHoYo) is CheckinHub.Core.Adapters.MiHoYoAdapter mi)
+                    mi.SafeCheckinMode = true;
+                signSettingsChanged = true;
+            }
+            if (signSettingsChanged)
+                _store.Save(_profile);
         }
         catch
         {

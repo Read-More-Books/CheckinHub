@@ -192,9 +192,9 @@ internal static class Round36UserRequestTests
             Has(client, "for (var probe = 14; probe <= 20; probe++)", "new pool types probed");
             Has(client, "if (!target.Known) break;", "optional probe never fails the whole sync");
             var gacha = Source("src/CheckinHub.Android/MainActivity.Gacha.cs");
-            Has(gacha, "新增或尚未收录的唤取类型：记录已读取并展示，UP／歪与保底规则确认后再计算。", "unknown new Wuwa pool is visibly reported as read but unmodeled");
-            Has(gacha, "角色常驻唤取：常驻池没有活动 UP／歪", "Wuwa standard pool explanation");
-            Has(gacha, "只有常驻五星可确定为歪", "Wuwa reverb/pool 1 off-banner scope explained");
+            Has(gacha, "新卡池仅展示记录，暂不判断 UP／歪。", "unknown new Wuwa pool is visibly reported as read but unmodeled");
+            Has(gacha, "常驻池不判断 UP／歪。", "Wuwa standard pool explanation is concise");
+            Has(gacha, "仅常驻五星可判为歪，其余暂不判断。", "Wuwa reverb/pool 1 off-banner scope explained");
         });
 
         run("R58 all-game detailed records: analyzer keeps low ranks, UI exposes all pulls paginated and Arknights five-star stars are gold", () =>

@@ -22,7 +22,7 @@ internal static class Round34GachaDisplayTests
             Has(c, "_gachaCollapsedCategories.Add(categoryKey)", "category expand state is wired");
             Has(c, "_gachaCollapsedCategories.Remove(categoryKey)", "category collapse state is wired");
             Has(c, "if (collapsed) continue;", "collapsed category hides children");
-            Has(g, "并不代表一定属于常驻", "non-featured wording does not falsely claim permanent-standard identity");
+            Has(g, "不一定是常驻", "non-featured wording does not falsely claim permanent-standard identity");
             Check(GachaOfficialIconCatalog.AssetPath("arknights", null, "char_002_amiya") != null, "Arknights real art resolves by stable id");
             Check(GachaOfficialIconCatalog.AssetPath("endfield", null, "chr_0016_laevat") != null, "Endfield character art resolves by stable id");
             Check(GachaOfficialIconCatalog.AssetPath("endfield", null, "wpn_sword_0005") != null, "Endfield weapon art resolves by stable id");

@@ -27,7 +27,17 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     private const string RecordAppVersion = "2.11.1";
     private const string QrVersion = "2.90.1";
     private const string AppId = "bll8iq97cem8";
-    private const string WebSalt = "G1ktdwFL4IyGkHuuWSmz0wUe9Db9scyK";
+
+    // 签到请求画像必须成组匹配，不能拿登录页的 UA、旧版本号和另一套 salt 拼在一起。
+    // 来源：Womsxd/MihoyoBBSTools master（2026-12，mihoyobbs_version=2.117.0、setting.py/gamecheckin.py/mihoyobbs.py）。
+    // 网页端游戏福利：手机网页 UA + client_type=5 + mihoyobbs_salt_web；社区 App：okhttp UA + client_type=2 + x6 DS2。
+    // 这些字段会随官方客户端更新；服务端以 -10001 拒绝时应停用旧画像并更新版本，而不是重试或换随机 UA。
+    private const string CheckinProfileVersion = "2.117.0";
+    private const string CheckinGameSalt = "4751cb5557bfad5e249e58462c39fb0a";
+    private const string CheckinBbsUserAgent = "okhttp/4.9.3";
+    private const string CheckinGameUserAgent =
+        "Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.117.0";
     private const string PassportSalt = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs";
     private const string PassportExchangeSalt = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS";
     /// <summary>网页端账号密码登录专用 DS salt（与短信登录、游戏记录 salt 不同）。</summary>
@@ -43,8 +53,12 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     private const string MiscVerifyVerificationUrl = BbsBase + "/misc/api/verifyVerification";
     private const string MiscBbsVersion = "2.121.0";
 
-    // 一次手动签到里，连续提交社区打卡/游戏签到之间留出间隔；遇到安全验证立即停止后续提交，不自动重试。
-    private const int SignWriteSpacingMs = 900;
+    // 预防优先：签到的每一次真实网络请求（不只写请求）都经过同一个随机节拍器，
+    // 间隔 2.2–6.0 秒；进程内跨账号串行，绝不固定整点/固定毫秒节奏或并发突发。
+    // 只有用户主动关闭稳健模式才会请求社区签到；默认只读游戏签到状态并提交一次游戏签到。
+    private const int SignWriteSpacingMs = 2200;
+    private const int SignWriteJitterMaxMs = 3800;
+    private static readonly SemaphoreSlim CheckinPacingGate = new(1, 1);
 
     private static readonly TimeSpan NoteChallengeReuseWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan NoteVerifiedSuppressWindow = TimeSpan.FromMinutes(5);
@@ -121,6 +135,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     public bool RequiresCaptcha => false;
 
     public bool SupportsPasswordLogin => true;
+
+    /// <summary>默认稳健模式：只领游戏内签到奖励，跳过社区打卡、积分探测、奖励日历补全与每日重复角色查询。用户显式关闭后才增加社区奖励请求。</summary>
+    public bool SafeCheckinMode { get; set; } = true;
 
     /// <summary>
     /// 米游社在触发风控时会在响应头返回 X-Rpc-Aigis，需要界面弹出极验组件并把验证结果 JSON 返回。
@@ -931,10 +948,27 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
     // ---------------- 签到 ----------------
 
+    /// <summary>所有米游社签到请求共用的节拍器：每次发送前至少等待随机 2.2–6.0 秒，跨账号串行；取消时立即结束，不用于重试。</summary>
+    private static async Task SignWriteSpacingAsync(CancellationToken cancellationToken)
+    {
+        await CheckinPacingGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Delay(SignWriteSpacingMs + Random.Shared.Next(SignWriteJitterMaxMs + 1), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CheckinPacingGate.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<CheckinOutcome>> CheckinAsync(AccountRecord account, CancellationToken cancellationToken)
     {
         var outcomes = new List<CheckinOutcome>();
-        await EnsureCookieAsync(account, cancellationToken);
+        // 稳健模式不为了签到自动换票：缺 ltoken 只影响本模式已跳过的社区打卡，却会让每次签到额外发出数次换票写请求。
+        // 游戏签到直接使用登录/校验后已有的 Cookie；凭据不完整时让用户主动重新登录，不在后台悄悄刷新。
+        if (!SafeCheckinMode)
+            await EnsureCookieAsync(account, cancellationToken);
 
         var cookie = account.Secret("cookie");
         if (string.IsNullOrWhiteSpace(cookie))
@@ -944,15 +978,35 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         }
 
         var deviceId = EnsureDeviceId(account);
-        var deviceFp = await EnsureServerDeviceFpAsync(account, deviceId, cancellationToken).ConfigureAwait(false);
+        // 签到画像与已保存的设备指纹来源并不匹配（历史值可能是 iOS 指纹），且公开客户端签到只要求稳定的 device_id。
+        // 签到不再申请/携带 device_fp，避免同一请求自称 Android Mi 6、指纹却来自另一平台。
+        var deviceFp = string.Empty;
 
-        var (retcode, message, freshRoles) = await GetRolesAsync(cookie, null, deviceId, deviceFp, cancellationToken);
+        // 稳健模式使用登录/校验时已保存的角色，省去每次签到前的全量角色查询；只有旧数据或未勾选时才向官方刷新。
+        var freshRoles = new List<GameRole>();
+        var reuseStoredRoles = SafeCheckinMode && account.Roles.Any(r => r.Selected &&
+            !string.IsNullOrWhiteSpace(r.GameKey) && !string.IsNullOrWhiteSpace(r.Uid) && !string.IsNullOrWhiteSpace(r.Region));
+        if (reuseStoredRoles)
+        {
+            freshRoles.AddRange(account.Roles.Where(r => r.Selected).Select(r => new GameRole(
+                r.GameKey, string.IsNullOrWhiteSpace(r.Game) ? GameNameOf(r.GameKey) : r.Game, r.Uid, r.Region, r.Name, 0)));
+        }
+
+        var retcode = 0;
+        var message = string.Empty;
+        if (!reuseStoredRoles)
+        {
+            await SignWriteSpacingAsync(cancellationToken).ConfigureAwait(false);
+            (retcode, message, freshRoles) = await GetRolesAsync(cookie, null, deviceId, deviceFp, cancellationToken);
+        }
         if (retcode != 0)
         {
             var kind = RefreshHealthLedger.ClassifyMessage($"{message} retcode {retcode}");
             if (IsAuthError(retcode)) kind = RefreshFailureKind.LoginExpired;
             var failureMessage = kind == RefreshFailureKind.PlatformVerificationOrRateLimit
-                ? $"未完成 · 平台安全验证或频率限制：查询角色时被拦截（retcode {retcode}），登录凭据不一定失效。自动任务已停止，请按官方提示人工处理后再手动重试。"
+                ? (retcode == -10001
+                    ? $"未完成 · 客户端请求未被接受（retcode {retcode}），登录不一定失效。本次已停止自动请求，请稍后重试或更新版本。"
+                    : $"未完成 · 平台安全验证或频率限制（retcode {retcode}），登录不一定失效。本次已停止自动请求，请按官方提示人工处理后再手动重试。")
                 : kind == RefreshFailureKind.LoginExpired
                     ? "登录状态已过期，需要重新登录"
                     : $"查询角色失败：{message}（{retcode}）";
@@ -1008,9 +1062,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         // 第一步：米游社社区签到（每个已选游戏的社区版块各一次）
         var verificationBlocked = false;
         var authBlocked = false;
-        var writeRequests = 0;
         var bbsGames = selectedGames.Where(g => !string.IsNullOrEmpty(g.BbsId)).ToList();
-        if (bbsGames.Count > 0)
+        // 稳健模式默认不做社区打卡：每个版块都是一次写请求，而且是否已签只能靠再次写 signIn 才知道。
+        // 用户明确关闭稳健模式后才执行；无论哪种模式，游戏签到都只对官方状态 is_sign=false 的角色提交一次。
+        if (!SafeCheckinMode && bbsGames.Count > 0)
         {
             var bbsCookie = BuildBbsCookie(account, cookie);
             var stoken = Pick(ParseCookie(bbsCookie), "stoken_v2", "stoken");
@@ -1045,9 +1100,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                         string.Empty, false));
                     continue;
                 }
-                if (writeRequests > 0)
-                    await Task.Delay(SignWriteSpacingMs, cancellationToken).ConfigureAwait(false);
-                writeRequests++;
                 var result = await TryBbsSignAsync(game);
                 results.Add((game, result.Ok, result.Already, result.Message, result.Rewards, result.NeedsVerify));
                 if (result.NeedsVerify)
@@ -1115,8 +1167,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 if (infoKind == RefreshFailureKind.PlatformVerificationOrRateLimit)
                 {
                     verificationBlocked = true;
-                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                        $"未完成 · 需要安全验证或受限：查询游戏签到状态时被拦截（retcode {info.RetCode}），无法确认今日状态。自动任务已停止，请按官方提示人工处理后再回来刷新或手动签到。",
+                    var infoStop = info.RetCode == -10001
+                        ? $"未完成 · 客户端请求未被接受（retcode {info.RetCode}），无法确认今日状态。已停止自动请求，请稍后重试或更新版本。"
+                        : $"未完成 · 需要安全验证或请求受限（retcode {info.RetCode}），无法确认今日状态。已停止自动请求，请按米游社官方提示处理后再手动重试。";
+                    outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false, infoStop,
                         needsVerification: true, failureKind: infoKind));
                 }
                 else
@@ -1146,7 +1200,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             {
                 // 只有签到状态接口明确返回 is_sign=true 才算已签到。奖励日历为今日已到账奖励提供名称，不参与成功判定。
                 // awards 下标 = 本月第 N 天 - 1（与 MihoyoBBSTools 的 sign_days - 1 一致）。
-                var reward = !verificationBlocked && total > 0
+                var reward = !SafeCheckinMode && !verificationBlocked && total > 0
                     ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
                     : string.Empty;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true,
@@ -1167,9 +1221,6 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 continue;
             }
 
-            if (writeRequests > 0)
-                await Task.Delay(SignWriteSpacingMs, cancellationToken).ConfigureAwait(false);
-            writeRequests++;
             var sign = await LunaAsync(
                 HttpMethod.Post, game, "sign", string.Empty,
                 new SignBody(game.ActId, role.Region, role.Uid), cookie, deviceId, deviceFp, cancellationToken);
@@ -1193,9 +1244,9 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 {
                     var reward = ReadReward(signData);
                     var rewardFromCalendar = false;
-                    if (reward.Length == 0 && total > 0)
+                    if (!SafeCheckinMode && reward.Length == 0 && total > 0)
                     {
-                        // 已确认签到成功后，用奖励日历补全今日奖励的名称；成功状态已由明确 success=false 确认，日历不参与判定。
+                        // 仅稳健模式关闭时补全：已确认签到成功后读取奖励日历；成功状态始终由明确 success=false 确认，日历不参与判定。
                         reward = await TodayGameRewardAsync(game, total, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false);
                         rewardFromCalendar = reward.Length > 0;
                     }
@@ -1214,7 +1265,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             }
             else if (sign.RetCode == -5003 || LooksAlreadySigned(sign.Message))
             {
-                var reward = total > 0
+                var reward = !SafeCheckinMode && total > 0
                     ? await TodayGameRewardAsync(game, total - 1, cookie, deviceId, deviceFp, cancellationToken).ConfigureAwait(false)
                     : string.Empty;
                 outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, true, true,
@@ -1239,8 +1290,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
             else if (RefreshHealthLedger.ClassifyMessage($"{sign.Message} retcode {sign.RetCode}") == RefreshFailureKind.PlatformVerificationOrRateLimit)
             {
                 verificationBlocked = true;
-                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false,
-                    $"未完成 · 需要安全验证或受限：米游社拦截了本次游戏签到（retcode {sign.RetCode}）。自动任务已停止，请按官方提示人工处理并手动签到，不要连续重试。",
+                var signStop = sign.RetCode == -10001
+                    ? $"未完成 · 客户端请求未被接受（retcode {sign.RetCode}），本次没有签到。已停止自动请求，请稍后重试或更新版本。"
+                    : $"未完成 · 需要安全验证或请求受限（retcode {sign.RetCode}），本次没有签到。已停止自动请求，请按米游社官方提示处理后再手动重试。";
+                outcomes.Add(Outcome(account, "游戏签到", game.Name, role.Nickname, false, false, signStop,
                     needsVerification: true, failureKind: RefreshFailureKind.PlatformVerificationOrRateLimit));
             }
             else
@@ -4149,18 +4202,20 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         {
             ["Accept"] = "application/json, text/plain, */*",
             ["Accept-Language"] = "zh-CN,en-US;q=0.8",
-            ["DS"] = WebDs(WebSalt),
-            ["Origin"] = "https://act.mihoyo.com",
+            ["DS"] = WebDs(CheckinGameSalt),
+            ["Origin"] = "https://webstatic.mihoyo.com",
             ["Referer"] = "https://act.mihoyo.com/",
-            ["User-Agent"] = MobileUserAgent,
+            ["User-Agent"] = CheckinGameUserAgent,
             ["Cookie"] = cookie,
-            ["x-rpc-app_version"] = BbsVersion,
+            ["x-rpc-app_version"] = CheckinProfileVersion,
             ["x-rpc-client_type"] = "5",
             ["x-rpc-channel"] = "miyousheluodi",
             ["x-rpc-device_id"] = deviceId,
-            ["x-rpc-device_fp"] = deviceFp,
             ["X-Requested-With"] = "com.mihoyo.hyperion",
         };
+        // 公开参考客户端的游戏福利请求只带稳定 device_id；只有调用方确有匹配来源的指纹时才附加，不能把 iOS 指纹塞进 Android 头。
+        if (!string.IsNullOrEmpty(deviceFp))
+            headers["x-rpc-device_fp"] = deviceFp;
         if (!string.IsNullOrEmpty(signGame))
             headers["x-rpc-signgame"] = signGame;
         return headers;
@@ -4168,30 +4223,30 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
     private Dictionary<string, string> BbsHeaders(string cookie, string body, string deviceId, string deviceFp)
     {
-        // 与 TeyvatGuide apiHubReq.signIn 保持一致：App 2.119.0 的 UA / 版本号 + X6 盐 DS。
-        return new Dictionary<string, string>
+        // 与 Womsxd/MihoyoBBSTools 当前客户端一致的社区 App 画像：2.117.0 + okhttp + client_type=2。
+        // signIn 的 DS 必须用 X6 规则对实际发送的紧凑 JSON 重新计算；不能混用登录页 UA、旧版本与 X6 盐。
+        var headers = new Dictionary<string, string>
         {
             ["Accept"] = "application/json, text/plain, */*",
             ["Accept-Language"] = "zh-CN,en-US;q=0.8",
-            ["Content-Type"] = "application/json",
+            ["Content-Type"] = "application/json; charset=UTF-8",
             ["DS"] = Ds2(BbsSalt, body, string.Empty),
             ["Cookie"] = cookie,
             ["Origin"] = "https://webstatic.mihoyo.com",
             ["Referer"] = "https://app.mihoyo.com",
-            ["User-Agent"] = LoginUserAgent,
-            ["x-rpc-app_version"] = LoginAppVersion,
+            ["User-Agent"] = CheckinBbsUserAgent,
+            ["x-rpc-app_version"] = CheckinProfileVersion,
             ["x-rpc-client_type"] = "2",
             ["x-rpc-device_id"] = deviceId,
-            ["x-rpc-device_fp"] = deviceFp,
-            ["x-rpc-device_model"] = "Mi 6",
-            ["x-rpc-device_name"] = "Xiaomi MI 6",
             ["x-rpc-sys_version"] = "12",
             ["x-rpc-channel"] = "miyousheluodi",
             ["x-rpc-h265_supported"] = "1",
             ["x-rpc-verify_key"] = AppId,
             ["x-rpc-csm_source"] = "discussion",
-            ["x-rpc-language"] = "zh-cn",
         };
+        if (!string.IsNullOrEmpty(deviceFp))
+            headers["x-rpc-device_fp"] = deviceFp;
+        return headers;
     }
 
     private Dictionary<string, string> QrHeaders(string deviceId, string deviceFp, string body)
@@ -4220,6 +4275,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         string cookie, string gids, string stoken, string deviceId, string deviceFp,
         bool anyBoardSucceeded, CancellationToken cancellationToken)
     {
+        await SignWriteSpacingAsync(cancellationToken).ConfigureAwait(false);
         object gidValue = int.TryParse(gids, out var gidNumber) ? gidNumber : gids;
         var body = JsonSerializer.Serialize(new { gids = gidValue });
         var headers = BbsHeaders(cookie, body, deviceId, deviceFp);
@@ -4244,8 +4300,18 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；此前已成功/已签到的版块仍有效", string.Empty, false);
             return (false, false, $"未完成 · 本版块社区签到未完成：{detail}；可稍后重试", string.Empty, false);
         }
-        if (code is 1034 or 10035)
-            return (false, false, $"未完成 · 需要安全验证：米游社拦截了本版块社区签到（retcode {code}）。请先在米游社 App 完成弹出的验证，再回来手动重试；本次不会自动重试或继续提交后续版块；这只影响社区打卡，已确认完成的游戏签到与今日奖励不受影响，也不会被撤销。", string.Empty, true);
+        // 不只检查两个验证码常量：HTTP 403/429、访问过频与请求头被拒同样必须熔断，不能把后续版块继续提交一遍。
+        var riskKind = RefreshHealthLedger.ClassifyMessage($"{msg} retcode {code} http {(int)response.StatusCode}");
+        if (code is 1034 or 10035 || riskKind == RefreshFailureKind.PlatformVerificationOrRateLimit)
+        {
+            var profileRejected = code == -10001;
+            var reason = profileRejected
+                ? $"客户端请求未被接受（retcode {code}），可能需更新版本"
+                : code is 1034 or 10035
+                    ? $"需要安全验证（retcode {code}）"
+                    : $"请求受限或过于频繁（retcode {code}）";
+            return (false, false, $"未完成 · {reason}。已停止后续自动请求，请按米游社官方提示处理后再手动重试。", string.Empty, true);
+        }
         return (false, false, $"未完成 · 社区签到失败：{(string.IsNullOrEmpty(msg) ? $"HTTP {response.StatusCode}" : msg)}（{code}）", string.Empty, false);
     }
 
@@ -4282,6 +4348,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     private async Task<int?> ReadBbsPointsAsync(
         string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
     {
+        await SignWriteSpacingAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var headers = new Dictionary<string, string>
@@ -4290,7 +4357,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
                 ["Accept-Language"] = "zh-CN,en-US;q=0.8",
                 ["Origin"] = "https://webstatic.mihoyo.com",
                 ["Referer"] = "https://webstatic.mihoyo.com",
-                ["User-Agent"] = MobileUserAgent,
+                ["User-Agent"] = CheckinGameUserAgent,
                 ["Cookie"] = cookie,
                 ["X-Requested-With"] = "com.mihoyo.hyperion",
             };
@@ -4311,6 +4378,7 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
         HttpMethod method, GameDef game, string verb, string query, object? body,
         string cookie, string deviceId, string deviceFp, CancellationToken cancellationToken)
     {
+        await SignWriteSpacingAsync(cancellationToken).ConfigureAwait(false);
         var jsonBody = body == null ? null : HttpUtil.CompactJson(body);
         var headers = GameHeaders(cookie, game.SignGame, deviceId, deviceFp);
         var path = $"/event/{game.Path}/{verb}";
@@ -4319,16 +4387,18 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
 
         var response = await SendGameAsync(method, TakumiHosts, path, jsonBody, headers, cancellationToken);
 
-        // 绝区零历史上同时存在 api-takumi lunazzz 与 act-nap-api luna/zzz 两套入口，前者异常时回退
-        if (game.Biz == "nap_cn" && (response.StatusCode == 404 ||
+        // 绝区零历史上同时存在 api-takumi lunazzz 与 act-nap-api luna/zzz 两套入口，前者异常时只对只读查询回退。
+        // 写请求绝不因 404、空 retcode 或网络异常换域名重发：第一次请求可能已在服务端生效，重发就是重复签到。
+        if (method == HttpMethod.Get && game.Biz == "nap_cn" && (response.StatusCode == 404 ||
             (response.RetCode == -1 && string.IsNullOrEmpty(response.Message))))
         {
+            await SignWriteSpacingAsync(cancellationToken).ConfigureAwait(false);
             var legacyHeaders = GameHeaders(cookie, game.SignGame, deviceId, deviceFp);
             var legacyPath = $"/event/luna/zzz/{verb}";
             if (!string.IsNullOrEmpty(query))
                 legacyPath += "?" + query;
             response = await SendGameAsync(
-                method, new[] { "https://act-nap-api.mihoyo.com" }, legacyPath, jsonBody, legacyHeaders, cancellationToken);
+                HttpMethod.Get, new[] { "https://act-nap-api.mihoyo.com" }, legacyPath, null, legacyHeaders, cancellationToken);
         }
 
         return response;
@@ -4337,9 +4407,10 @@ public sealed class MiHoYoAdapter : ICommunityAdapter, IPhoneLoginAdapter, IPass
     private static Task<ApiResponse> SendGameAsync(
         HttpMethod method, string[] hosts, string path, string? jsonBody,
         Dictionary<string, string> headers, CancellationToken cancellationToken)
+        // GET 无副作用，网络失败时可换镜像主机；POST 只发送一次，超时或断连后状态未知也必须停止，不能自动换主机重放。
         => method == HttpMethod.Get
             ? WithHostFailoverAsync(hosts, host => HttpUtil.GetAsync(host + path, headers, cancellationToken))
-            : WithHostFailoverAsync(hosts, host => HttpUtil.PostJsonAsync(host + path, jsonBody ?? "{}", headers, cancellationToken));
+            : HttpUtil.PostJsonAsync(hosts[0] + path, jsonBody ?? "{}", headers, cancellationToken);
 
     private static string WebDs(string salt)
     {

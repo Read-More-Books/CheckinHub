@@ -522,7 +522,7 @@ internal static class Round37HsrWarpStatsTests
             Contains(statsUi, "歪（非UP）", "non-UP tag");
             Contains(statsUi, "$\"已垫 {pity} 抽\"", "pity label");
             Contains(statsUi, "gacha_count", "pity source comment tied to official field");
-            Contains(statsUi, "暂未返回当前垫抽，因此不计算进度", "missing pity is unknown");
+            Contains(statsUi, "暂无垫抽数据", "missing pity is unknown");
             NotContains(gachaUi, "GachaInfoTab.Official", "standalone official tab removed in v3.12");
             Contains(gachaUi, "AppendHsrOfficialStatsSections(content, displaySettings)", "official HSR sections embedded in unified results");
             Contains(gachaUi, "(rule.GameKey == \"hsr\" && _hsrStatsSnapshot != null)", "results branch accepts official-only HSR snapshot");
@@ -530,7 +530,7 @@ internal static class Round37HsrWarpStatsTests
             Contains(guideUi, "BuildHsrFullHistoryGuide", "HSR full history guide wired");
             Contains(guideUi, "Ascent", "phone-only local capture recommendation");
             Contains(guideUi, "HoYoGet-Next", "Shizuku alternative named");
-            Contains(guideUi, "不反复登录", "rate/verification boundaries disclosed");
+            Contains(service, "已停止且不会自动重试", "rate/verification boundaries disclosed without verbose guide copy");
             Contains(service, "if (_badgeRequests >= 2)", "badge request hard cap");
             Contains(service, "if (_cookieRefreshes == 0 && _refreshCookie != null)", "cookie refresh at most once");
             Contains(service, "if (attempt == 0 && _badgeRequests < 2)", "stats auth retry bounded once");

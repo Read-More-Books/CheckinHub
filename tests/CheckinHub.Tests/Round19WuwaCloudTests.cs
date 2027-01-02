@@ -306,7 +306,7 @@ internal static class Round19WuwaCloudTests
             Has(android, "_web.Destroy();", "WebView destroyed after flow");
             var main = Source("src/CheckinHub.Android/MainActivity.cs");
             Has(main, "_wuwaCloudSession?.Dispose();", "Activity destroy releases browser and cancels fetch");
-            Has(guide, "鸣潮云工具页 · 自动获取步骤", "WuWa guide now documents primary automatic flow");
+            Has(guide, "鸣潮云工具页", "WuWa guide now documents primary automatic flow in a short heading");
             HasNot(guide, "云游戏自动读取", "HSR cloud guide removed; only Wuwa guide remains");
             var fileUi = Source("src/CheckinHub.Android/MainActivity.GachaFile.cs");
             Has(gachaUi, "导出鸣潮抽卡记录 CSV", "CSV export entry is visible for WuWa");

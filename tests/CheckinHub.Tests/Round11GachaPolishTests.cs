@@ -188,7 +188,7 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "empty.AddView(largeIcon, iconLp);", "centered LayoutParams actually applied");
             Contains(gacha, "title.Gravity = GravityFlags.CenterHorizontal;", "title centered");
             Contains(gacha, "new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(14) }", "title fills row so its centering works");
-            Contains(gacha, "先到「读取记录」读取一次，记录只保存在本机；保存成功后会自动显示分析结果。", "one concise empty-results helper points to the separate reading tab");
+            Contains(gacha, "先读取一次，记录只保存在本机。", "one concise empty-results helper points to the separate reading tab");
             NotContains(gacha, "打开游戏 → 记录 / 历史 → 分享复制链接", "old forced share-link tutorial removed from empty state");
             NotContains(gacha, "不会消耗任何游戏资源", "resource consumption reassurance removed");
         });
@@ -201,14 +201,14 @@ internal static class Round11GachaPolishTests
             Contains(gacha, "if (rule.AuthKind != \"wuwa\" && rule.GameKey != \"hsr\" && !sklandGacha)", "optional link toggle only for legacy login-direct games; HSR link reader stays primary; Skland games hide it");
             Contains(gacha, "_gachaShowLinkImport ? \"收起分享链接\" : \"使用分享链接\"", "secondary disclosure label");
             Contains(gacha, "if (!sklandGacha && (rule.AuthKind == \"wuwa\" || _gachaShowLinkImport))", "Wuwa keeps fallback open; old link games keep manual fallback collapsed; Skland games never show link entry");
-            Contains(gacha, "var expiryCopy = rule.AuthKind == \"wuwa\"", "per-game expiry note lives only in manual-link area");
-            Contains(gacha, "rule.AuthHint + \"。\" + expiryCopy", "manual hint uses truthful per-game expiry");
+            Contains(gacha, "var storedHint = rule.AuthKind == \"wuwa\"", "per-game expiry note lives only in manual-link area");
+            Contains(gacha, "var hint = UiKit.Text(this, storedHint", "manual hint uses truthful per-game expiry");
             NotContains(gacha, "链接只读一次、不保存 authkey", "old repeated link/credential lecture removed");
             NotContains(gacha, "仅向官方记录域名发送请求", "old internal network explanation removed from page");
             Contains(ui, "\"登录直读\"", "direct login is the headline method");
             Contains(ui, "new AuroraButton(this, \"登录直读\", Resource.Drawable.ic_log_in, ButtonKind.Primary, small: true)", "peer-sized primary button itself is named 登录直读 for both Genshin and ZZZ");
             Contains(ui, "1 => \"登录直读，一键读取已登录账号\"", "existing session is one tap with accessible action");
-            Contains(ui, "0 => \"登录直读，打开米游社完整登录：账号密码、手机号、导入 Token 或扫码\"", "missing login opens full methods under same primary action");
+            Contains(ui, "0 => \"登录直读，打开米游社登录\"", "missing login opens the full methods dialog under same primary action");
             Contains(ui, "ShowAddMethodDialog(Community.MiHoYo, null)", "gacha login delegates to the shared account login chooser");
             Contains(ui, "\"切换账号 / 重新授权\"", "stale or other account can refresh authorization without long copy");
             NotContains(ui, "星铁暂不支持登录直读", "HSR not given a dead or tiny login caption");
@@ -283,7 +283,7 @@ internal static class Round11GachaPolishTests
             NotContains(gacha, "scopeNote", "old recent-gold footnote block removed");
             NotContains(gacha, "该卡池未登记硬保底规则", "old pity disclaimer removed");
             NotContains(gacha, "UP/歪按已知常驻名单保守归类", "old long gold footnote removed");
-            Contains(gacha, "「歪」表示本次最高品级不是当期 UP；名单尚未收录的卡池暂不标注", "verdict legend explains meaning in plain language");
+            Contains(gacha, "「歪」＝本次最高品级不是当期 UP，不一定是常驻。", "verdict legend explains meaning in plain language");
             Contains(file, "读取文件失败，本机记录未改动：", "file errors concise and preserve data");
             NotContains(file, "备份只代表文件所含内容", "old backup disclaimer removed");
             NotContains(file, "本次联网读取时仍会向官方全量核对补齐", "old backup comparison removed");

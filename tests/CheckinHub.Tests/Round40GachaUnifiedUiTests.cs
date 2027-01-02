@@ -68,11 +68,12 @@ internal static class Round40GachaUnifiedUiTests
             Has(gacha, "AddWithTopMargin(content, BuildGachaDisplayBar(rule, hasFullSummary ? summary : null), 10);", "HSR official-only still gets record display adjustment");
             Has(stats, "_gachaInfoTab = GachaInfoTab.Results;", "successful HSR read lands in record analysis");
             Has(stats, "_hsrStatsCollapsedTypes", "HSR collapse state exists");
-            Has(stats, "head.Clickable = true; head.Focusable = true;", "type header toggles folding");
+            Has(stats, "fold.Clickable = true; fold.Focusable = true;", "single bottom button toggles folding");
+            HasNot(stats, "arrow.SetPadding(UiKit.Dp(9), UiKit.Dp(6), UiKit.Dp(2), UiKit.Dp(6));", "type header arrow removed so it cannot duplicate the bottom fold control");
             Has(stats, "head.AddView(UiKit.Icon(this, GachaKindIcon(kind), 24, kindTone)", "type title gets a leading character/weapon icon");
             Has(stats, "UiKit.Text(this, type.Label, 16.5f, Palette.Text, bold: true)", "type title enlarged");
-            Has(stats, "var collapse = UiKit.Text(this, \"收起完整记录 ▲\", 11.5f, Palette.Violet, bold: true);", "bottom collapse control exists in HSR records");
-            Has(stats, "collapse.Click += (_, _) => { UiKit.Haptic(collapse); ToggleCollapsed(); };", "bottom fold wired");
+            Has(stats, "var fold = UiKit.Text(this, isExpanded ? \"收起完整记录 ▲\" : $\"展开完整记录 · {typeTotal} 抽 ▼\", 11.5f, Palette.Violet, bold: true);", "single bottom fold control exists in both states");
+            Has(stats, "fold.Click += (_, _) => { UiKit.Haptic(fold); ToggleCollapsed(); };", "bottom fold wired");
             Has(stats, "歪（非UP）", "HSR keeps explicit off-banner verdict");
             Has(stats, "UP {up} 次", "HSR type-level UP count");
         });
@@ -88,8 +89,8 @@ internal static class Round40GachaUnifiedUiTests
             Has(gacha, "AppendGachaAllRecords(outer, pool, gameKey, displaySettings);", "full pull details stay full-width under the card");
             Has(gacha, "var featuredHit = pool.FiveStars.Where(hit => hit.IsFeatured == true)", "hero prefers actual featured hit over off-banner result");
             Has(gacha, "heroResourceId = featuredHit.ResourceId; heroTag = \"最近命中的 UP\";", "hero label stays honest about aggregated pool types");
-            Has(gacha, "StatPill($\"UP 命中 {pool.UpCount}\", Palette.Success, Resource.Drawable.ic_check_circle, true);", "pool statistics include UP hits");
-            Has(gacha, "StatPill($\"歪（非UP） {pool.OffBannerCount}\", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);", "pool statistics include explicit off-banner count");
+            Has(gacha, "StatItem($\"UP 命中 {pool.UpCount}\", Palette.Success, Resource.Drawable.ic_check_circle, true);", "pool statistics include UP hits");
+            Has(gacha, "StatItem($\"歪（非UP） {pool.OffBannerCount}\", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);", "pool statistics include explicit off-banner count");
             Has(gacha, "var verdictCopy = off ? \"歪（非UP）\" : \"UP\";", "each judged top hit carries UP/off-banner badge");
             Has(gacha, "var hitArt = TryGachaOfficialArt(gameKey, hit.Name, hit.ResourceId, recentArtDp,", "right-column rows retain actual item art");
             HasNot(gacha, "歪了", "old vague off-banner wording removed");

@@ -1115,6 +1115,19 @@ public partial class MainActivity
             UpdateStatusBar();
         };
         AddSettingRow(signGroup, "启动时自动签到", "每次打开应用时自动签到已选角色。", autoSwitch);
+        var safeSignSwitch = new ToggleSwitch(this);
+        safeSignSwitch.SetMotion(_motionEnabled);
+        safeSignSwitch.SetOn(_profile.Settings.SafeCheckinMode);
+        safeSignSwitch.Toggled += (_, _) =>
+        {
+            _profile.Settings.SafeCheckinMode = safeSignSwitch.IsOn;
+            if (_registry.Get(Community.MiHoYo) is CheckinHub.Core.Adapters.MiHoYoAdapter mi)
+                mi.SafeCheckinMode = safeSignSwitch.IsOn;
+            _store.Save(_profile);
+            SetStatus(_profile.Settings.SafeCheckinMode ? "稳健签到已开启：只领游戏内奖励" : "稳健签到已关闭：将同时领取米游社社区奖励");
+            UpdateStatusBar();
+        };
+        AddSettingRow(signGroup, "稳健签到模式", "只领游戏内奖励，减少请求；关闭后同时领米游社社区奖励。", safeSignSwitch);
         AddSettingRow(signGroup, "启动时校验登录状态", "打开应用时刷新登录状态。", BuildBadge("始终开启", true));
         var noticeSwitch = new ToggleSwitch(this);
         noticeSwitch.SetMotion(_motionEnabled);

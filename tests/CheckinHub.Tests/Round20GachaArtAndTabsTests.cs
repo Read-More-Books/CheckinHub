@@ -166,7 +166,7 @@ internal static class Round20GachaArtAndTabsTests
             }
             foreach (var hiddenOnResults in new[] { "BuildGachaGameSelector", "AppendGachaLoginMethods", "StartWuwaCloudImport", "OpenGachaImportFilePicker" })
                 Check(!page[results..].Contains(hiddenOnResults, StringComparison.Ordinal), "reading UI not duplicated under results: " + hiddenOnResults);
-            Has(page[results..], "先到「读取记录」读取一次，记录只保存在本机；保存成功后会自动显示分析结果。", "empty results explains how to get data");
+            Has(page[results..], "先读取一次，记录只保存在本机。", "empty results explains how to get data");
         });
 
         run("R28 tab transitions: defaults follow saved records; only confirmed success switches to results at top; failures/cancel stay in reading", () =>

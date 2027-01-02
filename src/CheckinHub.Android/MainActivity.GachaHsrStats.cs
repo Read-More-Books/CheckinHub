@@ -52,7 +52,7 @@ public partial class MainActivity
 
         var statusCopy = candidates.Count switch
         {
-            0 => "登录一次并保存后，后续直接读取，不用反复登录。点按上方按钮可用账号密码、手机号、导入 Token 或扫码登录。",
+            0 => "已保存的米游社登录可直接复用，不用反复登录。",
             1 => $"已登录 · {candidates[0].Account.DisplayName} · {candidates[0].Role.Name} · UID {candidates[0].Role.Uid} · 直接读取，无需重新登录",
             _ => $"已登录 {candidates.Count} 个米游社账号 · 点按选择要读取的角色，无需重新登录",
         };
@@ -76,7 +76,7 @@ public partial class MainActivity
             importPanel.AddView(manage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(38)) { TopMargin = UiKit.Dp(4) });
         }
 
-        var mechanism = UiKit.Text(this, "这里只读取五星记录（是否 UP、该五星垫了多少抽）、当前垫抽与各池统计，不含四星/三星逐抽。首次读取会复用已保存登录，后续直接读取；遇到验证或限流会立即停止，不会反复登录或重试。", 10f, Palette.Text2);
+        var mechanism = UiKit.Text(this, "只读取五星记录、UP 标记、抽数与垫抽，不含四星/三星逐抽。遇到验证或限流会立即停止。", 10f, Palette.Text2);
         mechanism.SetLineSpacing(0f, 1.38f);
         mechanism.SetPadding(UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2), 0);
         importPanel.AddView(mechanism);
@@ -232,7 +232,7 @@ public partial class MainActivity
             var title = UiKit.Text(this, "星铁五星统计 · 暂未读取", 15.5f, Palette.Text, bold: true);
             title.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(12) });
-            var desc = UiKit.Text(this, "不用进入游戏或云游戏，查看五星记录、是否 UP、出金抽数与当前垫抽。登录一次米游社账号后直接复用，不必反复登录。", 11.5f, Palette.Text2);
+            var desc = UiKit.Text(this, "查看五星记录、UP 标记、抽数与垫抽。", 11.5f, Palette.Text2);
             desc.SetLineSpacing(0f, 1.42f);
             desc.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) });
@@ -258,7 +258,7 @@ public partial class MainActivity
         top.AddView(identity, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         panel.AddView(top);
 
-        var scope = UiKit.Text(this, "这里只包含五星记录（是否 UP、该五星垫了多少抽）、当前垫抽与各池统计，不含四星、三星逐抽。数据可能有 1～2 小时延迟，可查看范围以实际返回为准；想看四星、三星逐抽，请使用「完整逐抽」。", 10.4f, Palette.Text2);
+        var scope = UiKit.Text(this, "仅含五星记录、UP 标记、垫抽与卡池统计，不含四星、三星逐抽；数据可能有 1–2 小时延迟。", 10.4f, Palette.Text2);
         scope.SetLineSpacing(0f, 1.4f);
         scope.SetPadding(0, UiKit.Dp(10), 0, 0);
         panel.AddView(scope);
@@ -357,7 +357,7 @@ public partial class MainActivity
         }
         if (shownTypes == 0)
         {
-            var none = UiKit.Text(this, "本次暂无可显示的记录：该账号在统计窗口内暂无跃迁记录。", 11f, Palette.Text3);
+            var none = UiKit.Text(this, "统计窗口内暂无跃迁记录。", 11f, Palette.Text3);
             none.SetLineSpacing(0f, 1.4f);
             none.SetPadding(UiKit.Dp(6), UiKit.Dp(12), UiKit.Dp(6), 0);
             content.AddView(none);
@@ -365,12 +365,11 @@ public partial class MainActivity
 
         var lower = UiKit.GlassPanel(this);
         lower.SetPadding(UiKit.Dp(15), UiKit.Dp(13), UiKit.Dp(15), UiKit.Dp(13));
-        lower.AddView(UiKit.Text(this, "需要四星 / 三星逐抽完整记录？", 13.5f, Palette.Text, bold: true));
-        var lowerNote = UiKit.Text(this, "这里的统计不含低星逐抽。可到「读取记录」查看完整逐抽入口：用手机在本机星铁打开一次跃迁历史，以开源工具取链后粘贴；不需要电脑，也不需要云游戏。", 10.5f, Palette.Text2);
-        lowerNote.SetLineSpacing(0f, 1.4f);
+        lower.AddView(UiKit.Text(this, "想看四星 / 三星逐抽？", 13.5f, Palette.Text, bold: true));
+        var lowerNote = UiKit.Text(this, "用手机内星铁取一次完整链接即可，不需要电脑或云游戏。", 10.5f, Palette.Text2);
         lowerNote.SetPadding(0, UiKit.Dp(5), 0, 0);
         lower.AddView(lowerNote);
-        var openGuide = new AuroraButton(this, "查看完整逐抽取链方法", Resource.Drawable.ic_arrow_right, ButtonKind.Ghost, small: true);
+        var openGuide = new AuroraButton(this, "查看取链方法", Resource.Drawable.ic_arrow_right, ButtonKind.Ghost, small: true);
         openGuide.Enabled = !_gachaFetching;
         openGuide.Click += (_, _) => { if (_gachaFetching) return; _gachaInfoTab = GachaInfoTab.Read; _gachaShowLinkImport = true; JumpToGachaTop(); };
         lower.AddView(openGuide, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(40)) { TopMargin = UiKit.Dp(7) });
@@ -394,23 +393,28 @@ public partial class MainActivity
             RenderPage();
         }
 
-        // 标题行：与抽卡记录其它卡片同级的图标 + 放大标题 + 明确的可点折叠箭头。
+        // 标题行只负责说明是什么池；整个面板只在底部放一个展开／收起按钮。
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(0, UiKit.Dp(2), 0, UiKit.Dp(2));
-        head.Clickable = true; head.Focusable = true;
-        head.ContentDescription = type.Label + (collapsed ? "，已折叠，点按展开" : "，已展开，点按收起");
-        head.Click += (_, _) => { UiKit.Haptic(head); ToggleCollapsed(); };
         head.AddView(UiKit.Icon(this, GachaKindIcon(kind), 24, kindTone), new LinearLayout.LayoutParams(UiKit.Dp(24), UiKit.Dp(24)) { RightMargin = UiKit.Dp(9) });
         var title = UiKit.Text(this, type.Label, 16.5f, Palette.Text, bold: true);
         title.SetLineSpacing(0f, 1.2f);
         head.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
         head.AddView(UiKit.Text(this, $"{typeTotal} 抽 · 五星 {type.FiveStars.Count}", 11.2f, Palette.Text3, mono: true));
-        var arrow = UiKit.Text(this, collapsed ? "展开 ▼" : "收起 ▲", 11.2f, Palette.Violet, bold: true);
-        arrow.SetPadding(UiKit.Dp(9), UiKit.Dp(6), UiKit.Dp(2), UiKit.Dp(6));
-        head.AddView(arrow);
         panel.AddView(head);
-        if (collapsed) return panel;
+        void AddFoldToggle(bool isExpanded)
+        {
+            var fold = UiKit.Text(this, isExpanded ? "收起完整记录 ▲" : $"展开完整记录 · {typeTotal} 抽 ▼", 11.5f, Palette.Violet, bold: true);
+            fold.Gravity = GravityFlags.Center;
+            fold.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(12));
+            fold.Background = UiKit.Ripple(UiKit.RoundRect(Palette.Alpha(Palette.Violet, 0.075f), 12), Palette.InkAlpha(18), 12);
+            fold.Clickable = true; fold.Focusable = true;
+            fold.ContentDescription = isExpanded ? $"收起 {type.Label} 的统计" : $"展开 {type.Label} 的统计";
+            fold.Click += (_, _) => { UiKit.Haptic(fold); ToggleCollapsed(); };
+            panel.AddView(fold, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(4) });
+        }
+        if (collapsed) { AddFoldToggle(false); return panel; }
 
         // 本类型的 UP / 歪（非 UP） / 未标注统计：来源是每条五星自带的官方标记，不把未知当歪。
         if (type.FiveStars.Count > 0)
@@ -418,22 +422,29 @@ public partial class MainActivity
             var up = type.FiveStars.Count(hit => hit.IsUp == true);
             var off = type.FiveStars.Count(hit => hit.IsUp == false);
             var unknown = type.FiveStars.Count(hit => hit.IsUp == null);
-            var chips = new FlowLayout(this);
+            // UP / 歪 / 未标注等宽三列；没有未标注时也保留第三个等距占位，不把前两枚拉宽。
+            var chips = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             chips.SetPadding(0, UiKit.Dp(10), 0, 0);
+            var chipIndex = 0;
             void Chip(string copy, Color chipTone, int iconRes)
             {
                 var chip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
                 chip.SetGravity(GravityFlags.CenterVertical);
-                chip.SetPadding(UiKit.Dp(9), 0, UiKit.Dp(11), 0);
+                chip.SetPadding(UiKit.Dp(7), 0, UiKit.Dp(4), 0);
                 chip.Background = UiKit.RoundRect(Palette.Alpha(chipTone, 0.10f), 999, Palette.Alpha(chipTone, 0.24f), 1);
-                chip.AddView(UiKit.Icon(this, iconRes, 14, chipTone), new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(5) });
-                chip.AddView(UiKit.Text(this, copy, 11.5f, chipTone, bold: true));
-                var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(32)) { RightMargin = UiKit.Dp(7), BottomMargin = UiKit.Dp(5) };
-                chip.LayoutParameters = lp; chips.AddView(chip);
+                chip.AddView(UiKit.Icon(this, iconRes, 13, chipTone), new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13)) { RightMargin = UiKit.Dp(4) });
+                var text = UiKit.Text(this, copy, 10.8f, chipTone, bold: true);
+                text.SetSingleLine(true);
+                text.Ellipsize = TextUtils.TruncateAt.End;
+                chip.AddView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                var chipLp = new LinearLayout.LayoutParams(0, UiKit.Dp(32), 1f);
+                if (chipIndex++ < 2) chipLp.RightMargin = UiKit.Dp(6);
+                chips.AddView(chip, chipLp);
             }
             Chip($"UP {up} 次", Palette.Success, Resource.Drawable.ic_check_circle);
-            Chip($"歪（非UP） {off} 次", Palette.Danger, Resource.Drawable.ic_alert_triangle);
+            Chip($"歪 {off} 次", Palette.Danger, Resource.Drawable.ic_alert_triangle);
             if (unknown > 0) Chip($"未标注 {unknown} 次", Palette.Text3, Resource.Drawable.ic_history);
+            else chips.AddView(new View(this), new LinearLayout.LayoutParams(0, UiKit.Dp(32), 1f));
             panel.AddView(chips, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
 
@@ -442,6 +453,7 @@ public partial class MainActivity
             var pity = Math.Max(0, type.CurrentPity.Value);
             var hard = hardPity > 0 ? hardPity : Math.Max(pity, 1);
             var remaining = Math.Max(0, hard - pity);
+            // 当前垫抽来自官方在途 gacha_count 字段，不按本机可见记录估算；每条五星的抽数也以官方返回为准。
             var pityLine = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             pityLine.SetGravity(GravityFlags.CenterVertical);
             pityLine.SetPadding(0, UiKit.Dp(12), 0, 0);
@@ -452,16 +464,10 @@ public partial class MainActivity
             var meter = new GachaMeterView(this, Palette.Amber, Palette.Violet, Palette.InkAlpha(18), 9);
             meter.SetValue(Math.Min(pity, hard), hard);
             panel.AddView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(9)) { TopMargin = UiKit.Dp(8) });
-            // 当前垫抽采用官方在途 gacha_count，不用本机可见记录估算；可见文案不暴露内部字段名。
-            var pityNote = UiKit.Text(this, "当前垫抽采用在途记录，不是按本机可见记录自行计算；每条五星的出金抽数也以返回记录为准。", 10.2f, Palette.Text4);
-            pityNote.SetLineSpacing(0f, 1.34f);
-            pityNote.SetPadding(0, UiKit.Dp(7), 0, 0);
-            panel.AddView(pityNote);
         }
         else
         {
-            var unknown = UiKit.Text(this, "暂未返回当前垫抽，因此不计算进度；不会用本机可见记录代替，也不显示猜测的进度条。", 11.5f, Palette.Text3);
-            unknown.SetLineSpacing(0f, 1.38f);
+            var unknown = UiKit.Text(this, "暂无垫抽数据", 11.2f, Palette.Text3);
             unknown.SetPadding(0, UiKit.Dp(10), 0, 0);
             panel.AddView(unknown);
         }
@@ -569,25 +575,20 @@ public partial class MainActivity
                 row.AddView(tag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(6) });
                 panel.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) });
             }
-            if (type.FiveStars.Count > HsrOfficialPageSize)
+            if (type.FiveStars.Count > HsrOfficialPageSize && !expanded)
             {
-                var remaining = expanded ? 0 : type.FiveStars.Count - HsrOfficialPageSize;
-                var toggle = UiKit.Text(this, expanded ? "收起到前 20 条" : $"显示全部 {type.FiveStars.Count} 条（另有 {remaining} 条）", 11.5f, Palette.Violet, bold: true);
-                toggle.Gravity = GravityFlags.Center;
-                toggle.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(5));
-                toggle.Clickable = true;
-                toggle.Click += (_, _) => { UiKit.Haptic(toggle); if (!_hsrStatsExpandedTypes.Add(type.GachaType)) _hsrStatsExpandedTypes.Remove(type.GachaType); PersistGachaUiSet("hsr_expanded_types", _hsrStatsExpandedTypes); RenderPage(); };
-                panel.AddView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+                // 一次性加载更多，不提供第二个「收起」；收起整个卡池统一由底部按钮完成。
+                var moreCount = type.FiveStars.Count - HsrOfficialPageSize;
+                var more = UiKit.Text(this, $"再显示 {moreCount} 条", 11.5f, Palette.Violet, bold: true);
+                more.Gravity = GravityFlags.Center;
+                more.SetPadding(0, UiKit.Dp(12), 0, UiKit.Dp(4));
+                more.Clickable = true; more.Focusable = true;
+                more.ContentDescription = $"再显示 {moreCount} 条五星记录";
+                more.Click += (_, _) => { UiKit.Haptic(more); _hsrStatsExpandedTypes.Add(type.GachaType); PersistGachaUiSet("hsr_expanded_types", _hsrStatsExpandedTypes); RenderPage(); };
+                panel.AddView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
             }
         }
-        // 列表末尾同样可收起，和其余五游戏逐抽卡池的折叠习惯一致。
-        var collapse = UiKit.Text(this, "收起完整记录 ▲", 11.5f, Palette.Violet, bold: true);
-        collapse.Gravity = GravityFlags.Center;
-        collapse.SetPadding(0, UiKit.Dp(12), 0, UiKit.Dp(4));
-        collapse.Clickable = true; collapse.Focusable = true;
-        collapse.ContentDescription = $"收起 {type.Label} 的完整记录";
-        collapse.Click += (_, _) => { UiKit.Haptic(collapse); ToggleCollapsed(); };
-        panel.AddView(collapse, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        AddFoldToggle(true);
         return panel;
     }
 }

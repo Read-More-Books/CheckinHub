@@ -336,7 +336,7 @@ public partial class MainActivity
             var guideTitle = UiKit.Text(this, "抽卡记录只显示已勾选的游戏", 15.5f, Palette.Text, bold: true);
             guideTitle.Gravity = GravityFlags.CenterHorizontal;
             guide.AddView(guideTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-            var guideDesc = UiKit.Text(this, "你还没有勾选任何游戏。请到首页「选择显示游戏」勾选；需要临时查看其他游戏时，可点上方「显示全部游戏」。", 11.5f, Palette.Text2);
+            var guideDesc = UiKit.Text(this, "请到首页「选择显示游戏」勾选，或点上方显示全部游戏。", 11.5f, Palette.Text2);
             guideDesc.SetLineSpacing(0f, 1.42f);
             guideDesc.Gravity = GravityFlags.CenterHorizontal;
             guideDesc.SetPadding(0, UiKit.Dp(7), 0, 0);
@@ -371,11 +371,11 @@ public partial class MainActivity
             cloudButton.Enabled = !_gachaFetching;
             cloudButton.Click += (_, _) => { if (!_gachaFetching) StartWuwaCloudImport(); };
             importPanel.AddView(cloudButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(44)) { TopMargin = UiKit.Dp(10) });
-            var cloudHint = UiKit.Text(this, "只需在内置页面登录一次：登录后自动打开「唤取记录」并读取全部卡池，先给你预览，确认后才写入本机。登录默认不保留；卡住时可手动点一次卡片，或改用下方粘贴链接。", 10.5f, Palette.Text2);
+            var cloudHint = UiKit.Text(this, "在内置页面登录后自动读取，先预览再保存；登录默认不保留。", 10.5f, Palette.Text2);
             cloudHint.SetLineSpacing(0f, 1.38f);
             cloudHint.SetPadding(0, UiKit.Dp(6), UiKit.Dp(2), 0);
             importPanel.AddView(cloudHint);
-            var clearWebLogin = new AuroraButton(this, "清除保留的网页登录状态", Resource.Drawable.ic_close, ButtonKind.Ghost, small: true);
+            var clearWebLogin = new AuroraButton(this, "清除网页登录", Resource.Drawable.ic_close, ButtonKind.Ghost, small: true);
             clearWebLogin.Enabled = !_gachaFetching;
             clearWebLogin.Click += (_, _) => { if (!_gachaFetching) ClearWuwaCloudSavedLogin(); };
             importPanel.AddView(clearWebLogin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(38)) { TopMargin = UiKit.Dp(3) });
@@ -388,11 +388,11 @@ public partial class MainActivity
             AppendHsrOfficialReadMethods(importPanel, rule);
             var wechatQuery = new AuroraButton(this, "去微信查询跃迁记录", Resource.Drawable.ic_qr_code, ButtonKind.Secondary, small: true);
             wechatQuery.Enabled = !_gachaFetching;
-            wechatQuery.ContentDescription = "复制小程序口令并打开微信，由你粘贴打开小程序查看跃迁统计";
+            wechatQuery.ContentDescription = "复制小程序口令并打开微信查询跃迁记录";
             wechatQuery.Click += (_, _) => { if (!_gachaFetching) OpenHsrOfficialMiniProgramQuery(); };
             importPanel.AddView(wechatQuery, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
-            var wechatHint = UiKit.Text(this, "点按会复制小程序口令并直接打开微信：口令为「#小程序://星穹铁道/LISjIvWkaQIFzwg」，在微信搜索框或聊天输入框粘贴即可进入小程序。微信没有提供从外部应用直接唤起小程序的公开接口，所以还需要你在微信里粘贴一次；若未识别可搜索「崩坏星穹铁道」。这里只提供查询入口，不会自动导入记录；小程序只展示五星统计，不是完整逐抽历史。", 10f, Palette.Text2);
-            wechatHint.SetLineSpacing(0f, 1.38f);
+            var wechatHint = UiKit.Text(this, "点按后复制口令并打开微信，粘贴到搜索框或聊天输入框进入。仅查询五星统计，不会自动导入。", 10f, Palette.Text2);
+            wechatHint.SetLineSpacing(0f, 1.34f);
             wechatHint.SetPadding(UiKit.Dp(2), UiKit.Dp(6), UiKit.Dp(2), 0);
             importPanel.AddView(wechatHint);
         }
@@ -406,17 +406,17 @@ public partial class MainActivity
         fileButton.Click += (_, _) => { if (!_gachaFetching) OpenGachaImportFilePicker(); };
         importPanel.AddView(fileButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(10) });
         var fileHint = UiKit.Text(this, archiveImportsOnly
-            ? "可恢复本应用导出的长期档案（含鸣潮）；UIGF 目前没有鸣潮分区"
+            ? "可恢复本应用导出的长期档案。"
             : sklandGacha
-                ? "可恢复本应用导出的长期档案（含明日方舟与终末地）；UIGF / SRGF 不包含这两款游戏"
-                : "支持 UIGF v4（原神 / 星铁 / 绝区零）与 SRGF（星铁）；也可恢复本应用导出的长期档案", 9.5f, Palette.Text4);
+                ? "可恢复本应用导出的长期档案。"
+                : "支持 UIGF / SRGF，也可恢复本应用导出的长期档案。", 9.5f, Palette.Text4);
         fileHint.SetLineSpacing(0f, 1.28f);
         fileHint.SetPadding(0, UiKit.Dp(5), 0, 0);
         importPanel.AddView(fileHint);
         if (_gachaService!.HasLocalArchive())
         {
             // 导出是记录副本，所有游戏（含鸣潮）共用；跨卸载/换机恢复靠用户选择的文件，不需要再取一次链接。
-            var exportButton = new AuroraButton(this, "导出本机抽卡档案（长期备份）", Resource.Drawable.ic_download, ButtonKind.Secondary, small: true);
+            var exportButton = new AuroraButton(this, "导出本机抽卡档案", Resource.Drawable.ic_download, ButtonKind.Secondary, small: true);
             exportButton.Enabled = !_gachaFetching;
             exportButton.Click += (_, _) => { if (!_gachaFetching) StartGachaArchiveExport(); };
             importPanel.AddView(exportButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, UiKit.Dp(42)) { TopMargin = UiKit.Dp(7) });
@@ -464,10 +464,10 @@ public partial class MainActivity
         }
 
         var localNote = UiKit.Text(this, sklandGacha
-            ? "直接复用已登录的森空岛 · 本次读取凭据只驻留内存，不写入本机 · 可查询时间范围有限，已读到的记录长期保存在本机"
+            ? "复用森空岛登录；读取结果长期保存在本机。"
             : rule.GameKey == "hsr"
-                ? "五星统计复用已保存的登录状态，失效才按需续期一次 · 完整逐抽链接仅本次使用、不保存 · 读取结果长期保存在本机"
-                : "只读授权仅本次使用 · 记录一次读取后长期保存在本机，不随授权过期 · 不保存链接", 9.5f, Palette.Text4);
+                ? "复用已保存登录；链接仅本次使用，结果长期保存在本机。"
+                : "授权仅本次使用；读取结果长期保存在本机。", 9.5f, Palette.Text4);
         localNote.SetLineSpacing(0f, 1.28f);
         localNote.SetPadding(0, UiKit.Dp(8), 0, 0);
         importPanel.AddView(localNote);
@@ -548,7 +548,7 @@ public partial class MainActivity
             var title = UiKit.Text(this, $"{rule.DisplayName} · 暂无可分析的记录", 15f, Palette.Text, bold: true);
             title.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(14) });
-            var desc = UiKit.Text(this, "先到「读取记录」读取一次，记录只保存在本机；保存成功后会自动显示分析结果。", 11.5f, Palette.Text2);
+            var desc = UiKit.Text(this, "先读取一次，记录只保存在本机。", 11.5f, Palette.Text2);
             desc.SetLineSpacing(0f, 1.42f);
             desc.Gravity = GravityFlags.CenterHorizontal;
             empty.AddView(desc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(6) });
@@ -592,19 +592,10 @@ public partial class MainActivity
         fetchButton.Click += (_, _) => _ = FetchGachaAsync();
         inputRow.AddView(fetchButton, new LinearLayout.LayoutParams(UiKit.Dp(108), UiKit.Dp(42)) { LeftMargin = UiKit.Dp(8) });
         importPanel.AddView(inputRow);
-        var expiryCopy = rule.AuthKind == "wuwa"
-            ? "链接有效期以库洛页面为准，过期或失效后请重新打开唤取记录再分享。"
-            : rule.GameKey == "hsr"
-                ? "跃迁链接通常约 24 小时后过期（以实际为准）。本应用不会替星铁自动续签；过期后请从游戏内重新获取最新链接。"
-                : "链接约 24 小时后过期（以实际为准），过期后请重新获取最新链接。";
-        var hint = UiKit.Text(this, rule.AuthHint + "。" + expiryCopy, 10.5f, Palette.Text2);
-        hint.SetLineSpacing(0f, 1.38f);
+        var storedHint = rule.AuthKind == "wuwa" ? "链接有效期以库洛页面为准；过期后重新分享。" : "链接约 24 小时过期，过期后重新获取即可。";
+        var hint = UiKit.Text(this, storedHint, 10.2f, Palette.Text2);
         hint.SetPadding(0, UiKit.Dp(6), 0, 0);
         importPanel.AddView(hint);
-        var savedHint = UiKit.Text(this, "过期的是链接授权；读取后的记录长期保存在本机，不受链接过期影响。", 10.5f, Palette.Text2);
-        savedHint.SetLineSpacing(0f, 1.38f);
-        savedHint.SetPadding(0, UiKit.Dp(3), 0, 0);
-        importPanel.AddView(savedHint);
     }
 
     private View BuildGachaMetricTile(string label, string value, int iconRes, Color tint)
@@ -684,7 +675,7 @@ public partial class MainActivity
         var secondaryCopy = sklandRanking
             ? (summary.FreeCount > 0
                 ? $"付费 {summary.TotalPulls - summary.FreeCount} 抽 · 免费 {summary.FreeCount} 抽（含六星 {summary.FreeTopCount} 次）"
-                : "六星与五星分别统计 · 低星也计入总抽数")
+                : "低星也计入总抽数")
             : $"{secondName}共 {summary.FourCount} 次";
         var secondaryText = UiKit.Text(this, secondaryCopy, 10.5f, Palette.Text2, bold: true);
         secondaryText.SetPadding(UiKit.Dp(5), 0, 0, 0);
@@ -692,12 +683,7 @@ public partial class MainActivity
         panel.AddView(secondary);
         if (sklandRanking)
         {
-            var summaryScope = UiKit.Text(this, rule.GameKey == "endfield"
-                ? "免费抽也计入总抽与六星，但不推进、不重置付费垫抽。只有带单一 UP 六星的卡池才判断是否歪；联合、标准、启程、武器等卡池暂不判断，也不估算平均出金。"
-                : "按当前可见记录统计六星与五星。只有已收录当期六星名单的卡池才判断是否歪；自选、无固定 UP 或名单尚未收录的寻访暂不判断，也不估算平均出金或共享保底。", 9.8f, Palette.Text3);
-            summaryScope.SetLineSpacing(0f, 1.36f);
-            summaryScope.SetPadding(UiKit.Dp(2), UiKit.Dp(7), UiKit.Dp(2), 0);
-            panel.AddView(summaryScope);
+            // 口径细节放在对应指标旁，总览只留紧凑数字。
         }
 
 
@@ -727,8 +713,7 @@ public partial class MainActivity
             upBox.AddView(upDetail);
             if (judged == 0)
             {
-                var whyUnknown = UiKit.Text(this, "这些卡池没有固定 UP，或当期名单尚未收录，因此暂不判断是否歪。", 9.5f, Palette.Text4);
-                whyUnknown.SetLineSpacing(0f, 1.32f);
+                var whyUnknown = UiKit.Text(this, "无固定 UP 或名单未收录，暂不判断。", 9.5f, Palette.Text4);
                 whyUnknown.SetPadding(0, UiKit.Dp(4), 0, 0);
                 upBox.AddView(whyUnknown);
             }
@@ -889,34 +874,24 @@ public partial class MainActivity
             row.AddView(right, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = UiKit.Dp(6) });
             panel.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(i == 0 ? 12 : 8) });
         }
-        if (summary.RecentFiveStars.Count > 8)
+        if (summary.RecentFiveStars.Count > 8 && !_gachaShowAllGold)
         {
-            var more = UiKit.Text(this, _gachaShowAllGold ? "收起" : $"展开全部 {summary.RecentFiveStars.Count} 条", 11f, Palette.Violet, bold: true);
+            // 只负责一次加载更多；折叠整栏由上方唯一的总开关完成，不再出现第二个「收起」。
+            var more = UiKit.Text(this, $"显示全部 {summary.RecentFiveStars.Count} 条", 11f, Palette.Violet, bold: true);
             more.Gravity = GravityFlags.Center;
-            more.SetPadding(0, UiKit.Dp(10), 0, UiKit.Dp(4));
-            more.Clickable = true;
-            more.Click += (_, _) => { _gachaShowAllGold = !_gachaShowAllGold; RenderPage(); };
+            more.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(7));
+            more.Clickable = true; more.Focusable = true;
+            more.Click += (_, _) => { UiKit.Haptic(more); _gachaShowAllGold = true; RenderPage(); };
             panel.AddView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
         if (hasVerdict)
         {
-            var legendCopy = "「歪」表示本次最高品级不是当期 UP；名单尚未收录的卡池暂不标注";
-            if (summary.GameKey == "arknights") legendCopy = "UP／歪按每个卡池已收录的当期六星名单判断；尚未收录或没有固定 UP 的寻访暂不标注";
-            if (summary.GameKey == "endfield") legendCopy = "UP／歪只判断限定与重构角色池；联合、标准、启程、武器及尚未收录的卡池暂不标注";
-            // 捕获明光：记录只返回抽中角色，没有触发明细；不用非 UP 或连歪反推触发。
-            if (summary.GameKey == "genshin") legendCopy += "。捕获明光触发明细未随记录提供，不作逐抽标注";
+            var legendCopy = "「歪」＝本次最高品级不是当期 UP，不一定是常驻。";
+            if (summary.GameKey == "arknights") legendCopy = "仅已收录当期六星名单的寻访判断 UP／歪。";
+            if (summary.GameKey == "endfield") legendCopy = "仅限定与重构角色池判断 UP／歪。";
+            if (summary.GameKey == "genshin") legendCopy = "「歪」＝非当期 UP，不一定是常驻；捕获明光不作逐抽标注。";
             var legend = UiKit.Text(this, legendCopy, 9.5f, Palette.Text4);
-            legend.SetLineSpacing(0f, 1.32f);
-            legend.SetPadding(0, UiKit.Dp(6), 0, 0);
-            panel.AddView(legend);
-        }
-        else if (sklandRanking)
-        {
-            var legend = UiKit.Text(this, summary.GameKey == "endfield"
-                ? "付费间隔按同池相邻两次付费六星之间的付费抽数计，含本次六星；免费抽不推进、不重置。首条或截断记录只显示可见抽数。"
-                : "本池间隔按同池相邻两次可见六星的记录抽数计，含本次六星；首条或截断记录只显示可见抽数，不代表真实保底。", 9.5f, Palette.Text4);
-            legend.SetLineSpacing(0f, 1.34f);
-            legend.SetPadding(0, UiKit.Dp(6), 0, 0);
+            legend.SetPadding(0, UiKit.Dp(7), 0, 0);
             panel.AddView(legend);
         }
         return panel;
@@ -1037,11 +1012,11 @@ public partial class MainActivity
         {
             var wuwaPoolRule = GachaGameCatalog.Get("wuwa")?.Pools.FirstOrDefault(p => p.PoolType == pool.PoolType);
             var wuwaNoteCopy = pool.PoolType == "3"
-                ? "角色常驻唤取：常驻池没有活动 UP／歪；这里列出常驻五星与逐抽记录。"
+                ? "常驻池不判断 UP／歪。"
                 : pool.PoolType == "12"
-                    ? "角色忆旅唤取：记录不包含本次自选的 UP 目标；只有常驻五星可确定为歪，其余命中暂不判断。"
+                    ? "仅常驻五星可判为歪，其余暂不判断。"
                     : wuwaPoolRule == null
-                        ? "新增或尚未收录的唤取类型：记录已读取并展示，UP／歪与保底规则确认后再计算。"
+                        ? "新卡池仅展示记录，暂不判断 UP／歪。"
                         : string.Empty;
             if (wuwaNoteCopy.Length > 0)
             {
@@ -1148,13 +1123,7 @@ public partial class MainActivity
                 lower.SetPadding(0, UiKit.Dp(6), 0, 0);
                 card.AddView(lower);
             }
-            if (!string.IsNullOrWhiteSpace(pool.PityGroupLabel))
-            {
-                var ruleNote = UiKit.Text(this, pool.PityGroupLabel, 9.8f, Palette.Text3);
-                ruleNote.SetLineSpacing(0f, 1.34f);
-                ruleNote.SetPadding(0, UiKit.Dp(6), 0, 0);
-                card.AddView(ruleNote);
-            }
+            // 特殊保底组由上方「已垫」数字直接表达，不再附加一整段规则说明。
 
             if (pool.FourHardPity > 0)
             {
@@ -1174,8 +1143,8 @@ public partial class MainActivity
         {
             var countCopy = sklandRanking
                 ? (gameKey == "endfield"
-                    ? "武器申领的保底按申领次数计算，和抽数不同，因此这里不显示抽数进度。六星、五星与总抽照常统计；免费抽计入总抽与六星，不推进也不重置付费垫抽。"
-                    : "该卡池的保底规则尚未收录或记录不足，暂不显示垫抽进度；六星、五星与总抽仍按已有记录统计。")
+                    ? "武器申领不计入抽数保底。"
+                    : "保底规则未收录，暂只统计抽数。")
                 : "仅统计抽数与出金";
             var countOnly = UiKit.Text(this, countCopy, 11f, Palette.Text3);
             countOnly.SetLineSpacing(0f, 1.36f);
@@ -1189,88 +1158,89 @@ public partial class MainActivity
         outer.AddView(lowerBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         card = lowerBody;
 
-        // 数字不排成一长行，而是可换行的语义徽标；角色蓝、武器金、概率紫。
-        var statsFlow = new FlowLayout(this);
-        statsFlow.SetPadding(0, UiKit.Dp(11), 0, 0);
-        void StatPill(string text, Color pillTone, int iconRes, bool filledIcon = false)
-        {
-            var pill = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            pill.SetGravity(GravityFlags.CenterVertical);
-            pill.SetPadding(UiKit.Dp(8), 0, UiKit.Dp(10), 0);
-            pill.Background = UiKit.RoundRect(filledIcon ? Palette.Alpha(pillTone, 0.11f) : Palette.InkAlpha(6), 999,
-                filledIcon ? Palette.Alpha(pillTone, 0.22f) : Palette.LineTint(24), 1);
-            if (iconRes != 0)
-            {
-                pill.AddView(UiKit.Icon(this, iconRes, 13, pillTone),
-                    new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13)) { RightMargin = UiKit.Dp(5) });
-            }
-            pill.AddView(UiKit.Text(this, text, 10.5f, filledIcon ? pillTone : Palette.Text2, bold: true));
-            var lp = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WrapContent, UiKit.Dp(30));
-            lp.RightMargin = UiKit.Dp(6);
-            lp.BottomMargin = UiKit.Dp(6);
-            pill.LayoutParameters = lp;
-            statsFlow.AddView(pill);
-        }
+        // 统计词条等宽两列：每个词条占同样宽度，不因文字长短收缩；末行只有一项也保留半宽占位。
+        var stats = new List<(string Text, Color Tone, int Icon, bool Filled)>();
+        void StatItem(string text, Color pillTone, int iconRes, bool filledIcon = false)
+            => stats.Add((text, pillTone, iconRes, filledIcon));
         if (sklandRanking)
         {
-            // 方舟／终末地只突出六星、五星与六星率；终末地另分列付费/免费抽数，不用跨池均抽误导。
-            StatPill($"{topName} × {pool.TopCount}", Palette.Amber, Resource.Drawable.ic_star_filled, true);
+            StatItem($"{topName} × {pool.TopCount}", Palette.Amber, Resource.Drawable.ic_star_filled, true);
             if (gameKey == "endfield")
             {
-                StatPill($"付费 {pool.Total - pool.FreeCount} 抽", Palette.Text2, Resource.Drawable.ic_gacha, true);
-                if (pool.FreeCount > 0) StatPill($"免费 {pool.FreeCount} 抽", Palette.Info, Resource.Drawable.ic_gacha, true);
+                StatItem($"付费 {pool.Total - pool.FreeCount} 抽", Palette.Text2, Resource.Drawable.ic_gacha, true);
+                if (pool.FreeCount > 0) StatItem($"免费 {pool.FreeCount} 抽", Palette.Info, Resource.Drawable.ic_gacha, true);
             }
-            StatPill($"{secondName} × {pool.FourCount}", gameKey == "arknights" ? Palette.Amber : Palette.Info, Resource.Drawable.ic_star_filled, true);
-            StatPill($"{topName}率 {pool.TopRate:0.00}%", Palette.Text2, 0);
+            StatItem($"{secondName} × {pool.FourCount}", gameKey == "arknights" ? Palette.Amber : Palette.Info, Resource.Drawable.ic_star_filled, true);
+            StatItem($"{topName}率 {pool.TopRate:0.00}%", Palette.Text2, 0);
         }
         else
         {
-            StatPill($"{topName} × {pool.TopCount}", Palette.Amber, Resource.Drawable.ic_star_filled, true);
-            StatPill(pool.AverageTop.HasValue ? $"均抽 {pool.AverageTop.Value:0.0}" : "均抽 —", Palette.Violet, Resource.Drawable.ic_bolt, true);
-            StatPill($"{secondName} × {pool.FourCount}", gameKey == "arknights" ? Palette.Amber : Palette.Info, Resource.Drawable.ic_star_filled, true);
-            StatPill($"{topName}出货率 {pool.TopRate:0.00}%", Palette.Text2, 0);
+            StatItem($"{topName} × {pool.TopCount}", Palette.Amber, Resource.Drawable.ic_star_filled, true);
+            StatItem(pool.AverageTop.HasValue ? $"均抽 {pool.AverageTop.Value:0.0}" : "均抽 —", Palette.Violet, Resource.Drawable.ic_bolt, true);
+            StatItem($"{secondName} × {pool.FourCount}", gameKey == "arknights" ? Palette.Amber : Palette.Info, Resource.Drawable.ic_star_filled, true);
+            StatItem($"{topName}出货率 {pool.TopRate:0.00}%", Palette.Text2, 0);
         }
         if (pool.UpWinRate.HasValue || pool.UpCount > 0 || pool.OffBannerCount > 0)
         {
-            // 与星铁每条五星的判定口径一致：UP 命中与歪（非 UP）分开计数，不把未知算成歪。
-            StatPill($"UP 命中 {pool.UpCount}", Palette.Success, Resource.Drawable.ic_check_circle, true);
-            StatPill($"歪（非UP） {pool.OffBannerCount}", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);
+            if (pool.UpWinRate.HasValue) StatItem($"不歪率 {pool.UpWinRate.Value:0.0}%", Palette.Violet, Resource.Drawable.ic_bolt, true);
+            StatItem($"UP 命中 {pool.UpCount}", Palette.Success, Resource.Drawable.ic_check_circle, true);
+            StatItem($"歪（非UP） {pool.OffBannerCount}", Palette.Danger, Resource.Drawable.ic_alert_triangle, true);
+            if (pool.VerdictUnknownCount > 0) StatItem($"未判定 {pool.VerdictUnknownCount}", Palette.Text3, Resource.Drawable.ic_history, true);
         }
-        card.AddView(statsFlow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var statsGrid = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        statsGrid.SetPadding(0, UiKit.Dp(11), 0, 0);
+        for (var start = 0; start < stats.Count; start += 2)
+        {
+            var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            for (var col = 0; col < 2; col++)
+            {
+                var index = start + col;
+                var lp = new LinearLayout.LayoutParams(0, UiKit.Dp(36), 1f);
+                if (col == 0) lp.RightMargin = UiKit.Dp(6);
+                if (index >= stats.Count)
+                {
+                    row.AddView(new View(this), lp); // 末行单项仍占半宽，不拉长成整行
+                    continue;
+                }
+                var stat = stats[index];
+                var pill = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+                pill.SetGravity(GravityFlags.CenterVertical);
+                pill.SetPadding(UiKit.Dp(9), 0, UiKit.Dp(6), 0);
+                pill.Background = UiKit.RoundRect(stat.Filled ? Palette.Alpha(stat.Tone, 0.11f) : Palette.InkAlpha(6), 12,
+                    stat.Filled ? Palette.Alpha(stat.Tone, 0.22f) : Palette.LineTint(24), 1);
+                if (stat.Icon != 0)
+                {
+                    pill.AddView(UiKit.Icon(this, stat.Icon, 13, stat.Tone),
+                        new LinearLayout.LayoutParams(UiKit.Dp(13), UiKit.Dp(13)) { RightMargin = UiKit.Dp(5) });
+                }
+                var copy = UiKit.Text(this, stat.Text, 10.5f, stat.Filled ? stat.Tone : Palette.Text2, bold: true);
+                copy.SetSingleLine(true);
+                copy.Ellipsize = TextUtils.TruncateAt.End;
+                pill.AddView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+                row.AddView(pill, lp);
+            }
+            statsGrid.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = start == 0 ? 0 : UiKit.Dp(6) });
+        }
+        card.AddView(statsGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         if (sklandRanking && gameKey == "endfield" && pool.FreeCount > 0)
         {
-            var freeNote = UiKit.Text(this, $"免费抽中含六星 {pool.FreeTopCount} 次 · 六星总数已包含免费六星，不重复相加", 10f, Palette.Info, bold: true);
-            freeNote.SetLineSpacing(0f, 1.34f);
-            freeNote.SetPadding(0, UiKit.Dp(2), 0, 0);
+            var freeNote = UiKit.Text(this, $"免费六星 {pool.FreeTopCount} 次，已计入六星总数", 10f, Palette.Info, bold: true);
+            freeNote.SetPadding(0, UiKit.Dp(7), 0, 0);
             card.AddView(freeNote);
         }
 
-        if (pool.UpWinRate.HasValue)
+        if (pool.VerdictUnknownCount > 0)
         {
-            var up = UiKit.Text(this, $"不歪率 {pool.UpWinRate.Value:0.0}%", 11.5f, Palette.Violet, bold: true);
-            up.SetPadding(0, UiKit.Dp(2), 0, 0);
-            card.AddView(up);
-            var upCounts = $"UP 命中 {pool.UpCount} 次 · 歪（非UP） {pool.OffBannerCount} 次" + (pool.VerdictUnknownCount > 0 ? $" · 未判定 {pool.VerdictUnknownCount} 次" : string.Empty);
-            var upSub = UiKit.Text(this, upCounts, 10f, Palette.Text3);
-            upSub.SetPadding(0, UiKit.Dp(3), 0, 0);
-            card.AddView(upSub);
-            var upMeaning = UiKit.Text(this, $"「歪（非UP）」仅表示本次{topName}不是当期 UP，并不代表一定属于常驻；当期名单尚未收录时不标注。", 10f, Palette.Text4);
-            upMeaning.SetLineSpacing(0f, 1.32f);
-            upMeaning.SetPadding(0, UiKit.Dp(3), 0, 0);
-            card.AddView(upMeaning);
-        }
-        else if (pool.VerdictUnknownCount > 0)
-        {
-            var unknownOnly = UiKit.Text(this, $"暂未判定 UP／歪（非UP） · {pool.VerdictUnknownCount} 条{topName}", 11f, Palette.Text3);
-            unknownOnly.SetPadding(0, UiKit.Dp(2), 0, 0);
+            var unknownOnly = UiKit.Text(this, $"未判定 UP／歪 {pool.VerdictUnknownCount} 条 · 该池无固定 UP 或名单未收录", 10f, Palette.Text3);
+            unknownOnly.SetPadding(0, UiKit.Dp(7), 0, 0);
             card.AddView(unknownOnly);
-            var unknownWhyCopy = gameKey == "endfield"
-                ? "联合、标准、启程等卡池没有单一 UP，或当期名单尚未收录，因此暂不标注是否歪。"
-                : "该卡池尚未收录当期名单，或为自选、无固定 UP 的寻访，因此暂不标注是否歪。";
-            var unknownWhy = UiKit.Text(this, unknownWhyCopy, 10f, Palette.Text4);
-            unknownWhy.SetLineSpacing(0f, 1.32f);
-            unknownWhy.SetPadding(0, UiKit.Dp(3), 0, 0);
-            card.AddView(unknownWhy);
+        }
+        else if (pool.UpWinRate.HasValue)
+        {
+            // 词语解释只在首次出现时给一行，不再重复计数或堆叠口径说明。
+            var upMeaning = UiKit.Text(this, $"「歪」＝本次{topName}不是当期 UP，不一定是常驻。", 9.8f, Palette.Text4);
+            upMeaning.SetPadding(0, UiKit.Dp(7), 0, 0);
+            card.AddView(upMeaning);
         }
 
         if (pool.FiveStars.Count > 0 && showTopRecords)
@@ -1389,9 +1359,8 @@ public partial class MainActivity
         var head = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         head.SetGravity(GravityFlags.CenterVertical);
         head.SetPadding(UiKit.Dp(9), UiKit.Dp(8), UiKit.Dp(9), UiKit.Dp(8));
-        head.Background = UiKit.Ripple(UiKit.RoundRect(Palette.InkAlpha(6), 12, Palette.LineTint(22), 1), Palette.InkAlpha(18), 12);
-        head.Clickable = true; head.Focusable = true;
-        head.ContentDescription = (expanded ? "收起" : "展开") + $" {pool.Label} 的抽卡记录，可显示 {ordered.Count} 条" + (hiddenCount > 0 ? $"，已隐藏 {hiddenCount} 条未选星级" : string.Empty);
+        // 标题行只展示记录范围；整个面板唯一的展开/收起按钮在底部，避免一框两处开关。
+        head.Background = UiKit.RoundRect(Palette.InkAlpha(6), 12, Palette.LineTint(22), 1);
         head.AddView(UiKit.Icon(this, Resource.Drawable.ic_history, 14, Palette.Violet), new LinearLayout.LayoutParams(UiKit.Dp(14), UiKit.Dp(14)) { RightMargin = UiKit.Dp(7) });
         var headText = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var countCopy = hiddenCount == 0 ? $"全部抽卡记录 {ordered.Count} 条" : $"抽卡记录 {ordered.Count} 条";
@@ -1403,21 +1372,9 @@ public partial class MainActivity
             headText.AddView(hidden);
         }
         head.AddView(headText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        head.AddView(UiKit.Text(this, expanded ? "收起 ▲" : "展开 ▼", 10.5f, Palette.Violet, bold: true));
-        head.Click += (_, _) =>
-        {
-            if (_gachaExpandedRecords.Contains(stateKey))
-            {
-                Collapse();
-                return;
-            }
-            _gachaRecordLimits.Remove(stateKey);
-            _gachaExpandedRecords.Add(stateKey);
-            PersistGachaUiSet("expanded_records", _gachaExpandedRecords);
-            RenderPage();
-        };
         card.AddView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(11) });
-        if (!expanded) return;
+        if (expanded)
+        {
         var expandedCount = _gachaRecordLimits.TryGetValue(stateKey, out var saved) && saved > 0 ? saved : GachaRecordPageSize;
         var visible = ordered.Take(expandedCount).ToList();
         var rule = GachaGameCatalog.Get(gameKey);
@@ -1474,9 +1431,9 @@ public partial class MainActivity
         }
         if (ordered.Count > visible.Count)
         {
-            var more = UiKit.Text(this, $"再显示 {Math.Min(GachaRecordPageSize, ordered.Count - visible.Count)} 条（已显示 {visible.Count} / 共 {ordered.Count} 条）", 10.5f, Palette.Violet, bold: true);
+            var more = UiKit.Text(this, $"再显示 {Math.Min(GachaRecordPageSize, ordered.Count - visible.Count)} 条", 10.5f, Palette.Violet, bold: true);
             more.Gravity = GravityFlags.Center;
-            more.SetPadding(0, UiKit.Dp(10), 0, UiKit.Dp(6));
+            more.SetPadding(0, UiKit.Dp(12), 0, UiKit.Dp(4));
             more.Clickable = true;
             more.Click += (_, _) =>
             {
@@ -1485,14 +1442,24 @@ public partial class MainActivity
             };
             card.AddView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         }
-        // 折叠按钮放在列表底部：展开后滚到末尾也能直接收回去，不必长距离滚回卡片顶部。
-        var collapse = UiKit.Text(this, "收起完整记录 ▲", 10.5f, Palette.Violet, bold: true);
-        collapse.Gravity = GravityFlags.Center;
-        collapse.SetPadding(0, UiKit.Dp(10), 0, UiKit.Dp(5));
-        collapse.Clickable = true;
-        collapse.ContentDescription = "收起这个卡池的抽卡记录";
-        collapse.Click += (_, _) => Collapse();
-        card.AddView(collapse, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        }
+        // 唯一的展开/收起入口固定在展示区下方：展开后滚到末尾直接收回；折叠时也从同一位置重新展开。
+        var toggle = UiKit.Text(this, expanded ? "收起完整记录 ▲" : $"展开全部记录 · {ordered.Count} 条 ▼", 10.5f, Palette.Violet, bold: true);
+        toggle.Gravity = GravityFlags.Center;
+        toggle.SetPadding(0, UiKit.Dp(11), 0, UiKit.Dp(12));
+        toggle.Background = UiKit.Ripple(UiKit.RoundRect(Palette.Alpha(Palette.Violet, 0.075f), 12), Palette.InkAlpha(18), 12);
+        toggle.Clickable = true; toggle.Focusable = true;
+        toggle.ContentDescription = expanded ? $"收起 {pool.Label} 的抽卡记录" : $"展开 {pool.Label} 的 {ordered.Count} 条抽卡记录";
+        toggle.Click += (_, _) =>
+        {
+            UiKit.Haptic(toggle);
+            if (expanded) { Collapse(); return; }
+            _gachaRecordLimits.Remove(stateKey);
+            _gachaExpandedRecords.Add(stateKey);
+            PersistGachaUiSet("expanded_records", _gachaExpandedRecords);
+            RenderPage();
+        };
+        card.AddView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = UiKit.Dp(5) });
     }
 
     /// <summary>逐抽明细只展示到分钟，去掉秒与内部顺序字段，保持列表清爽。</summary>
